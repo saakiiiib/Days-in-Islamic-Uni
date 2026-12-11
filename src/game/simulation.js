@@ -26,7 +26,7 @@ export class CampusSimulation {
     this.busGroup = this.bus.group;
     this.ambulance = new AmbulanceController(mapData, this.queries);
     this.ambulanceGroup = this.ambulance.group;
-    this.sideCharacters = new CampusSideCharacters(this.queries);
+    this.sideCharacters = new CampusSideCharacters(this.queries, this.map);
     this.sideCharactersGroup = this.sideCharacters.group;
     this.driverController = new DriverContinuation(mapData, this.queries, this.vans);
     this.session = new VehicleSession(this.player, this.vans, this.queries, {

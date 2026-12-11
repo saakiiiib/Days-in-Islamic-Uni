@@ -3,7 +3,7 @@ export const PREPARATION_VERSION = 1;
 /** Include metadata used by placement as well as geography; never quantize GPS
  * projection or collider coordinates to make the preparation smaller. */
 export function preparationMapKey(map) {
-  const value = JSON.stringify(Object.fromEntries(['origin', 'bounds', 'spawn', 'campus', 'buildings', 'roads', 'greens', 'water', 'bridges', 'trees', 'treeRows', 'places', 'entrances'].map(k => [k, map[k]])));
+  const value = JSON.stringify(Object.fromEntries(['origin', 'bounds', 'spawn', 'campus', 'buildings', 'roads', 'greens', 'water', 'bridges', 'monuments', 'trees', 'treeRows', 'places', 'entrances'].map(k => [k, map[k]])));
   let hash = 2166136261;
   for (let i = 0; i < value.length; i++) hash = Math.imul(hash ^ value.charCodeAt(i), 16777619);
   return (hash >>> 0).toString(16).padStart(8, '0');

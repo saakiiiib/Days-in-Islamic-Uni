@@ -234,6 +234,8 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
   group.add(mainGate.group);
   scenery.collisionGroup.add(mainGate.collisionGroup);
   if (scenery.obstacles && mainGate.obstacles) scenery.obstacles.push(...mainGate.obstacles);
+  if (monumentsPlaza.collisionGroup) scenery.collisionGroup.add(monumentsPlaza.collisionGroup);
+  if (scenery.obstacles && monumentsPlaza.obstacles) scenery.obstacles.push(...monumentsPlaza.obstacles);
   const footprintDebug = new THREE.Group(); footprintDebug.name = 'osm-alignment-debug'; footprintDebug.visible = false;
   const debugLines = (rings, elevation, material) => {
     if (!rings.length) return;
@@ -241,15 +243,29 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
   };
   debugLines((mapData.roads ?? []).flatMap(r => [...r.polygons.flatMap(p => p), ...r.paths]), .17, materials.debugRoad);
   debugLines((mapData.buildings ?? []).flatMap(b => b.polygons.flatMap(p => p)), .17, materials.debugBuilding);
+  debugLines((mapData.monuments ?? []).flatMap(m => m.polygons.flatMap(p => p)), .17, materials.debugBuilding);
   group.add(footprintDebug);
   group.updateMatrixWorld(true); collisionGroup.updateMatrixWorld(true);
   onProgress('Campus geometry ready');
+  const monumentLabelAnchors = (mapData.monuments?.length ? monumentsPlaza.placements.filter(p => p.osmPolygon) : []).map(p => ({
+    id: `monuments:${p.osmWayId}`,
+    sourceIds: [`way/${p.osmWayId}`],
+    name: p.name,
+    names: { en: p.name, bn: p.bn },
+    displayName: `${p.name} · ${p.bn}`,
+    aliases: [],
+    searchText: `${p.name} ${p.bn}`.toLowerCase(),
+    kind: 'monument',
+    x: p.x,
+    y: p.heightMeters + 1.5,
+    z: p.z,
+  }));
   let elapsed = 0, disposed = false;
   const world = {
     group, collisionGroup, materials, scenery, bridgeMeshes: batches.bridgeMeshes, buildingMeshes: batches.buildingMeshes,
     landmarkModels, academicFacadeProfiles, waterDetails, mainGate, monumentsPlaza, pondGhat,
     landmarkRecords: (mapData.buildings ?? []).map(getCampusLandmark).filter(Boolean),
-    decoration: { roads: roadAppearance, vegetation, entryTreatments }, footprintDebug, labelAnchors: mapData.places ?? [],
+    decoration: { roads: roadAppearance, vegetation, entryTreatments }, footprintDebug, labelAnchors: [...(mapData.places ?? []), ...monumentLabelAnchors],
     update(dt) {
       elapsed += Math.max(0, dt);
       waterEnhancer.update(dt);

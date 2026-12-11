@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { measurePath, samplePath } from './bridge.js';
 import { hashId } from './appearance.js';
-import { MONUMENT_PLACEMENTS } from './landmarks/monumentsPlaza.js';
+import { resolveMonumentPlacements } from './landmarks/monumentsPlaza.js';
 
 const TMP_COLOR_A = new THREE.Color();
 const TMP_COLOR_B = new THREE.Color();
@@ -474,7 +474,8 @@ export function addCampusFoliage(mapData = {}, group, materials, decoration = {}
   const greenKinds = buildGreenKindLookup(mapData);
   const points = [...(mapData.trees ?? [])].map(p => ({ x: p.x, z: p.z, id: p.id, greenKind: 'mapped' }));
 
-  const clearOfMonuments = p => MONUMENT_PLACEMENTS.every(m => Math.hypot(p.x - m.x, p.z - m.z) >= m.clearRadius);
+  const monumentPlacements = resolveMonumentPlacements(mapData);
+  const clearOfMonuments = p => monumentPlacements.every(m => Math.hypot(p.x - m.x, p.z - m.z) >= m.clearRadius);
 
   for (const row of mapData.treeRows ?? []) {
     for (const path of row.paths ?? []) {

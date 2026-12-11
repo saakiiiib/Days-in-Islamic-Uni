@@ -8,6 +8,7 @@ import { buildRoadAppearance } from '../src/world/roads.js';
 import { planReferenceVegetation } from '../src/world/referenceVegetation.js';
 import { planScenery } from '../src/world/scenery.js';
 import { buildMainGate } from '../src/world/mainGate.js';
+import { buildMonumentsPlaza } from '../src/world/landmarks/monumentsPlaza.js';
 import { CampusQueries } from '../src/navigation/campusQueries.js';
 import { buildPedestrianGraph } from '../src/navigation/graph.js';
 import { buildVehicleRoutes } from '../src/vehicle/routes.js';
@@ -34,9 +35,11 @@ try {
 const map = buildMapData(parseOsm(mapBytes.toString('utf8')), { trimToCampus: true }), started = performance.now();
 const roads = buildRoadAppearance(map), vegetation = planReferenceVegetation(map), scenery = planScenery(map, { vegetation });
 const gate = buildMainGate({ mapData: map });
-const queries = new CampusQueries(map, { obstacles: [...scenery, ...gate.obstacles] });
+const monuments = buildMonumentsPlaza(map);
+const queries = new CampusQueries(map, { obstacles: [...scenery, ...gate.obstacles, ...(monuments.obstacles ?? [])] });
 const pedestrianGraph = buildPedestrianGraph(map, queries), vehicleNetwork = buildVehicleRoutes(map, queries);
 gate.dispose();
+monuments.dispose();
 // Runtime functions are recreated by graph hydration. Store road IDs rather
 // than repeating complete OSM road polygons once for every vehicle graph edge.
 const data = JSON.parse(JSON.stringify({ roads, vegetation, scenery,

@@ -16,6 +16,10 @@ const greenKind = tags => ['garden', 'park', 'pitch'].includes(tags.leisure) ? t
   : ['forest', 'orchard', 'grass', 'meadow'].includes(tags.landuse) ? tags.landuse
     : ['wood', 'grassland'].includes(tags.natural) ? tags.natural : null;
 const waterKind = tags => tags.natural === 'water' || tags.water ? tags.water || 'water' : null;
+const monumentKind = tags => ['monument', 'memorial'].includes(tags.historic) ? tags.historic
+  : tags.amenity === 'fountain' ? 'fountain'
+    : tags.tourism === 'artwork' ? (tags.artwork_type || 'artwork')
+      : null;
 
 /** Parse untrusted OSM as data, preserving every ID and tag value as strings. */
 export function parseOsm(xml) {
@@ -159,7 +163,7 @@ export function buildMapData(parsed, userConfig = {}) {
   const bounds = {minX: rawBounds.minX - margin, maxX: rawBounds.maxX + margin,
     minZ: rawBounds.minZ - margin, maxZ: rawBounds.maxZ + margin};
   const data = {origin, bounds, campus: {id: campusWay.id, name: named(campusWay.tags), polygons: [[campusRing]]},
-    buildings: [], roads: [], greens: [], water: [], bridges: [], trees: [], treeRows: [], spawn: null, diagnostics};
+    buildings: [], roads: [], greens: [], water: [], bridges: [], monuments: [], trees: [], treeRows: [], spawn: null, diagnostics};
   const represented = new Set(), orphanHoles = [];
   for (const relation of relations.values()) {
     if (relation.tags.type !== 'multipolygon') continue; // Incomplete administrative boundaries are not campus surfaces.
@@ -214,10 +218,22 @@ export function buildMapData(parsed, userConfig = {}) {
       if (ring && intersectsBounds([[ring]], bounds)) data.buildings.push({id: way.id, osmType: 'way', name: named(tags), tags,
         polygons: [[ring]], sourceWayIds: [way.id], ...buildingHeight(tags, { id: way.id, osmType: 'way' })});
     }
-    const green = greenKind(tags), water = waterKind(tags);
+    const green = greenKind(tags), water = waterKind(tags), monument = monumentKind(tags);
     if ((green || water) && !represented.has(way.id)) {
       const ring = wayRing(way, positions, diagnostics.warnings), clipped = ring ? clipPolygons([[ring]], bounds) : [];
       if (clipped.length) (water ? data.water : data.greens).push({id: way.id, name: named(tags), tags, kind: water || green, polygons: clipped});
+    }
+    if (monument && !represented.has(way.id)) {
+      const ring = wayRing(way, positions, diagnostics.warnings), clipped = ring ? clipPolygons([[ring]], bounds) : [];
+      if (clipped.length) {
+        const box = ringBounds(clipped[0][0]);
+        const pts = clipped[0][0].slice(0, -1);
+        const center = pts.length ? [
+          pts.reduce((s, p) => s + p[0], 0) / pts.length,
+          pts.reduce((s, p) => s + p[1], 0) / pts.length,
+        ] : [(box.minX + box.maxX) / 2, (box.minZ + box.maxZ) / 2];
+        data.monuments.push({ id: way.id, osmType: 'way', name: named(tags), tags, kind: monument, polygons: clipped, center, bounds: box });
+      }
     }
     const lineNeeded = tags.highway || tags.waterway || tags.natural === 'tree_row' || tags.bridge === 'yes' || way.id === '1317423268';
     if (!lineNeeded) continue;
@@ -269,6 +285,7 @@ export function buildMapData(parsed, userConfig = {}) {
     data.buildings = data.buildings.filter(b => isCampusPolygon(b.polygons, campusRing));
     data.water = data.water.filter(w => w.paths ? w.paths.some(p => p.some(pt => isCampusPoint(pt, campusRing))) : isCampusPolygon(w.polygons, campusRing));
     data.roads = data.roads.filter(r => r.paths ? r.paths.some(p => p.some(pt => isCampusPoint(pt, campusRing))) : isCampusPolygon(r.polygons, campusRing));
+    data.monuments = data.monuments.filter(m => isCampusPolygon(m.polygons, campusRing));
   }
   Object.assign(data, buildPlaceMetadata(data, nodes, positions));
   return data;

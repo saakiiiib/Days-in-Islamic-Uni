@@ -1537,7 +1537,10 @@ export function buildMainGate(options = {}) {
   }), { castShadow: false, receiveShadow: true, vertexColors: true });
 
   // Gate container anchored at OSM Entrance Node 9027931168
-  const gateCenter = MAIN_GATE_CONFIG.position;
+  const gateNode = options?.mapData?.entrances?.find(e => String(e.id) === '9027931168');
+  const gateCenter = gateNode && Number.isFinite(gateNode.x) && Number.isFinite(gateNode.z)
+    ? { x: gateNode.x, y: 0, z: gateNode.z }
+    : MAIN_GATE_CONFIG.position;
   const gateYaw = MAIN_GATE_CONFIG.yaw;
   const upAxis = new THREE.Vector3(0, 1, 0);
 
