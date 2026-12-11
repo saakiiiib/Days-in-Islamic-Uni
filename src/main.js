@@ -441,7 +441,7 @@ async function initialize() {
     inspection.attach(canvas, pause);
     inspectionSession = new InspectionSession(input, inspection, document);
     labels = new PlaceLabels($('place-labels'), world.labelAnchors, world.buildingMeshes);
-    placeSearch = mountPlaceSearch({ places: mapData.places, parent: $('app'), onSelect: place => {
+    placeSearch = mountPlaceSearch({ places: world.labelAnchors, parent: $('app'), onSelect: place => {
       input.clear(); inspection.clear();
       inspection.target.set(place.x, Math.max(0, place.y - 3.5), place.z);
       inspection.distance = 160; inspection.adjusted = true; inspection.apply();
