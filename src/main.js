@@ -47,7 +47,7 @@ let lightingConfig = campusTimeOfDayLighting({ season: 'march', timeOfDay: 'gold
 
 const LANDMARK_SPAWNS = Object.freeze({
   'main-gate': { ...MAIN_GATE_CONFIG.exteriorSpawn, label: 'Main Gate' },
-  'central-mosque': { x: -145.5, y: 0, z: -116.5, yaw: 2.987, pitch: 0.14, label: 'Central Mosque' },
+  'central-mosque': { x: -75.0, y: 0, z: -57.0, yaw: 1.597, pitch: 0.10, label: 'Central Mosque' },
   'central-library': { x: -8.5, y: 0, z: -204.5, yaw: 1.843, pitch: 0.14, label: 'Central Library' },
   'iu-lake': { x: -337.0, y: 0, z: -221.8, yaw: 1.422, pitch: 0.22, label: 'IU Lake' },
 });

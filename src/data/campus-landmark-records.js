@@ -3715,20 +3715,20 @@ export const landmarkRecords = [
         "reason": "Reported storeys; main dome datum and above-ground/body heights remain unresolved."
       },
       "wallColor": {
-        "value": "#d9d3be",
+        "value": "#edf1f4",
         "status": "observed",
         "confidence": "medium",
         "sourceUrl": "https://commons.wikimedia.org/wiki/File:Central_Mosque_architectures_of_Islamic_University,_Bangladesh.jpg",
         "observedAt": "2021-04-02",
-        "reason": "Historical photo palette; lighting-dependent art color, not measured albedo or proof of current finish."
+        "reason": "White marble and plastered exterior finish visible across facade photographs; exact lighting-invariant albedo unmeasured."
       },
       "roofColor": {
-        "value": "#c8c3b3",
+        "value": "#d8dfe5",
         "status": "observed",
         "confidence": "medium",
         "sourceUrl": "https://commons.wikimedia.org/wiki/File:Central_Mosque_architectures_of_Islamic_University,_Bangladesh.jpg",
         "observedAt": "2021-04-02",
-        "reason": "Historical photo palette; lighting-dependent art color, not measured albedo or proof of current finish."
+        "reason": "Light concrete terrace/roof surface flanking weathered stone domes; exact lighting-invariant albedo unmeasured."
       },
       "roofShape": {
         "value": null,
