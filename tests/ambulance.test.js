@@ -72,3 +72,50 @@ test('AmbulanceController dispatches from Medical Centre, navigates, treats vict
 
   ambulance.dispose();
 });
+
+test('Disabled ambulance halts movement, duplicate en_route dispatch is ignored, and player collides with ambulance', async () => {
+  const { PlayerController } = await import('../src/player/controller.js');
+  const { VehicleSession } = await import('../src/vehicle/session.js');
+  const { ElectricVan } = await import('../src/vehicle/controller.js');
+  const THREE = await import('three');
+
+  const ambulance = new AmbulanceController(map, queries);
+  const victimPos = { x: -180.0, z: -140.0 };
+  assert.equal(ambulance.dispatch(victimPos, 5), true);
+  assert.equal(ambulance.dispatch(victimPos, 5), false, 'duplicate dispatch for same NPC returns false');
+
+  ambulance.applyDamage(500, { speed: 15 });
+  assert.equal(ambulance.disabled, true);
+  const posAfterDamage = ambulance.position.clone();
+  ambulance.update(1 / 30, { crowd: { healStudent: () => {}, honkAt: () => {} } });
+  assert.ok(ambulance.position.equals(posAfterDamage), 'disabled ambulance must not move');
+  assert.equal(ambulance.dispatch({ x: -175, z: -135 }, 6), false, 'disabled ambulance cannot be dispatched');
+
+  const floor = new THREE.Group();
+  const mat = new THREE.MeshBasicMaterial();
+  const plane = new THREE.Mesh(new THREE.BoxGeometry(80, 0.2, 80), mat);
+  plane.position.y = -0.1;
+  floor.add(plane);
+  floor.updateMatrixWorld(true);
+
+  const flatQueries = new CampusQueries({ bounds: { minX: -40, maxX: 40, minZ: -40, maxZ: 40 } });
+  const parkedAmb = new AmbulanceController({ bounds: { minX: -40, maxX: 40, minZ: -40, maxZ: 40 } }, flatQueries);
+  parkedAmb.position.set(0, 0, 0);
+  parkedAmb.yaw = 0;
+
+  const farVan = new ElectricVan({ queries: flatQueries, spawn: { x: 25, z: 25, yaw: 0 } });
+  const player = new PlayerController({ collisionGroup: floor, mapData: { bounds: { minX: -40, maxX: 40, minZ: -40, maxZ: 40 }, spawn: { x: -3.2, y: 0, z: 0, yaw: 0 } } });
+  const session = new VehicleSession(player, [farVan], flatQueries, { ambulance: parkedAmb });
+
+  assert.equal(session.nearestVehicle(), farVan, 'ambulance is not enterable');
+  assert.equal(session.canEnter(parkedAmb), false);
+  for (let i = 0; i < 90; i++) player.update(1 / 60, { right: true }, 0);
+  assert.ok(player.position.x < -1.1, `player blocked outside ambulance hull (x=${player.position.x})`);
+
+  player.dispose();
+  farVan.dispose();
+  parkedAmb.dispose();
+  ambulance.dispose();
+  plane.geometry.dispose();
+  mat.dispose();
+});

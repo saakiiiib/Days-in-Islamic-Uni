@@ -229,13 +229,23 @@ export function createAmbulanceModel() {
     redBeacon,
     blueBeacon,
     dispose() {
+      const geometries = new Set();
+      const materials = new Set();
+      const textures = new Set();
       group.traverse(o => {
-        o.geometry?.dispose();
+        if (o.geometry) geometries.add(o.geometry);
         if (o.material) {
-          if (Array.isArray(o.material)) o.material.forEach(m => m.dispose());
-          else o.material.dispose();
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          for (const m of mats) {
+            if (m.map) textures.add(m.map);
+            if (m.emissiveMap) textures.add(m.emissiveMap);
+            materials.add(m);
+          }
         }
       });
+      for (const t of textures) t.dispose();
+      for (const g of geometries) g.dispose();
+      for (const m of materials) m.dispose();
       group.clear();
     },
   };
@@ -310,7 +320,9 @@ export class AmbulanceController {
    * Dispatches the ambulance to an accident location.
    */
   dispatch(targetPoint, npcId) {
-    if (this.state === 'treating') return false; // Already attending patient
+    if (this.disabled || this.state === 'treating') return false; // Disabled or already attending patient
+    if (!targetPoint || !Number.isFinite(targetPoint.x) || !Number.isFinite(targetPoint.z)) return false;
+    if (this.state === 'en_route' && this.target?.npcId != null && this.target.npcId === npcId) return false;
 
     this.target = { x: targetPoint.x, z: targetPoint.z, npcId };
     this.state = 'en_route';
@@ -386,7 +398,14 @@ export class AmbulanceController {
   }
 
   update(dt, { crowd } = {}) {
-    if (!Number.isFinite(dt) || dt <= 0) return {};
+    if (!Number.isFinite(dt) || dt <= 0) return null;
+    if (this.disabled) {
+      this.speed = 0;
+      this.setBeacons(false);
+      hornAudio.stopSiren();
+      this.syncVisuals(dt);
+      return null;
+    }
 
     let event = null;
     const isEmergency = this.state === 'en_route' || this.state === 'returning';

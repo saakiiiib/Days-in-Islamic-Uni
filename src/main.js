@@ -14,6 +14,7 @@ import { CampusSimulation } from './game/simulation.js';
 import { TravelCamera } from './vehicle/camera.js';
 import { ReactionAudio } from './audio/reactions.js';
 import { CampusAmbientAudio } from './audio/ambient.js';
+import { hornAudio } from './audio/horn.js';
 import { buildActivityHubs } from './activity/hubs.js';
 import { TouchControls } from './player/touch.js';
 import { deviceProfile, renderPixelRatio } from './platform/device.js';
@@ -88,6 +89,7 @@ function pause(reason = 'escape') {
   input.setEnabled(false); inspectionSession.suspend(); simulation.setSuspended(true);
   reactions?.setSuspended(true);
   ambient?.setSuspended(true);
+  hornAudio.setSuspended(true);
   if (document.pointerLockElement === canvas) document.exitPointerLock();
   $('pause-reason').textContent = reason === 'focus' ? 'The game paused while you stepped away.' : 'Your campus is waiting.';
   $('pause-screen').hidden = false;
@@ -104,7 +106,8 @@ async function play() {
   simulation.setSuspended(inspectionSession.active);
   reactions?.setSuspended(inspectionSession.active);
   ambient?.setSuspended(inspectionSession.active);
-  if (!inspectionSession.active) { reactions?.unlock(); ambient?.unlock(); }
+  hornAudio.setSuspended(inspectionSession.active);
+  if (!inspectionSession.active) { reactions?.unlock(); ambient?.unlock(); hornAudio.unlock(); }
   if (firstStart) {
     // Initialization already placed this unchanged campus. Rebuilding/resetting
     // its crowd a second time here adds a needless first-click stall.
@@ -153,8 +156,9 @@ function resetPlayer() {
   if (inspectionSession.active) { inspectionSession.exit(); syncView(); }
   simulation.reset(MAIN_GATE_CONFIG.exteriorSpawn); simulation.setSuspended(false); chase.setDriving(false); chase.reset(MAIN_GATE_CONFIG.exteriorSpawn); accumulator = 0;
   reactions?.reset();
+  hornAudio.stopSiren();
   input.clear(); syncTouch();
-  hud.toast('Back at Main Gate. Eight vans repaired; campus traffic restored.');
+  hud.toast('Back at Main Gate. Campus vehicles repaired and traffic restored.');
 }
 
 function syncView() {
@@ -164,13 +168,15 @@ function syncView() {
   simulation.setSuspended(active);
   reactions?.setSuspended(active);
   ambient?.setSuspended(active);
-  if (!active && state === 'playing') { reactions?.unlock(); ambient?.unlock(); }
+  hornAudio.setSuspended(active);
+  if (!active && state === 'playing') { reactions?.unlock(); ambient?.unlock(); hornAudio.unlock(); }
   document.body.classList.toggle('inspecting', active);
+  const drivingBus = simulation.session.driving && simulation.session.van?.isBus;
   $('inspection-button').setAttribute('aria-pressed', String(active));
-  $('inspection-button').querySelector('span').textContent = active ? simulation.session.driving ? 'Back to van' : 'Back to student' : 'Inspect campus';
+  $('inspection-button').querySelector('span').textContent = active ? simulation.session.driving ? (drivingBus ? 'Back to bus' : 'Back to van') : 'Back to student' : 'Inspect campus';
   if (device.touch) $('inspection-button').querySelector('kbd').textContent = active ? 'Back' : 'View';
   $('inspection-banner').hidden = !active;
-  $('announcer').textContent = active ? device.touch ? 'Inspection camera. Simulation paused. Left stick pans, swipe right to orbit, use zoom buttons. Tap Back to return.' : 'Inspection camera. Student, van and pedestrians paused. Mouse drag or arrows orbit, right drag or WASD pan, wheel zoom. I or Escape returns.' : simulation.session.driving ? 'Back to the electric van.' : 'Back to the student.';
+  $('announcer').textContent = active ? device.touch ? 'Inspection camera. Simulation paused. Left stick pans, swipe right to orbit, use zoom buttons. Tap Back to return.' : 'Inspection camera. Student, vehicles and pedestrians paused. Mouse drag or arrows orbit, right drag or WASD pan, wheel zoom. I or Escape returns.' : simulation.session.driving ? (drivingBus ? 'Back to the IU Red Bus.' : 'Back to the electric van.') : 'Back to the student.';
   labels.elapsed = 1;
   syncTouch();
 }
@@ -281,7 +287,11 @@ function tick(t) {
       if (event.message) {
         if (device.touch && event.changed) {
           $('toast').hidden = true;
-          $('announcer').textContent = simulation.session.driving ? 'Riding behind the driver. Hold Go to accelerate, Brake / Reverse to slow down or reverse, and Exit to jump off at any speed.' : 'You jumped off the van. Use the stick to move after landing.';
+          $('announcer').textContent = simulation.session.driving
+            ? (simulation.session.van?.isBus
+              ? 'Driving the IU Red Bus. Hold Go to accelerate, Brake / Reverse to slow down or reverse, Horn to honk, and Exit to step off.'
+              : 'Riding behind the driver. Hold Go to accelerate, Brake / Reverse to slow down or reverse, Horn to honk, and Exit to jump off at any speed.')
+            : 'You jumped off the vehicle. Use the stick to move after landing.';
         } else hud.toast(event.message);
       }
       if (event.changed) { input.clear(); chase.setDriving(simulation.session.driving); syncTouch(); }
@@ -434,7 +444,7 @@ async function initialize() {
     } });
     if (device.touch) {
       touch = new TouchControls({ root: $('touch-controls'), canvas, onPause: pause, allowMouse: device.preview,
-        onGesture: () => { if (!reactions?.unlocked) reactions?.unlock(); if (!ambient?.unlocked) ambient?.unlock(); } });
+        onGesture: () => { if (!reactions?.unlocked) reactions?.unlock(); if (!ambient?.unlocked) ambient?.unlock(); if (!hornAudio.unlocked) hornAudio.unlock(); } });
       input.setTouchControls(touch);
     }
     inspection = new InspectionCamera(new THREE.PerspectiveCamera(52, 1, .5, 3500), mapData.bounds);
@@ -470,13 +480,15 @@ async function initialize() {
     } });
     ambient = new CampusAmbientAudio();
     ambient.setSuspended(true);
+    hornAudio.setSuspended(true);
     try {
       const preferences = JSON.parse(localStorage.getItem('iu-reaction-audio') ?? '{}');
       const savedVol = Number.isFinite(preferences.volume) ? preferences.volume : .55;
       const savedMuted = preferences.muted === true;
       reactions.setVolume(savedVol); reactions.setMuted(savedMuted);
       ambient.setVolume(savedVol); ambient.setMuted(savedMuted);
-    } catch { reactions.setVolume(.55); ambient.setVolume(.55); }
+      hornAudio.setVolume(savedVol); hornAudio.setMuted(savedMuted);
+    } catch { reactions.setVolume(.55); ambient.setVolume(.55); hornAudio.setVolume(.55); }
     $('sound-volume').value = Math.round(reactions.volume * 100);
     // Prepare exactly the third-person view used by the first gameplay frame.
     chase.reset(MAIN_GATE_CONFIG.exteriorSpawn);
@@ -576,16 +588,16 @@ function saveAudioPreferences() { try { localStorage.setItem('iu-reaction-audio'
 function toggleSound() {
   if (!reactions) return;
   const muted = !reactions.muted;
-  reactions.setMuted(muted); ambient?.setMuted(muted);
-  if (!muted) { reactions.unlock(); ambient?.unlock(); }
+  reactions.setMuted(muted); ambient?.setMuted(muted); hornAudio.setMuted(muted);
+  if (!muted) { reactions.unlock(); ambient?.unlock(); hornAudio.unlock(); }
   saveAudioPreferences();
 }
 $('sound-button').addEventListener('click', toggleSound);
 $('sound-volume').addEventListener('input', event => {
   if (!reactions) return;
   const vol = Number(event.target.value) / 100;
-  reactions.setVolume(vol); ambient?.setVolume(vol);
-  reactions.unlock(); ambient?.unlock();
+  reactions.setVolume(vol); ambient?.setVolume(vol); hornAudio.setVolume(vol);
+  reactions.unlock(); ambient?.unlock(); hornAudio.unlock();
   saveAudioPreferences();
 });
 document.querySelector('.wordmark').addEventListener('click', event => { event.preventDefault(); pause(); });

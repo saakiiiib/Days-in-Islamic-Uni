@@ -101,3 +101,25 @@ test('driver batches move with van body pitch, roll, yaw and steering while rema
   assert.equal(disposed, 3);
   assert.equal(s.occupants.group.children.length, 0);
 });
+
+test('Red Bus seats player in the right-hand driver cab and preserves Hujur/Niqab leg pose', async () => {
+  const { createCharacterRig } = await import('../src/player/character.js');
+  const busGroup = new THREE.Group(), busBody = new THREE.Group();
+  busGroup.add(busBody);
+  const bus = { group: busGroup, model: { body: busBody }, position: new THREE.Vector3(10, 0, -5), yaw: 0.4, isBus: true, steering: 0.2 };
+
+  for (const type of ['student', 'hujur', 'niqab']) {
+    const rig = createCharacterRig(type);
+    const player = { rig, group: rig.group, position: new THREE.Vector3(0, 0, 0), dismount: null };
+    const occupants = new VanOccupants([], player, { render: false });
+    occupants.update(1 / 60, { driving: true, van: bus });
+    const local = busBody.worldToLocal(player.group.position.clone());
+    assert.ok(local.distanceTo(new THREE.Vector3(0.68, 0.36, -3.48)) < 1e-8, `${type} seated in bus driver cab`);
+    if (rig.visual) {
+      assert.equal(rig.legs[0].rotation.x, 0, `${type} leg pivot not clobbered by knee angle`);
+    } else {
+      assert.ok(rig.legs[0].rotation.x > 1.0 && rig.knees[0].rotation.x < -1.0, 'student seated with bent knees');
+    }
+    occupants.dispose();
+  }
+});

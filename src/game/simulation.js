@@ -32,6 +32,7 @@ export class CampusSimulation {
     this.session = new VehicleSession(this.player, this.vans, this.queries, {
       onDepart: van => this.driverController.depart(van),
       bus: this.bus,
+      ambulance: this.ambulance,
     });
     this.player.update(1 / 60); this.player.rig.pose = null; this.player.animate(0);
     this.graph = buildPedestrianGraph(mapData, this.queries, preparedData?.pedestrianGraph);
@@ -91,8 +92,9 @@ export class CampusSimulation {
         if (reaction.type === 'collision') {
           this.lastCollision = { npcId: reaction.npcId, time: this.impacts.time };
           if (reaction.npcId != null) {
-            this.ambulance.dispatch(reaction.position, reaction.npcId);
-            this.events.push({ type: 'ambulanceDispatched', npcId: reaction.npcId, position: reaction.position });
+            if (this.ambulance?.dispatch(reaction.position, reaction.npcId)) {
+              this.events.push({ type: 'ambulanceDispatched', npcId: reaction.npcId, position: reaction.position });
+            }
           }
         }
         this.events.push(reaction); if (this.events.length > 128) this.events.shift();
@@ -126,7 +128,7 @@ export class CampusSimulation {
     this.yieldingForPedestrian = false;
   }
   drainEvents() { return this.events.splice(0); }
-  get van() { return this.session.driving ? this.session.van : this.session.nearestVan() ?? this.vans[0]; }
+  get van() { return this.session.driving ? this.session.van : this.session.nearestVan() ?? this.session.nearestVan({ usable: false }) ?? this.vans[0]; }
   get entity() { return this.session.entity; }
   dispose() {
     this.driverController.dispose();

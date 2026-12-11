@@ -6,27 +6,37 @@ const SKINS = [0x9c633d, 0xb97b50, 0x835337, 0xc08c63];
 const DRIVER_ROOT = new THREE.Vector3(0, .67, -.43);
 // The student's hip is .77 m above the rig origin. Both thighs and shoes stay on the deck.
 const PASSENGER_ROOT = new THREE.Vector3(0, .065, .9);
+const BUS_DRIVER_ROOT = new THREE.Vector3(.68, .36, -3.48);
 
 export function passengerWorldPosition(van, target = new THREE.Vector3()) {
   // Physics can advance between rendered frames; keep the seat transform current.
   if (van.position) van.group.position.copy(van.position);
   if (Number.isFinite(van.yaw)) van.group.rotation.set(0, van.yaw, 0);
   const body = van.model?.body ?? van.group; body.updateWorldMatrix(true, false);
-  return body.localToWorld(target.copy(PASSENGER_ROOT));
+  return body.localToWorld(target.copy(van.isBus ? BUS_DRIVER_ROOT : PASSENGER_ROOT));
 }
 
 /** Pose the existing student rig as a seated occupant, without changing its geometry. */
-export function poseSeatedStudent(rig, { driver = false, steering = 0 } = {}) {
+export function poseSeatedStudent(rig, { driver = false, bus = false, steering = 0 } = {}) {
   rig.pose = null;
-  const lean = driver ? -.55 : .075;
+  const lean = driver ? -.55 : bus ? .04 : .075;
   // Rotate around the hip at local Y=.77, so the saddle/deck remains under it.
   rig.body.position.set(0, .77 * (1 - Math.cos(lean)), -.77 * Math.sin(lean));
   rig.body.rotation.set(lean, driver ? THREE.MathUtils.clamp(steering * .1, -.05, .05) : 0, 0);
   for (let side = 0; side < 2; side++) {
     const arm = rig.arms[side], leg = rig.legs[side], knee = rig.knees[side];
-    arm.rotation.set(driver ? 1.38 + (side ? -steering : steering) * .08 : .16, 0, driver ? (side ? .22 : -.22) : (side ? .08 : -.08));
-    leg.rotation.set(driver ? 1.15 : 1.47, 0, side ? .035 : -.035);
-    knee.rotation.set(driver ? -1.16 : -.05, 0, 0);
+    if (rig.visual) {
+      arm.rotation.set(bus ? 1.15 + (side ? -steering : steering) * .08 : .16, 0, side ? .08 : -.08);
+      leg.rotation.set(0, 0, 0);
+    } else {
+      arm.rotation.set(
+        driver ? 1.38 + (side ? -steering : steering) * .08 : bus ? 1.15 + (side ? -steering : steering) * .08 : .16,
+        0,
+        driver ? (side ? .22 : -.22) : (side ? .08 : -.08)
+      );
+      leg.rotation.set(driver || bus ? 1.15 : 1.47, 0, side ? .035 : -.035);
+      if (knee !== leg) knee.rotation.set(driver || bus ? -1.16 : -.05, 0, 0);
+    }
   }
 }
 
@@ -113,7 +123,7 @@ export class VanOccupants {
       passengerWorldPosition(session.van, this.player.group.position);
       body.getWorldQuaternion(this.player.group.quaternion);
       this.player.group.visible = true;
-      poseSeatedStudent(this.player.rig);
+      poseSeatedStudent(this.player.rig, { bus: !!session.van.isBus, steering: session.van.steering ?? 0 });
       this.wasDriving = true;
     } else if (this.wasDriving && !this.player.dismount) {
       // On-foot animation owns the rig again after the first dismounted frame.

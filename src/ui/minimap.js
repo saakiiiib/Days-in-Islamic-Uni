@@ -79,8 +79,29 @@ export class Minimap {
       const p = mapToMinimap([marker.position.x, marker.position.z], position, this.span, n);
       if (p.x > 7 && p.x < n - 7 && p.y > 7 && p.y < n - 7) {
         g.save(); g.translate(p.x, p.y); g.rotate(-marker.yaw);
-        g.fillStyle = marker.disabled ? '#c56b53' : '#ffe37f'; g.strokeStyle = '#24553c'; g.lineWidth = 2;
-        g.fillRect(-4, -5, 8, 10); g.strokeRect(-4, -5, 8, 10); g.restore();
+        if (marker.isBus) {
+          g.fillStyle = marker.disabled ? '#7f3b38' : '#d83440'; g.strokeStyle = '#f6ebd4'; g.lineWidth = 1.8;
+          g.fillRect(-5, -9, 10, 18); g.strokeRect(-5, -9, 10, 18);
+        } else {
+          g.fillStyle = marker.disabled ? '#c56b53' : '#ffe37f'; g.strokeStyle = '#24553c'; g.lineWidth = 2;
+          g.fillRect(-4, -5, 8, 10); g.strokeRect(-4, -5, 8, 10);
+        }
+        g.restore();
+      }
+    }
+    if (ambulance?.position) {
+      const p = mapToMinimap([ambulance.position.x, ambulance.position.z], position, this.span, n);
+      if (p.x > 7 && p.x < n - 7 && p.y > 7 && p.y < n - 7) {
+        const emergency = !ambulance.disabled && (ambulance.state === 'en_route' || ambulance.state === 'returning');
+        const pulse = emergency && Math.floor(Date.now() / 220) % 2 === 0;
+        g.save(); g.translate(p.x, p.y); g.rotate(-(ambulance.yaw ?? 0));
+        g.fillStyle = ambulance.disabled ? '#c56b53' : '#ffffff';
+        g.strokeStyle = ambulance.disabled ? '#7f2418' : pulse ? '#e53935' : '#1e4fa3';
+        g.lineWidth = 2;
+        g.fillRect(-5, -7, 10, 14); g.strokeRect(-5, -7, 10, 14);
+        g.fillStyle = ambulance.disabled ? '#7f2418' : '#e53935';
+        g.fillRect(-1, -4, 2, 8); g.fillRect(-4, -1, 8, 2);
+        g.restore();
       }
     }
     g.save(); g.translate(n / 2, n / 2); g.rotate(-yaw);

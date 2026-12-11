@@ -10,10 +10,11 @@ function disposeProxy(group) {
 }
 
 export class VehicleSession {
-  constructor(player, vanOrFleet, queries, { onDepart = () => {}, bus = null } = {}) {
+  constructor(player, vanOrFleet, queries, { onDepart = () => {}, bus = null, ambulance = null } = {}) {
     this.player = player;
     this.vans = Array.isArray(vanOrFleet) ? vanOrFleet : [vanOrFleet];
     this.bus = bus;
+    this.ambulance = ambulance;
     this.van = this.vans[0];
     this.queries = queries;
     this.driving = false;
@@ -25,14 +26,18 @@ export class VehicleSession {
     return this.bus ? [...this.vans, this.bus] : this.vans;
   }
 
+  get collisionVehicles() {
+    return this.ambulance ? [...this.allVehicles, this.ambulance] : this.allVehicles;
+  }
+
   refreshParkedCollision() {
     if (this.player.setVanObstacles) {
       this.player.setDynamicObstacles(null);
-      this.player.setVanObstacles(this.allVehicles, { ignore: this.driving ? this.van : null });
+      this.player.setVanObstacles(this.collisionVehicles, { ignore: this.driving ? this.van : null });
       return;
     }
     const proxy = new Group();
-    for (const van of this.allVehicles) if (!this.driving || van !== this.van) proxy.add(van.createParkedCollider());
+    for (const van of this.collisionVehicles) if (!this.driving || van !== this.van) proxy.add(van.createParkedCollider());
     proxy.updateMatrixWorld(true); this.player.setDynamicObstacles(proxy); disposeProxy(proxy);
   }
 
@@ -62,7 +67,7 @@ export class VehicleSession {
     const count = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / .18));
     for (let i = 0; i <= count; i++) {
       const x = a[0] + (b[0] - a[0]) * i / count, z = a[1] + (b[1] - a[1]) * i / count;
-      if (this.allVehicles.some(v => v !== own && v.distanceFrom(x, z) < radius + .12)) return false;
+      if (this.collisionVehicles.some(v => v !== own && v.distanceFrom(x, z) < radius + .12)) return false;
     }
     return true;
   }
@@ -84,12 +89,13 @@ export class VehicleSession {
   dismountSide(position) {
     // Choose only the launch direction; never relocate to a candidate ground point.
     const van = this.van, right = { x: Math.cos(van.yaw), z: -Math.sin(van.yaw) };
-    const offset = van.isBus ? 2.2 : 1.5;
-    for (const sign of [-1, 1]) {
+    const signs = van.isBus ? [1, -1] : [-1, 1];
+    for (const sign of signs) {
+      const offset = van.isBus ? (sign > 0 ? 1.8 : 2.8) : 1.5;
       const end = [position.x + right.x * sign * offset, position.z + right.z * sign * offset];
       if (this.queries.segmentClear([position.x, position.z], end, this.player.config.radius)) return { x: right.x * sign, z: right.z * sign };
     }
-    return { x: -right.x, z: -right.z };
+    return { x: (van.isBus ? 1 : -1) * right.x, z: (van.isBus ? 1 : -1) * right.z };
   }
 
   interact(pedestrians = []) {
@@ -106,7 +112,7 @@ export class VehicleSession {
       return { changed: true, message };
     }
     const van = this.van;
-    const position = van.isBus ? { x: van.position.x, y: van.position.y + 0.5, z: van.position.z } : passengerWorldPosition(van);
+    const position = passengerWorldPosition(van);
     const speed = Math.abs(van.speed);
     this.player.beginDismount({ position, yaw: van.yaw, velocity: { x: -Math.sin(van.yaw) * van.speed, z: -Math.cos(van.yaw) * van.speed }, side: this.dismountSide(position), speed, van });
     this.driving = van.occupied = false;
