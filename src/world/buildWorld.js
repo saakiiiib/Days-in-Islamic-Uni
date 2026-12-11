@@ -31,10 +31,11 @@ class SpatialBatches {
     this.group = group;
     this.collisionGroup = collisionGroup;
     this.buckets = new Map();
+    this.collisionBuckets = new Map();
     this.buildingMeshes = [];
     this.bridgeMeshes = [];
   }
-  add(geometry, material, x, z, { collision = false, kind = 'surface' } = {}) {
+  add(geometry, material, x, z, { collision = false, visual = true, kind = 'surface' } = {}) {
     if (!geometry.getAttribute('position')?.count) { geometry.dispose(); return; }
     // Preserve metre-scaled UVs while standardising independently generated
     // surfaces, facade quads and caps for the shared spatial batches.
@@ -43,6 +44,13 @@ class SpatialBatches {
       const nonIndexed = geometry.toNonIndexed();
       geometry.dispose();
       geometry = nonIndexed;
+    }
+    if (!visual) {
+      if (!collision) { geometry.dispose(); return; }
+      const key = `${Math.floor(x / CHUNK_SIZE)},${Math.floor(z / CHUNK_SIZE)},${material.uuid},true,${kind}`;
+      if (!this.collisionBuckets.has(key)) this.collisionBuckets.set(key, { geometries: [], material, kind });
+      this.collisionBuckets.get(key).geometries.push(geometry);
+      return;
     }
     const key = `${Math.floor(x / CHUNK_SIZE)},${Math.floor(z / CHUNK_SIZE)},${material.uuid},${collision},${kind}`;
     if (!this.buckets.has(key)) this.buckets.set(key, { geometries: [], material, collision, kind });
@@ -68,7 +76,17 @@ class SpatialBatches {
         this.collisionGroup.add(collider);
       }
     }
+    for (const { geometries, material, kind } of this.collisionBuckets.values()) {
+      const geometry = mergeGeometries(geometries, false);
+      geometries.forEach(item => item.dispose());
+      if (!geometry) throw new Error(`Could not merge collision-${kind} geometry`);
+      geometry.computeBoundingSphere();
+      const collider = new THREE.Mesh(geometry, material);
+      collider.name = `collision-${kind}`;
+      this.collisionGroup.add(collider);
+    }
     this.buckets.clear();
+    this.collisionBuckets.clear();
   }
 }
 
@@ -169,8 +187,9 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
       const wallMaterial = palette.kind === 'residential' || palette.kind === 'construction' ? materials.brick : materials.building;
       // Only UV/material attributes change; the original collision positions and
       // triangle winding remain those of the unmodified OSM extrusion.
-      batches.add(tintGeometry(horizontalUVs(geometryMaterialPart(geometry, 0), 3), palette.roof), roofMaterial, x, z, { collision: true, kind: 'building' });
-      batches.add(tintGeometry(facadeUVs(geometryMaterialPart(geometry, 1), polygon, wallMaterial === materials.brick ? 2.5 : 3.5), palette.wall), wallMaterial, x, z, { collision: true, kind: 'building' });
+      const visual = !isCentralMosque;
+      batches.add(tintGeometry(horizontalUVs(geometryMaterialPart(geometry, 0), 3), palette.roof), roofMaterial, x, z, { collision: true, visual, kind: 'building' });
+      batches.add(tintGeometry(facadeUVs(geometryMaterialPart(geometry, 1), polygon, wallMaterial === materials.brick ? 2.5 : 3.5), palette.wall), wallMaterial, x, z, { collision: true, visual, kind: 'building' });
       geometry.dispose();
       const facade = isCentralMosque || isCentralLibrary || isAuditorium || isAcademic || isHall || academicFacade ? null : facadeGeometry(polygon, building.height, palette, entries);
       if (facade) {
@@ -209,6 +228,7 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
   for (const building of mapData.buildings ?? []) {
     if (building.osmType === 'way' && building.id === CENTRAL_MOSQUE_ID) {
       const model = buildCentralMosque(building); landmarkModels.push(model); group.add(model.group);
+      if (model.occluderMeshes?.length) batches.buildingMeshes.push(...model.occluderMeshes);
     }
   }
   for (const bridge of mapData.bridges ?? []) {
@@ -230,6 +250,10 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
   addCampusFoliage(mapData, group, materials, vegetation);
   const scenery = buildScenery(mapData, { vegetation, preparedProps: preparedData?.scenery });
   group.add(scenery.group);
+  for (const model of landmarkModels) {
+    if (model.collisionGroup) scenery.collisionGroup.add(model.collisionGroup);
+    if (scenery.obstacles && model.obstacles) scenery.obstacles.push(...model.obstacles);
+  }
   const mainGate = buildMainGate({ mapData });
   group.add(mainGate.group);
   scenery.collisionGroup.add(mainGate.collisionGroup);
