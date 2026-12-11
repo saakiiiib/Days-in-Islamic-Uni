@@ -105,6 +105,7 @@ export class TouchControls {
     if (event.type !== 'pointerup') {
       if (pointer.action === 'jump') this.jumpQueued = false;
       if (pointer.action === 'interact') this.interactQueued = false;
+      if (pointer.action === 'horn') this.hornQueued = false;
     }
     if (pointer.action === 'stick') {
       this.moveX = this.moveZ = 0;
@@ -154,7 +155,7 @@ export class TouchControls {
     this.pointers.clear(); this.owners.clear();
     this.moveX = this.moveZ = 0;
     this.lookDelta.dx = this.lookDelta.dy = 0;
-    this.jumpQueued = this.interactQueued = this.sprint = false;
+    this.jumpQueued = this.interactQueued = this.hornQueued = this.sprint = false;
     if (this.thumb) this.thumb.style.transform = '';
     this.updateSprint();
   }
@@ -170,6 +171,7 @@ export class TouchControls {
       sprint: this.mode === 'foot' && this.sprint,
       jump: this.mode === 'foot' && this.jumpQueued,
       interact: this.mode !== 'inspection' && this.interactQueued,
+      horn: this.mode === 'van' && this.hornQueued,
     };
     this.jumpQueued = this.interactQueued = this.hornQueued = false;
     return result;

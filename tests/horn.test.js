@@ -48,3 +48,81 @@ test('PedestrianSystem honkAt startles students and scatters them outward', () =
 
   crowd.dispose();
 });
+
+test('VehicleHornAudio respects mute, volume, suspend, and disconnects honk/siren nodes cleanly', () => {
+  const nodes = { oscillators: [], gains: [], filters: [], suspends: 0, resumes: 0, closed: false };
+  const makeParam = (initial = 0) => ({
+    value: initial,
+    canceled: 0,
+    ramps: [],
+    setValueAtTime(v) { this.value = v; },
+    linearRampToValueAtTime(v) { this.value = v; this.ramps.push(v); },
+    cancelScheduledValues() { this.canceled += 1; },
+  });
+  class MockAudioContext {
+    constructor() {
+      this.state = 'running';
+      this.currentTime = 1;
+      this.destination = { id: 'dest' };
+    }
+    suspend() { this.state = 'suspended'; nodes.suspends += 1; return Promise.resolve(); }
+    resume() { this.state = 'running'; nodes.resumes += 1; return Promise.resolve(); }
+    close() { this.state = 'closed'; nodes.closed = true; return Promise.resolve(); }
+    createGain() {
+      const g = { gain: makeParam(1), disconnected: false, connect() {}, disconnect() { this.disconnected = true; } };
+      nodes.gains.push(g);
+      return g;
+    }
+    createBiquadFilter() {
+      const f = { type: 'lowpass', frequency: makeParam(), Q: makeParam(), disconnected: false, connect() {}, disconnect() { this.disconnected = true; } };
+      nodes.filters.push(f);
+      return f;
+    }
+    createOscillator() {
+      const o = { type: 'sine', frequency: makeParam(), detune: makeParam(), stopped: false, disconnected: false, onended: null, connect() {}, disconnect() { this.disconnected = true; }, start() {}, stop() { this.stopped = true; } };
+      nodes.oscillators.push(o);
+      return o;
+    }
+  }
+
+  const horn = new VehicleHornAudio({ host: { AudioContext: MockAudioContext }, volume: 0.6 });
+  horn.honk(false);
+  assert.equal(nodes.oscillators.length, 2);
+  const masterGain = nodes.gains[0];
+  assert.equal(masterGain.gain.value, 0.6);
+
+  // Trigger onended on last honk oscillator -> cleans up honk nodes
+  nodes.oscillators[1].onended();
+  assert.equal(nodes.oscillators[0].disconnected, true);
+  assert.equal(nodes.oscillators[1].disconnected, true);
+
+  // Muted -> no honk oscillators created, context suspends, master gain drops to 0
+  horn.setMuted(true);
+  assert.equal(masterGain.gain.value, 0);
+  assert.equal(nodes.suspends, 1);
+  const beforeMutedHonk = nodes.oscillators.length;
+  horn.honk(true);
+  assert.equal(nodes.oscillators.length, beforeMutedHonk, 'honk must not create oscillators while muted');
+
+  // Active siren obeys suspend & volume, and stopSiren disconnects lfoGain too
+  horn.setMuted(false);
+  horn.setVolume(0.4);
+  assert.equal(masterGain.gain.value, 0.4);
+  horn.startSiren();
+  assert.equal(horn.sirenActive, true);
+  const lfoGain = horn.sirenNodes.lfoGain;
+  assert.ok(lfoGain);
+  horn.updateSiren({ x: 10, z: 0 }, { x: 0, z: 0 });
+  assert.ok(horn.sirenNodes.gain.gain.canceled > 0, 'updateSiren cancels prior scheduled ramps');
+
+  horn.setSuspended(true);
+  assert.equal(masterGain.gain.value, 0);
+  horn.setSuspended(false);
+  assert.equal(masterGain.gain.value, 0.4);
+
+  horn.dispose();
+  assert.equal(horn.sirenActive, false);
+  assert.equal(lfoGain.disconnected, true);
+  assert.equal(masterGain.disconnected, true);
+  assert.equal(nodes.closed, true);
+});

@@ -15,7 +15,7 @@ class Surface extends EventTarget {
 function setup() {
   const win = new Surface(), doc = new Surface(), canvas = new Surface(), root = new Surface();
   const stick = new Surface(), thumb = new Surface(), caption = new Surface(), look = new Surface();
-  const actions = Object.fromEntries(['jump', 'sprint', 'interact', 'accelerate', 'reverse', 'pause'].map(a => [a, new Surface()]));
+  const actions = Object.fromEntries(['jump', 'sprint', 'interact', 'accelerate', 'reverse', 'pause', 'horn'].map(a => [a, new Surface()]));
   doc.defaultView = win; canvas.ownerDocument = root.ownerDocument = doc;
   root.querySelector = selector => selector === '#touch-stick' ? stick : selector === '#touch-stick-thumb' ? thumb : selector === '#touch-stick-caption' ? caption : selector === '#touch-look' ? look : actions[selector.match(/data-touch-action="(.*?)"/)?.[1]];
   const controls = new TouchControls({ root, canvas });
@@ -176,4 +176,30 @@ test('canceled queued actions do not fire, while completed presses remain queued
   s.pointer(s.root, 'pointerup', 3);
   assert.equal(s.controls.snapshot().jump, true);
   s.controls.dispose();
+});
+
+test('touch horn is visible only in van mode, queues one-shot horn on tap, and clears on cancel', () => {
+  const s = setup(), input = new InputController(s.canvas);
+  input.setTouchControls(s.controls);
+  input.setEnabled(true);
+  assert.equal(s.actions.horn.hidden, true);
+  s.controls.setMode('van');
+  assert.equal(s.actions.horn.hidden, false);
+
+  s.pointer(s.actions.horn, 'pointerdown', 1);
+  s.pointer(s.root, 'pointerup', 1);
+  assert.equal(input.snapshot().horn, true);
+  assert.equal(input.snapshot().horn, false);
+
+  s.pointer(s.actions.horn, 'pointerdown', 2);
+  s.pointer(s.root, 'pointercancel', 2);
+  assert.equal(input.snapshot().horn, false);
+
+  s.pointer(s.actions.horn, 'pointerdown', 3);
+  s.controls.clear();
+  assert.equal(s.controls.snapshot().horn, false);
+
+  s.controls.setMode('inspection');
+  assert.equal(s.actions.horn.hidden, true);
+  input.dispose();
 });

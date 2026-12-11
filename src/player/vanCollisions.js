@@ -18,19 +18,20 @@ const localWorld = new CollisionWorld(proxy);
 for (const mesh of proxy.children) mesh.geometry.dispose();
 material.dispose();
 
-const busWorlds = new Map();
+const boxWorlds = new Map();
 function vehicleWorld(van) {
-  if (!van.isBus) return localWorld;
+  if (!van.isBus && !van.isAmbulance) return localWorld;
   const { halfWidth, front, rear } = van.config;
-  const key = `${halfWidth},${front},${rear}`;
-  if (!busWorlds.has(key)) {
-    // Match DoubleDeckerBus.createParkedCollider(), in the bus's local frame.
-    const hull = new Mesh(new BoxGeometry(halfWidth * 2, 4.2, front + rear), new MeshBasicMaterial());
-    hull.position.set(0, 2.1, (rear - front) / 2);
-    busWorlds.set(key, new CollisionWorld(hull));
+  const height = van.isBus ? 4.2 : 2.4;
+  const key = `${halfWidth},${height},${front},${rear}`;
+  if (!boxWorlds.has(key)) {
+    // Match DoubleDeckerBus / AmbulanceController createParkedCollider(), in local frame.
+    const hull = new Mesh(new BoxGeometry(halfWidth * 2, height, front + rear), new MeshBasicMaterial());
+    hull.position.set(0, height / 2, (rear - front) / 2);
+    boxWorlds.set(key, new CollisionWorld(hull));
     hull.geometry.dispose(); hull.material.dispose();
   }
-  return busWorlds.get(key);
+  return boxWorlds.get(key);
 }
 
 function toLocal(point, van, cosine, sine) {
