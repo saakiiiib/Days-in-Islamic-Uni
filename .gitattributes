@@ -1,7 +1,4 @@
-# Keep the recorded-voice manifest and map data identical across Windows builds and GitHub Pages.
+# Keep the recorded-voice manifest, map data, and entry HTML identical across platforms.
 public/audio/reactions.json text eol=lf
-docs/audio/reactions.json text eol=lf
 public/data/map.osm text eol=lf
-docs/data/map.osm text eol=lf
 index.html text eol=lf
-docs/index.html text eol=lf
