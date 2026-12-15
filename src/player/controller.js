@@ -76,7 +76,7 @@ export class PlayerController {
     if (bounds && (x < bounds.minX + radius - 1e-7 || x > bounds.maxX - radius + 1e-7 ||
       z < bounds.minZ + radius - 1e-7 || z > bounds.maxZ - radius + 1e-7)) return false;
     const ring = this.mapData.trimmed && this.mapData.campus?.polygons?.[0]?.[0];
-    if (ring && !pointInRing([x, z], ring) && !(x >= 290 && x <= 338 && z >= -90 && z <= -55)) return false;
+    if (ring && !pointInRing([x, z], ring) && !(x >= 290 && x <= 346 && z >= -96 && z <= -52)) return false;
     return !isWaterBlocked(x, z, this.mapData, radius);
   }
 

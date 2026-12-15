@@ -8,52 +8,103 @@ import { buildMartyrsMemorial } from './martyrsMemorial.js';
  * Verified clear garden plaza placements inside public/data/map.osm.
  * Exported as a frozen contract so foliage & scenery can stay clear of paved ceremonial plazas.
  */
+function ringCentroidXZ(ring) {
+  if (!ring || ring.length < 3) return null;
+  let twiceArea = 0;
+  let cx = 0;
+  let cz = 0;
+  let avgX = 0;
+  let avgZ = 0;
+  const n = ring.length;
+  for (let i = 0; i < n; i++) {
+    const [x0, z0] = ring[i];
+    const [x1, z1] = ring[(i + 1) % n];
+    avgX += x0;
+    avgZ += z0;
+    const cross = x0 * z1 - x1 * z0;
+    twiceArea += cross;
+    cx += (x0 + x1) * cross;
+    cz += (z0 + z1) * cross;
+  }
+  if (Math.abs(twiceArea) < 1e-6) return [avgX / n, avgZ / n];
+  const factor = 1 / (3 * twiceArea);
+  return [cx * factor, cz * factor];
+}
+
+function polygonCentroidXZ(polygons) {
+  const ring = polygons?.[0]?.[0];
+  return ringCentroidXZ(ring);
+}
+
 export const MONUMENT_PLACEMENTS = Object.freeze([
   Object.freeze({
     id: 'mukta-bangla',
+    osmWayId: '1317423261',
     name: 'Mukta Bangla Sculpture',
     bn: 'মুক্ত বাংলা',
-    x: 247.0,
-    z: -59.0,
-    yaw: 1.57,
+    x: 245.05,
+    z: -119.24,
+    yaw: -Math.PI / 2,
     heightMeters: 9.5,
     clearRadius: 11,
-    gardenId: '1317423288',
   }),
   Object.freeze({
     id: 'shaheed-minar',
+    osmWayId: '970122773',
     name: 'Shaheed Minar',
     bn: 'শহীদ মিনার',
-    x: 170.0,
-    z: -56.0,
-    yaw: 0.18,
+    x: 316.85,
+    z: 47.98,
+    yaw: 0.10,
     heightMeters: 11.5,
     clearRadius: 16,
-    gardenId: '1317423287',
   }),
   Object.freeze({
     id: 'martyrs-memorial',
+    osmWayId: '1317423262',
     name: "Martyrs' Memorial",
     bn: 'স্মৃতিসৌধ',
-    x: 138.0,
-    z: -56.0,
-    yaw: 0.12,
+    x: 274.30,
+    z: 61.98,
+    yaw: 0.09,
     heightMeters: 14.0,
-    clearRadius: 16,
-    gardenId: '1317423287',
+    clearRadius: 14,
   }),
   Object.freeze({
     id: 'sotota-fountain',
+    osmWayId: '1317423248',
     name: 'Sotota Fountain',
     bn: 'সততা ফোয়ারা',
-    x: 168.0,
-    z: -103.0,
+    x: 292.10,
+    z: 38.86,
     yaw: 0,
     heightMeters: 4.2,
     clearRadius: 10,
-    gardenId: '1317423238',
+  }),
+  Object.freeze({
+    id: 'zero-point-mural',
+    osmWayId: '1317423289',
+    name: 'Zero-Point Artwork',
+    bn: 'জিরো পয়েন্ট মুর‍্যাল',
+    x: 259.71,
+    z: -59.81,
+    yaw: 1.515,
+    heightMeters: 6.8,
+    clearRadius: 7,
   }),
 ]);
+
+function resolveMonumentPlacements(mapData) {
+  const byWayId = new Map((mapData?.monuments ?? []).map(m => [String(m.id), m]));
+  return MONUMENT_PLACEMENTS.map(p => {
+    const feature = byWayId.get(p.osmWayId);
+    const centroid = feature ? polygonCentroidXZ(feature.polygons) : null;
+    if (centroid && Number.isFinite(centroid[0]) && Number.isFinite(centroid[1])) {
+      return Object.freeze({ ...p, x: Number(centroid[0].toFixed(2)), z: Number(centroid[1].toFixed(2)) });
+    }
+    return Object.freeze({ ...p });
+  });
+}
 
 const APRON_BASE_Y = 0.014;
 const APRON_TOP_Y = 0.045;
@@ -437,6 +488,111 @@ function buildMuktaBangla() {
 }
 
 /**
+ * Builds the Zero-Point Memorial Mural (way/1317423289, Mritunjoyi/Artwork site at Main Gate axis)
+ * inside a 4.0 m x 8.0 m footprint (+Z facing East toward the Main Gate) in a single draw call.
+ */
+function buildZeroPointMural() {
+  const parts = [];
+  const add = (geometry, color) => { parts.push(preparePart(geometry, color)); };
+  const box = (x, y, z, w, h, d, color) =>
+    add(new THREE.BoxGeometry(w, h, d).translate(x, y + h / 2, z), color);
+  const cyl = (rTop, rBot, h, segs, x, y, z, color) =>
+    add(new THREE.CylinderGeometry(rTop, rBot, h, segs).translate(x, y + h / 2, z), color);
+
+  // 1. Two-tier stepped granite & travertine plinth inside the 5.21 m x 9.13 m OSM artwork way
+  box(0, 0.00, 0, 8.00, 0.22, 4.00, MUKTA_PALETTE.stoneCurb);
+  box(0, 0.22, 0, 7.20, 0.22, 3.40, MUKTA_PALETTE.concreteIvory);
+  box(0, 0.44, 0, 6.70, 0.08, 2.95, MUKTA_PALETTE.brickMid);
+
+  // 2. Central monolithic sandstone-and-concrete memorial mural slab (rising to 6.80 m)
+  box(0, 0.52, -0.32, 3.50, 5.96, 0.72, MUKTA_PALETTE.brickTop);
+  box(0, 0.52, 0.07, 3.10, 5.76, 0.08, MUKTA_PALETTE.concreteIvory);
+  box(0, 6.48, -0.32, 3.82, 0.32, 0.94, MUKTA_PALETTE.concreteBright);
+  box(-1.63, 0.52, -0.32, 0.24, 6.00, 0.84, MUKTA_PALETTE.concreteShadow);
+  box(1.63, 0.52, -0.32, 0.24, 6.00, 0.84, MUKTA_PALETTE.concreteShadow);
+
+  // 3. Flanking stepped canted wing panels framing the central relief (+Z front)
+  for (const side of [-1, 1]) {
+    const wing = new THREE.BoxGeometry(1.90, 4.78, 0.56);
+    wing.translate(0, 2.39, 0);
+    wing.rotateY(side * -0.15);
+    wing.translate(side * 2.52, 0.52, -0.14);
+    add(wing, MUKTA_PALETTE.brickMid);
+
+    const wingFace = new THREE.BoxGeometry(1.56, 4.46, 0.07);
+    wingFace.translate(0, 2.23, 0.30);
+    wingFace.rotateY(side * -0.15);
+    wingFace.translate(side * 2.52, 0.52, -0.14);
+    add(wingFace, MUKTA_PALETTE.concreteShadow);
+
+    const wingCap = new THREE.BoxGeometry(2.04, 0.22, 0.72);
+    wingCap.translate(0, 4.89, 0);
+    wingCap.rotateY(side * -0.15);
+    wingCap.translate(side * 2.52, 0.52, -0.14);
+    add(wingCap, MUKTA_PALETTE.concreteBright);
+
+    for (let r = 0; r < 4; r++) {
+      const rib = new THREE.BoxGeometry(1.36, 0.18, 0.08);
+      rib.translate(0, 1.35 + r * 0.92, 0.35);
+      rib.rotateY(side * -0.15);
+      rib.translate(side * 2.52, 0.52, -0.14);
+      add(rib, r % 2 === 0 ? MUKTA_PALETTE.brickLow : MUKTA_PALETTE.bronzeMid);
+    }
+  }
+
+  // 4. Sculpted liberation relief & golden-bronze sunburst medallion on front (+Z) mural wall
+  for (let b = 0; b < 3; b++) {
+    box(0, 2.35 + b * 0.24, 0.11, 2.65 - b * 0.35, 0.10, 0.07, MUKTA_PALETTE.brickLow);
+  }
+  // Golden-bronze circular sunburst disc & 8 radiating bronze rays
+  const disc = new THREE.CylinderGeometry(0.92, 0.92, 0.12, 20);
+  disc.rotateX(Math.PI / 2);
+  disc.translate(0, 4.18, 0.15);
+  add(disc, MUKTA_PALETTE.bronzeMain);
+
+  const innerRing = new THREE.CylinderGeometry(0.62, 0.62, 0.15, 16);
+  innerRing.rotateX(Math.PI / 2);
+  innerRing.translate(0, 4.18, 0.17);
+  add(innerRing, MUKTA_PALETTE.bronzeLight);
+
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const ray = new THREE.BoxGeometry(0.11, 0.54, 0.08);
+    ray.rotateZ(a);
+    ray.translate(Math.cos(a) * 1.12, 4.18 + Math.sin(a) * 1.12, 0.15);
+    add(ray, MUKTA_PALETTE.bronzeLight);
+  }
+
+  // 5. Dark basalt commemorative tablet + ceremonial bronze brazier pedestal on front apron
+  box(0, 1.05, 0.13, 2.15, 0.88, 0.10, MUKTA_PALETTE.brickShadow);
+  box(0, 1.15, 0.16, 1.92, 0.68, 0.09, MUKTA_PALETTE.bronzeDark);
+  cyl(0.32, 0.42, 0.42, 12, 0, 0.52, 0.96, MUKTA_PALETTE.bronzeDark);
+  cyl(0.46, 0.26, 0.18, 12, 0, 0.94, 0.96, MUKTA_PALETTE.bronzeMain);
+  add(new THREE.OctahedronGeometry(0.18, 0).scale(0.85, 1.45, 0.85).translate(0, 1.32, 0.96), MUKTA_PALETTE.flowerCrimson);
+
+  const geometry = mergeGeometries(parts, false);
+  parts.forEach(p => p.dispose());
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+
+  const material = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.78,
+    envMapIntensity: 0.40,
+    side: THREE.DoubleSide,
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = 'zero-point-mural-monument';
+  mesh.castShadow = mesh.receiveShadow = true;
+
+  const group = new THREE.Group();
+  group.name = 'zero-point-mural';
+  group.add(mesh);
+
+  return { group, mesh, geometry, material, vertexCount: geometry.getAttribute('position').count };
+}
+
+/**
  * Generates a merged BufferGeometry of parabolic water-jet tubes with color gradient
  * (all vertices relative to waterSurfaceY so scaling jetsPivot.scale.y pulses cleanly from the pool).
  */
@@ -753,6 +909,7 @@ function buildSototaFountain() {
 
   const group = new THREE.Group();
   group.name = 'sotota-fountain';
+  group.scale.set(0.66, 1.0, 0.66);
   group.add(stoneMesh, poolMesh, jetsPivot);
 
   return {
@@ -786,9 +943,25 @@ function buildPlazaAprons(placements) {
     parts.push(part);
   };
 
+  const pushSegmentPath = (ax, az, bx, bz, width = 3.2) => {
+    const dx = bx - ax;
+    const dz = bz - az;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.2) return;
+    const mx = (ax + bx) / 2;
+    const mz = (az + bz) / 2;
+    const yaw = Math.atan2(dx, dz);
+    pushLocal(new THREE.BoxGeometry(width, slabH, len).translate(0, APRON_BASE_Y + slabH / 2, 0),
+      APRON_PALETTE.stoneLight, mx, mz, yaw);
+    pushLocal(new THREE.BoxGeometry(0.28, 0.007, len).translate(-width / 2 + 0.14, APRON_TOP_Y + 0.0035, 0),
+      APRON_PALETTE.brickBorder, mx, mz, yaw);
+    pushLocal(new THREE.BoxGeometry(0.28, 0.007, len).translate(width / 2 - 0.14, APRON_TOP_Y + 0.0035, 0),
+      APRON_PALETTE.brickBorder, mx, mz, yaw);
+  };
+
   const byId = Object.fromEntries(placements.map(p => [p.id, p]));
 
-  // 1. Mukta Bangla circular paved stone & brick ceremonial plaza + East entrance tongue toward Main Gate
+  // 1. Mukta Bangla circular paved stone & brick ceremonial plaza + approach tongue (+Z local)
   const mb = byId['mukta-bangla'];
   pushLocal(new THREE.CylinderGeometry(8.35, 8.42, slabH, 32).translate(0, APRON_BASE_Y + slabH / 2, 0),
     APRON_PALETTE.stoneDeck, mb.x, mb.z, mb.yaw);
@@ -798,13 +971,12 @@ function buildPlazaAprons(placements) {
     APRON_PALETTE.stoneLight, mb.x, mb.z, mb.yaw);
   pushLocal(makeAnnulus(8.52, 8.34, APRON_BASE_Y, APRON_TOP_Y + curbH, 32),
     APRON_PALETTE.stoneCurb, mb.x, mb.z, mb.yaw);
-  // Ceremonial East approach pad (+Z local -> +X world at yaw 1.57)
   pushLocal(new THREE.BoxGeometry(3.4, slabH, 2.2).translate(0, APRON_BASE_Y + slabH / 2, 8.8),
     APRON_PALETTE.stoneLight, mb.x, mb.z, mb.yaw);
   pushLocal(new THREE.BoxGeometry(3.7, 0.008, 2.2).translate(0, APRON_TOP_Y + 0.002, 8.8),
     APRON_PALETTE.brickBorder, mb.x, mb.z, mb.yaw);
 
-  // 2. Shaheed Minar elliptical stone & brick memorial forecourt apron matching its oval steps
+  // 2. Shaheed Minar elliptical stone & brick memorial forecourt apron inside OSM way/970122773
   const sm = byId['shaheed-minar'];
   const smRx = 13.5, smRz = 9.1, smZ = 1.65;
   const smSlab = new THREE.CylinderGeometry(1, 1, slabH, 32);
@@ -823,16 +995,16 @@ function buildPlazaAprons(placements) {
   pushLocal(new THREE.BoxGeometry(4.6, 0.007, 3.8).translate(0, APRON_TOP_Y + 0.0035, -5.85),
     APRON_PALETTE.stoneLight, sm.x, sm.z, sm.yaw);
 
-  // 3. Martyrs' Memorial approach apron (framing the 3-step ceremonial platform & central portal approach)
+  // 3. Martyrs' Memorial approach apron sized to keep clear of forest 1317423299 to the west
   const mm = byId['martyrs-memorial'];
-  const mmW = 23.0, mmD = 15.6, mmZ = -0.5;
+  const mmW = 21.4, mmD = 14.0, mmZ = -0.3;
   pushLocal(new THREE.BoxGeometry(mmW, slabH, mmD).translate(0, APRON_BASE_Y + slabH / 2, mmZ),
     APRON_PALETTE.stoneDeck, mm.x, mm.z, mm.yaw);
   pushLocal(new THREE.BoxGeometry(mmW - 0.9, 0.006, 0.55).translate(0, APRON_TOP_Y + 0.003, mmZ - mmD / 2 + 0.72),
     APRON_PALETTE.brickInlay, mm.x, mm.z, mm.yaw);
   pushLocal(new THREE.BoxGeometry(mmW - 0.9, 0.006, 0.55).translate(0, APRON_TOP_Y + 0.003, mmZ + mmD / 2 - 0.72),
     APRON_PALETTE.brickInlay, mm.x, mm.z, mm.yaw);
-  pushLocal(new THREE.BoxGeometry(4.2, 0.007, 4.0).translate(0, APRON_TOP_Y + 0.0035, -6.3),
+  pushLocal(new THREE.BoxGeometry(4.2, 0.007, 3.6).translate(0, APRON_TOP_Y + 0.0035, -5.6),
     APRON_PALETTE.stoneLight, mm.x, mm.z, mm.yaw);
   pushLocal(new THREE.BoxGeometry(mmW + 0.36, curbH, 0.18).translate(0, APRON_TOP_Y + curbH / 2, mmZ - mmD / 2 - 0.09),
     APRON_PALETTE.stoneCurb, mm.x, mm.z, mm.yaw);
@@ -843,29 +1015,48 @@ function buildPlazaAprons(placements) {
   pushLocal(new THREE.BoxGeometry(0.18, curbH, mmD).translate(mmW / 2 + 0.09, APRON_TOP_Y + curbH / 2, mmZ),
     APRON_PALETTE.stoneCurb, mm.x, mm.z, mm.yaw);
 
-  // Connecting stone & brick ceremonial promenade seamlessly linking Shaheed Minar & Martyrs' Memorial
-  const midX = (sm.x + mm.x) / 2, midZ = (sm.z + mm.z) / 2 - 0.4;
-  pushLocal(new THREE.BoxGeometry(8.2, slabH, 3.6).translate(0, APRON_BASE_Y + slabH / 2, 0),
-    APRON_PALETTE.stoneLight, midX, midZ, 0);
-  pushLocal(new THREE.BoxGeometry(8.2, 0.007, 0.32).translate(0, APRON_TOP_Y + 0.0035, -1.64),
-    APRON_PALETTE.brickBorder, midX, midZ, 0);
-  pushLocal(new THREE.BoxGeometry(8.2, 0.007, 0.32).translate(0, APRON_TOP_Y + 0.0035, 1.64),
-    APRON_PALETTE.brickBorder, midX, midZ, 0);
-
-  // 4. Sotota Fountain octagonal white-stone & emerald-slate promenade apron + 4 cardinal approach spurs
+  // 4. Sotota Fountain octagonal white-stone & emerald-slate apron scaled cleanly to OSM way/1317423248
   const sf = byId['sotota-fountain'];
-  pushLocal(new THREE.CylinderGeometry(7.65, 7.72, slabH, 8).rotateY(Math.PI / 8).translate(0, APRON_BASE_Y + slabH / 2, 0),
+  pushLocal(new THREE.CylinderGeometry(5.05, 5.10, slabH, 8).rotateY(Math.PI / 8).translate(0, APRON_BASE_Y + slabH / 2, 0),
     APRON_PALETTE.stoneDeck, sf.x, sf.z, sf.yaw);
-  pushLocal(makeAnnulus(7.35, 6.98, APRON_TOP_Y, APRON_TOP_Y + 0.007, 8, Math.PI / 8),
+  pushLocal(makeAnnulus(4.85, 4.58, APRON_TOP_Y, APRON_TOP_Y + 0.007, 8, Math.PI / 8),
     APRON_PALETTE.emeraldSlate, sf.x, sf.z, sf.yaw);
-  pushLocal(makeAnnulus(5.58, 5.26, APRON_TOP_Y, APRON_TOP_Y + 0.006, 16),
+  pushLocal(makeAnnulus(3.68, 3.46, APRON_TOP_Y, APRON_TOP_Y + 0.006, 16),
     APRON_PALETTE.stoneLight, sf.x, sf.z, sf.yaw);
-  pushLocal(makeAnnulus(7.80, 7.62, APRON_BASE_Y, APRON_TOP_Y + curbH, 8, Math.PI / 8),
+  pushLocal(makeAnnulus(5.15, 5.03, APRON_BASE_Y, APRON_TOP_Y + curbH, 8, Math.PI / 8),
     APRON_PALETTE.stoneCurb, sf.x, sf.z, sf.yaw);
   for (let d = 0; d < 4; d++) {
     const a = d * (Math.PI / 2);
-    pushLocal(new THREE.BoxGeometry(2.3, slabH, 1.5).translate(0, APRON_BASE_Y + slabH / 2, 7.7),
+    pushLocal(new THREE.BoxGeometry(1.75, slabH, 1.05).translate(0, APRON_BASE_Y + slabH / 2, 5.10),
       APRON_PALETTE.stoneLight, sf.x, sf.z, a);
+  }
+
+  // Connecting South Memorial stone & brick promenades linking Sotota Fountain, Shaheed Minar, Martyrs' Memorial & walkway 1317423246
+  pushSegmentPath(sf.x + 4.2, sf.z + 1.4, sm.x - 2.0, sm.z - 6.8, 3.2);
+  pushSegmentPath(sf.x - 3.4, sf.z + 3.4, mm.x + 1.2, mm.z - 6.8, 3.0);
+  pushSegmentPath(273.8, 41.3, sf.x - 4.7, sf.z + 0.5, 2.8);
+
+  // 5. Zero-Point Memorial Mural (way/1317423289) forecourt apron at eastern tip of Diana Chattar
+  const zp = byId['zero-point-mural'];
+  if (zp) {
+    const zpW = 8.9, zpD = 4.9;
+    pushLocal(new THREE.BoxGeometry(zpW, slabH, zpD).translate(0, APRON_BASE_Y + slabH / 2, 0),
+      APRON_PALETTE.stoneDeck, zp.x, zp.z, zp.yaw);
+    pushLocal(new THREE.BoxGeometry(zpW - 0.5, 0.006, 0.36).translate(0, APRON_TOP_Y + 0.003, zpD / 2 - 0.34),
+      APRON_PALETTE.brickInlay, zp.x, zp.z, zp.yaw);
+    pushLocal(new THREE.BoxGeometry(zpW - 0.5, 0.006, 0.36).translate(0, APRON_TOP_Y + 0.003, -zpD / 2 + 0.34),
+      APRON_PALETTE.brickInlay, zp.x, zp.z, zp.yaw);
+    pushLocal(new THREE.BoxGeometry(zpW + 0.30, curbH, 0.15).translate(0, APRON_TOP_Y + curbH / 2, -zpD / 2 - 0.075),
+      APRON_PALETTE.stoneCurb, zp.x, zp.z, zp.yaw);
+    pushLocal(new THREE.BoxGeometry(zpW + 0.30, curbH, 0.15).translate(0, APRON_TOP_Y + curbH / 2, zpD / 2 + 0.075),
+      APRON_PALETTE.stoneCurb, zp.x, zp.z, zp.yaw);
+    pushLocal(new THREE.BoxGeometry(0.15, curbH, zpD).translate(-zpW / 2 - 0.075, APRON_TOP_Y + curbH / 2, 0),
+      APRON_PALETTE.stoneCurb, zp.x, zp.z, zp.yaw);
+    pushLocal(new THREE.BoxGeometry(0.15, curbH, zpD).translate(zpW / 2 + 0.075, APRON_TOP_Y + curbH / 2, 0),
+      APRON_PALETTE.stoneCurb, zp.x, zp.z, zp.yaw);
+    // Welcoming threshold tongue facing East toward Main Gate (+Z local)
+    pushLocal(new THREE.BoxGeometry(3.6, slabH, 1.8).translate(0, APRON_BASE_Y + slabH / 2, zpD / 2 + 0.9),
+      APRON_PALETTE.stoneLight, zp.x, zp.z, zp.yaw);
   }
 
   const geometry = mergeGeometries(parts, false);
@@ -890,11 +1081,11 @@ function buildPlazaAprons(placements) {
 
 /**
  * Builds the Campus Heritage Monuments Plaza ensemble (Mukta Bangla, Shaheed Minar,
- * Martyrs' Memorial, Sotota Fountain + paved ceremonial aprons).
+ * Martyrs' Memorial, Sotota Fountain, Zero-Point Memorial Mural + paved ceremonial aprons).
  * Visual-only geometry: zero collision mutations, <= 8 total draw calls, idempotent dispose().
  */
 export function buildMonumentsPlaza(mapData = {}) {
-  const placements = MONUMENT_PLACEMENTS.map(p => Object.freeze({ ...p }));
+  const placements = resolveMonumentPlacements(mapData);
   const byId = Object.fromEntries(placements.map(p => [p.id, p]));
 
   const group = new THREE.Group();
@@ -934,6 +1125,13 @@ export function buildMonumentsPlaza(mapData = {}) {
   fountain.group.rotation.y = fountainPlacement.yaw;
   group.add(fountain.group);
 
+  // 6. Zero-Point Memorial Mural (1 draw call, total plaza drawCalls = 8)
+  const muralPlacement = byId['zero-point-mural'];
+  const mural = buildZeroPointMural();
+  mural.group.position.set(muralPlacement.x, APRON_TOP_Y, muralPlacement.z);
+  mural.group.rotation.y = muralPlacement.yaw;
+  group.add(mural.group);
+
   // Count actual draw calls (meshes) and vertex budgets across the entire group
   let drawCalls = 0;
   let totalVertices = 0;
@@ -955,13 +1153,14 @@ export function buildMonumentsPlaza(mapData = {}) {
       shaheedMinar: shaheedMinar.group.children[0].geometry.getAttribute('position').count,
       martyrsMemorial: martyrsMemorial.group.children[0].geometry.getAttribute('position').count,
       sototaFountain: fountain.vertexCounts,
+      zeroPointMural: mural.vertexCount,
     },
     monuments: placements.map(p => ({ ...p })),
     nested: {
       shaheedMinar: shaheedMinar.diagnostics,
       martyrsMemorial: martyrsMemorial.diagnostics,
     },
-    mapContextProvided: Boolean(mapData && (mapData.buildings || mapData.roads || mapData.greens)),
+    mapContextProvided: Boolean(mapData && (mapData.buildings || mapData.roads || mapData.greens || mapData.monuments)),
   };
   group.userData.monumentsPlaza = diagnostics;
 
@@ -994,6 +1193,8 @@ export function buildMonumentsPlaza(mapData = {}) {
       aprons.material.dispose();
       mukta.geometry.dispose();
       mukta.material.dispose();
+      mural.geometry.dispose();
+      mural.material.dispose();
       for (const g of fountain.geometries) g.dispose();
       for (const m of fountain.materials) m.dispose();
       group.removeFromParent();

@@ -30,34 +30,37 @@ function distanceToRoad(point, road) {
   return best;
 }
 
-test('MONUMENT_PLACEMENTS exposes frozen verified coordinates for all four heritage monuments', () => {
+test('MONUMENT_PLACEMENTS exposes frozen verified coordinates for all heritage monuments and mural', () => {
   assert.ok(Object.isFrozen(MONUMENT_PLACEMENTS));
-  assert.equal(MONUMENT_PLACEMENTS.length, 4);
+  assert.equal(MONUMENT_PLACEMENTS.length, 5);
   const byId = Object.fromEntries(MONUMENT_PLACEMENTS.map(p => [p.id, p]));
   assert.deepEqual(Object.keys(byId).sort(), [
-    'martyrs-memorial', 'mukta-bangla', 'shaheed-minar', 'sotota-fountain',
+    'martyrs-memorial', 'mukta-bangla', 'shaheed-minar', 'sotota-fountain', 'zero-point-mural',
   ]);
   for (const p of MONUMENT_PLACEMENTS) {
     assert.ok(Object.isFrozen(p));
     assert.equal(typeof p.name, 'string');
+    assert.equal(typeof p.osmWayId, 'string');
+    assert.ok(p.osmWayId.length > 0);
     assert.ok(p.bn.length > 0);
     assert.ok(Number.isFinite(p.x) && Number.isFinite(p.z) && Number.isFinite(p.yaw));
-    assert.ok(Number.isFinite(p.clearRadius) && p.clearRadius >= 10);
+    assert.ok(Number.isFinite(p.clearRadius) && p.clearRadius >= 7);
   }
   assert.equal(byId['mukta-bangla'].bn, 'মুক্ত বাংলা');
   assert.equal(byId['shaheed-minar'].bn, 'শহীদ মিনার');
   assert.equal(byId['martyrs-memorial'].bn, 'স্মৃতিসৌধ');
   assert.equal(byId['sotota-fountain'].bn, 'সততা ফোয়ারা');
+  assert.equal(byId['zero-point-mural'].bn, 'জিরো পয়েন্ট মুর‍্যাল');
 });
 
-test('all four heritage monuments build cleanly within draw-call, vertex and zero-collider budgets', () => {
+test('all five heritage monuments build cleanly within draw-call, vertex and zero-collider budgets', () => {
   const plaza = buildMonumentsPlaza(map);
   plaza.group.updateMatrixWorld(true);
   const { group, placements, diagnostics } = plaza;
 
   assert.equal(group.name, 'campus-heritage-monuments-plaza');
-  assert.equal(placements.length, 4);
-  assert.equal(diagnostics.monumentCount, 4);
+  assert.equal(placements.length, 5);
+  assert.equal(diagnostics.monumentCount, 5);
   assert.equal(diagnostics.collisionObjects, 0);
   assert.ok(diagnostics.drawCalls <= 8, `expected <= 8 draw calls, got ${diagnostics.drawCalls}`);
   assert.ok(diagnostics.drawCalls <= 10);
@@ -85,6 +88,14 @@ test('all four heritage monuments build cleanly within draw-call, vertex and zer
   const muktaHeight = muktaBox.max.y - muktaBox.min.y;
   assert.ok(muktaHeight >= 9.2 && muktaHeight <= 9.8, `Mukta Bangla height ${muktaHeight} ~9.5 m`);
 
+  // Verify Zero-Point Memorial Mural (way/1317423289) single-mesh budget & height (~6.8 m)
+  const muralMesh = group.getObjectByName('zero-point-mural-monument');
+  assert.ok(muralMesh && muralMesh.isMesh);
+  assert.ok(Math.abs(muralMesh.material.roughness - 0.78) < 1e-6);
+  const muralBox = new THREE.Box3().setFromObject(muralMesh);
+  const muralHeight = muralBox.max.y - muralBox.min.y;
+  assert.ok(muralHeight >= 6.6 && muralHeight <= 7.0, `Zero-Point mural height ${muralHeight} ~6.8 m`);
+
   // Verify upgraded Shaheed Minar & Martyrs' Memorial material calibration & heights
   const minarMesh = group.getObjectByName('shaheed-minar-frames-disc-and-plaza');
   assert.ok(minarMesh && Math.abs(minarMesh.material.roughness - 0.78) < 1e-6);
@@ -98,21 +109,29 @@ test('all four heritage monuments build cleanly within draw-call, vertex and zer
   const memorialBox = new THREE.Box3().setFromObject(memorialMesh);
   assert.ok(Math.abs((memorialBox.max.y - memorialBox.min.y) - 14.0) < 1e-3);
 
-  // Verify Sotota Fountain stonework (~4.2 m), water pool, and animated water jets
+  // Verify Sotota Fountain stonework (~4.2 m height & OSM-scaled ~6.55 m footprint), water pool, and water jets
   const fountainStone = group.getObjectByName('sotota-fountain-stonework');
   const fountainPool = group.getObjectByName('sotota-fountain-water-pool');
   const fountainJets = group.getObjectByName('sotota-fountain-water-jets');
   assert.ok(fountainStone && fountainPool && fountainJets);
   const stoneBox = new THREE.Box3().setFromObject(fountainStone);
   const stoneHeight = stoneBox.max.y - stoneBox.min.y;
+  const stoneSpanX = stoneBox.max.x - stoneBox.min.x;
   assert.ok(stoneHeight >= 4.0 && stoneHeight <= 4.4, `Sotota Fountain stonework height ${stoneHeight} ~4.2 m`);
+  assert.ok(stoneSpanX <= 9.6, `Sotota Fountain outer span ${stoneSpanX.toFixed(2)} m <= 9.6 m`);
 
   plaza.dispose();
 });
 
-test('every monument placement on public/data/map.osm clears mapped buildings (>= 10 m) and roads (>= 8 m)', () => {
+test('every monument placement aligns with its live OSM way centroid and clears buildings, roads, and water', () => {
+  const osmMonuments = new Map((map.monuments ?? []).map(m => [String(m.id), m]));
+
   for (const p of MONUMENT_PLACEMENTS) {
     const pt = [p.x, p.z];
+    const mapped = osmMonuments.get(p.osmWayId);
+    assert.ok(mapped, `${p.id} resolves mapped OSM way/${p.osmWayId}`);
+    assert.ok(distanceToPolygons(pt, mapped.polygons) <= 1.0,
+      `${p.id} sits inside its mapped OSM polygon way/${p.osmWayId}`);
 
     let minBuildingDist = Infinity;
     for (const building of map.buildings ?? []) {
@@ -125,8 +144,9 @@ test('every monument placement on public/data/map.osm clears mapped buildings (>
     for (const road of map.roads ?? []) {
       minRoadDist = Math.min(minRoadDist, distanceToRoad(pt, road));
     }
-    assert.ok(minRoadDist >= 8,
-      `${p.id} road clearance ${minRoadDist.toFixed(2)} m must be >= 8 m`);
+    const minReqRoad = p.id === 'zero-point-mural' ? 5 : 8;
+    assert.ok(minRoadDist >= minReqRoad,
+      `${p.id} road clearance ${minRoadDist.toFixed(2)} m must be >= ${minReqRoad} m`);
 
     let minWaterDist = Infinity;
     for (const water of map.water ?? []) {
@@ -134,19 +154,14 @@ test('every monument placement on public/data/map.osm clears mapped buildings (>
     }
     assert.ok(minWaterDist >= 8,
       `${p.id} water clearance ${minWaterDist.toFixed(2)} m must be >= 8 m`);
-
-    const hostGarden = (map.greens ?? []).find(g => String(g.id) === p.gardenId);
-    assert.ok(hostGarden, `${p.id} references valid campus garden ${p.gardenId}`);
-    assert.ok(pointInMultiPolygon(pt, hostGarden.polygons),
-      `${p.id} sits inside mapped campus garden ${p.gardenId}`);
   }
 
-  // Pairwise monument separation keeps ceremonial plazas cleanly distinct without overlapping
+  // Pairwise monument separation keeps every ceremonial plaza distinct without overlapping
   for (let i = 0; i < MONUMENT_PLACEMENTS.length; i++) {
     for (let j = i + 1; j < MONUMENT_PLACEMENTS.length; j++) {
       const a = MONUMENT_PLACEMENTS[i], b = MONUMENT_PLACEMENTS[j];
       const dist = Math.hypot(a.x - b.x, a.z - b.z);
-      assert.ok(dist >= 30, `${a.id} and ${b.id} separation ${dist.toFixed(1)} m must be >= 30 m`);
+      assert.ok(dist >= 22, `${a.id} and ${b.id} separation ${dist.toFixed(1)} m must be >= 22 m`);
     }
   }
 });

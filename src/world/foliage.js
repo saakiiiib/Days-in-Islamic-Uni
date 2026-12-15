@@ -472,9 +472,12 @@ function populateInstances(mesh, items, { scaleMin, scaleMax, yScaleSpread = 0.0
  */
 export function addCampusFoliage(mapData = {}, group, materials, decoration = {}) {
   const greenKinds = buildGreenKindLookup(mapData);
-  const points = [...(mapData.trees ?? [])].map(p => ({ x: p.x, z: p.z, id: p.id, greenKind: 'mapped' }));
-
-  const clearOfMonuments = p => MONUMENT_PLACEMENTS.every(m => Math.hypot(p.x - m.x, p.z - m.z) >= m.clearRadius);
+  const clearOfMonuments = p =>
+    MONUMENT_PLACEMENTS.every(m => Math.hypot(p.x - m.x, p.z - m.z) >= m.clearRadius)
+    && Math.hypot(p.x - 325.78, p.z - (-69.04)) >= 4.8;
+  const points = [...(mapData.trees ?? [])]
+    .map(p => ({ x: p.x, z: p.z, id: p.id, greenKind: 'mapped' }))
+    .filter(clearOfMonuments);
 
   for (const row of mapData.treeRows ?? []) {
     for (const path of row.paths ?? []) {

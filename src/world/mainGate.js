@@ -42,10 +42,10 @@ export const MAIN_GATE_EVIDENCE = Object.freeze({
 
 export const MAIN_GATE_CONFIG = Object.freeze({
   position: { x: 304.91, y: 0.0, z: -64.49 }, // OSM Entrance Node 9027931168
-  yaw: 2.1866, // Angle facing outward toward highway (~125.3 deg)
+  yaw: 1.8850, // Outward normal perpendicular to eastern property line & parallel to Highway N704 (~108.0 deg)
   highwayNode: { x: 338.00, y: 0.0, z: -87.87 }, // OSM Highway Node 321516187
-  exteriorSpawn: { x: 317.50, y: 0.0, z: -73.50, yaw: 2.1866 }, // Highway approach spawn facing Main Gate (~15.5m outside)
-  busParking: { x: 271.00, y: 0.0, z: -45.00, yaw: -0.45 }, // Road bay near entrance
+  exteriorSpawn: { x: 317.75, y: 0.0, z: -68.66, yaw: 1.8850 }, // Highway approach spawn facing Main Gate (~13.5m outside)
+  busParking: { x: 271.00, y: 0.0, z: -45.00, yaw: -0.78 }, // Road bay aligned along entrance service road 1317423233
 });
 
 // Architectural palette (linearized via THREE.Color for vertex-colored batches)
@@ -2288,11 +2288,11 @@ export function buildMainGate(options = {}) {
   // ==========================================================================
   const approachWidth = 14.0;
   const approachStartZ = -2.0;
-  const approachEndZ = 20.0;
+  const approachEndZ = 14.0;
   const approachLength = approachEndZ - approachStartZ;
   const approachMidZ = (approachStartZ + approachEndZ) / 2;
 
-  // Raised cleanly above OSM ROAD_LEVELS.asphalt (0.04) with polygonOffset to eliminate diagonal road slicing
+  // Raised cleanly above OSM ROAD_LEVELS.asphalt (0.04) while flaring before OSM circular garden 1317423293 (z = 17.5..25.0)
   const roadGeo = new THREE.PlaneGeometry(approachWidth, approachLength);
   roadGeo.rotateX(-Math.PI / 2);
   batcher.add('asphalt-road', roadGeo, {
@@ -2300,7 +2300,7 @@ export function buildMainGate(options = {}) {
   });
 
   // Crisp painted white center dashed lane markings (starting cleanly past the planter island)
-  for (let mz = 4.8; mz <= 17.6; mz += 4.2) {
+  for (let mz = 4.8; mz <= 13.0; mz += 4.2) {
     const dashGeo = new THREE.PlaneGeometry(0.20, 2.25);
     dashGeo.rotateX(-Math.PI / 2);
     batcher.add('granite-curb-dark', dashGeo, {
@@ -2312,7 +2312,7 @@ export function buildMainGate(options = {}) {
   // Chamfered Black-and-White Curbs lining approach road edges & pedestrian flare beds
   const curbStep = 1.05;
   let curbIndex = 0;
-  for (let cz = 2.4; cz < 19.2; cz += curbStep) {
+  for (let cz = 2.4; cz < 13.8; cz += curbStep) {
     const color = curbIndex % 2 === 0 ? PALETTE.curbWhite : PALETTE.curbBlack;
     for (const side of [-1, 1]) {
       batcher.add('granite-curb-dark', createChamferedPrism(0.36, 0.26, 0.20, curbStep - 0.02), {
@@ -2321,6 +2321,19 @@ export function buildMainGate(options = {}) {
       });
     }
     curbIndex++;
+  }
+
+  // Decorative striped stone curb encircling OSM forecourt round garden 1317423293 (local -2.12, +21.25)
+  const islandCurbSegs = 22;
+  const islandCurbRadius = 3.82;
+  for (let k = 0; k < islandCurbSegs; k++) {
+    const a = (k / islandCurbSegs) * Math.PI * 2;
+    const cx = -2.12 + Math.cos(a) * islandCurbRadius;
+    const cz = 21.25 + Math.sin(a) * islandCurbRadius;
+    batcher.add('granite-curb-dark', createChamferedPrism(0.32, 0.24, 0.18, 1.05), {
+      color: k % 2 === 0 ? PALETTE.curbWhite : PALETTE.curbBlack,
+      matrix: makeTransform(cx, 0.0, cz, 0, -a, 0),
+    });
   }
 
   // Flanking Lush Layered Organic Multi-Tuft Dark-Emerald Garden Beds with Red Hibiscus/Ixora Blooms
@@ -2416,7 +2429,7 @@ export function buildMainGate(options = {}) {
     } else {
       px = (petalRng() - 0.5) * 12.6;
     }
-    const pz = 2.6 + petalRng() * 14.8;
+    const pz = 2.6 + petalRng() * 11.0;
     // Avoid overlapping the central planter footprint
     if (Math.hypot(px, pz - islandZ) < planterR + 0.22) continue;
 
@@ -2456,7 +2469,7 @@ export function buildMainGate(options = {}) {
     { x: -10.8, z: -2.6, trunkHeight: 7.9, leanX: -0.28, leanZ: 0.14, seed: 301 },
     { x: 10.8,  z: -2.6, trunkHeight: 8.1, leanX: 0.26,  leanZ: 0.12, seed: 302 },
     { x: -11.4, z: 8.4,  trunkHeight: 8.0, leanX: -0.32, leanZ: -0.18, seed: 303 },
-    { x: -13.8, z: 16.8, trunkHeight: 7.8, leanX: 0.22,  leanZ: -0.20, seed: 304 },
+    { x: -16.8, z: 16.0, trunkHeight: 7.8, leanX: 0.22,  leanZ: -0.20, seed: 304 },
     { x: 11.4,  z: 8.4,  trunkHeight: 8.2, leanX: 0.30,  leanZ: -0.16, seed: 305 },
     { x: 13.8,  z: 16.8, trunkHeight: 7.9, leanX: -0.24, leanZ: -0.18, seed: 306 },
   ];
@@ -2465,32 +2478,33 @@ export function buildMainGate(options = {}) {
   }
 
   // ==========================================================================
-  // 10. REALISTIC HIGHWAY BOUNDARY BARRIER & BOLLARD ASSEMBLY (z = 19.5)
+  // 10. REALISTIC HIGHWAY BOUNDARY BARRIER & BOLLARD ASSEMBLY ALONG N704 (z = 35.5)
   // ==========================================================================
-  const barrierWidth = 24.0;
-  const barrierZ = 19.5;
+  const barrierWidth = 38.0;
+  const barrierCenterX = -6.0;
+  const barrierZ = 35.5;
 
   // Tapered concrete New-Jersey traffic barrier base
   const jerseyGeo = createChamferedPrism(0.68, 0.26, 0.78, barrierWidth);
   jerseyGeo.rotateY(Math.PI / 2);
   batcher.add('granite-curb-dark', jerseyGeo, {
     color: PALETTE.concreteBarrier,
-    matrix: makeTransform(0, 0.0, barrierZ),
+    matrix: makeTransform(barrierCenterX, 0.0, barrierZ),
   });
 
   // Alternating black-and-yellow reflective hazard steel guardrail sections
   const railSpan = 2.0;
-  for (let rx = -barrierWidth / 2 + railSpan / 2; rx < barrierWidth / 2; rx += railSpan) {
-    const isYellow = Math.round((rx + barrierWidth / 2) / railSpan) % 2 === 0;
+  for (let rx = barrierCenterX - barrierWidth / 2 + railSpan / 2; rx < barrierCenterX + barrierWidth / 2; rx += railSpan) {
+    const isYellow = Math.round((rx - (barrierCenterX - barrierWidth / 2)) / railSpan) % 2 === 0;
     batcher.addBox('granite-curb-dark', railSpan - 0.04, 0.24, 0.12, rx, 1.12, barrierZ, {
       color: isYellow ? PALETTE.hazardYellow : PALETTE.curbBlack,
     });
   }
 
   // Symmetric brushed steel guardrail stanchions & safety bollards with reflective collar bands
-  const bollardCount = 11;
+  const bollardCount = 17;
   for (let bi = 0; bi < bollardCount; bi++) {
-    const px = -11.0 + bi * 2.2;
+    const px = barrierCenterX - barrierWidth / 2 + 1.0 + bi * ((barrierWidth - 2.0) / (bollardCount - 1));
     batcher.addCylinder('brushed-steel', 0.068, 0.075, 1.36, 8, px, 0.68, barrierZ, {
       color: PALETTE.steelRail,
     });
@@ -2566,7 +2580,7 @@ export function buildMainGate(options = {}) {
   addBoxCollider('boundary-wall-right', 'boundary-wall', wallMidAbsX, 1.3, 0, wallLen, 2.6, 0.65, false);
 
   // Highway boundary limit barrier collider & obstacle
-  addBoxCollider('highway-boundary-barrier', 'highway-barrier', 0, 1.75, barrierZ, barrierWidth, 3.5, 1.2, true);
+  addBoxCollider('highway-boundary-barrier', 'highway-barrier', barrierCenterX, 1.75, barrierZ, barrierWidth, 3.5, 1.2, true);
 
   group.updateMatrixWorld(true);
   collisionGroup.updateMatrixWorld(true);

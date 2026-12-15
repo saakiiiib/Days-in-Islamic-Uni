@@ -134,11 +134,13 @@ function prototype(kind) {
 }
 
 const MAIN_GATE_EXCLUSION_RADIUS = 22;
+const MAIN_GATE_ISLAND_CLEARANCE = { x: 325.78, z: -69.04, radius: 5.5 };
 
 function outsideCeremonialPlazas(prop) {
   if (prop.kind === 'fence') return true;
   const gatePos = MAIN_GATE_CONFIG.position;
   if (Math.hypot(prop.x - gatePos.x, prop.z - gatePos.z) < MAIN_GATE_EXCLUSION_RADIUS) return false;
+  if (Math.hypot(prop.x - MAIN_GATE_ISLAND_CLEARANCE.x, prop.z - MAIN_GATE_ISLAND_CLEARANCE.z) < MAIN_GATE_ISLAND_CLEARANCE.radius) return false;
   for (const monument of MONUMENT_PLACEMENTS) {
     if (Math.hypot(prop.x - monument.x, prop.z - monument.z) < monument.clearRadius) return false;
   }

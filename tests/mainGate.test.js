@@ -45,16 +45,32 @@ test('Main Gate constructs the source-counted four-arch game assembly with calli
   assert.equal(MAIN_GATE_CONFIG.position.x, 304.91);
   assert.equal(MAIN_GATE_CONFIG.position.z, -64.49);
 
-  // Verify exterior player spawn on highway approach (~15.5m outside gate)
-  assert.equal(MAIN_GATE_CONFIG.exteriorSpawn.x, 317.5);
-  assert.equal(MAIN_GATE_CONFIG.exteriorSpawn.z, -73.5);
-  assert.ok(Math.abs(MAIN_GATE_CONFIG.exteriorSpawn.yaw - 2.1866) < 0.001);
+  // Verify exterior player spawn straight outside aligned Main Gate (~13.5m outside, clear of island 1317423293)
+  assert.ok(Math.abs(MAIN_GATE_CONFIG.yaw - 1.8850) < 0.001);
+  assert.equal(MAIN_GATE_CONFIG.exteriorSpawn.x, 317.75);
+  assert.equal(MAIN_GATE_CONFIG.exteriorSpawn.z, -68.66);
+  assert.ok(Math.abs(MAIN_GATE_CONFIG.exteriorSpawn.yaw - 1.8850) < 0.001);
 
-  // Verify bus parking and highway node remain unchanged
+  // Verify highway node and bus parking aligned along entrance service road
   assert.equal(MAIN_GATE_CONFIG.highwayNode.x, 338.0);
   assert.equal(MAIN_GATE_CONFIG.highwayNode.z, -87.87);
   assert.equal(MAIN_GATE_CONFIG.busParking.x, 271.0);
   assert.equal(MAIN_GATE_CONFIG.busParking.z, -45.0);
+  assert.ok(Math.abs(MAIN_GATE_CONFIG.busParking.yaw - (-0.78)) < 0.001);
+
+  // Verify OSM forecourt circular garden 1317423293 ([325.78, -69.04], r ~3.77m) is clear of gate barrier & spawn
+  const islandLocal = new THREE.Vector3(325.78, 0, -69.04)
+    .sub(new THREE.Vector3(MAIN_GATE_CONFIG.position.x, 0, MAIN_GATE_CONFIG.position.z))
+    .applyAxisAngle(new THREE.Vector3(0, 1, 0), -MAIN_GATE_CONFIG.yaw);
+  const barrierCollider = gate.collisionGroup.children.find(c => c.name === 'highway-boundary-barrier');
+  assert.ok(barrierCollider, 'highway-boundary-barrier collider must exist');
+  const barrierLocalZ = barrierCollider.position.clone()
+    .sub(new THREE.Vector3(MAIN_GATE_CONFIG.position.x, 0, MAIN_GATE_CONFIG.position.z))
+    .applyAxisAngle(new THREE.Vector3(0, 1, 0), -MAIN_GATE_CONFIG.yaw).z;
+  assert.ok(barrierLocalZ >= islandLocal.z + 8,
+    `highway barrier local z (${barrierLocalZ.toFixed(2)}) must sit past forecourt garden (${islandLocal.z.toFixed(2)})`);
+  assert.ok(Math.hypot(MAIN_GATE_CONFIG.exteriorSpawn.x - 325.78, MAIN_GATE_CONFIG.exteriorSpawn.z - (-69.04)) >= 6.0,
+    'exteriorSpawn must sit cleanly outside forecourt garden 1317423293');
 
   gate.dispose();
   assert.equal(gate.group.children.length, 0);

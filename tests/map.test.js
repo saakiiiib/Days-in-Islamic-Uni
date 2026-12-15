@@ -173,3 +173,15 @@ test('empty, malformed, and incomplete OSM fail with actionable loading errors',
   nodes.delete(MAP_CONFIG.spawnNodeId);
   assert.throws(() => buildMapData({...parsed, nodes}), /Main Gate spawn node/);
 });
+
+test('buildMapData extracts mapped historic monuments, fountains, and artwork ways cleanly', () => {
+  const byId = new Map((map.monuments ?? []).map(m => [String(m.id), m]));
+  assert.equal(byId.get('970122773')?.kind, 'monument');
+  assert.equal(byId.get('1317423262')?.kind, 'monument');
+  assert.equal(byId.get('1317423261')?.kind, 'monument');
+  assert.equal(byId.get('1317423248')?.kind, 'fountain');
+  assert.equal(byId.get('1317423289')?.kind, 'artwork');
+  const trimmed = buildMapData(parsed, { trimToCampus: true });
+  assert.ok(['970122773', '1317423262', '1317423261', '1317423248', '1317423289']
+    .every(id => trimmed.monuments.some(m => String(m.id) === id)));
+});

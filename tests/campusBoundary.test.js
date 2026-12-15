@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseOsm, buildMapData, pointInRing } from '../src/map/index.js';
+import { parseOsm, buildMapData, pointInRing, pointInMultiPolygon } from '../src/map/index.js';
 import { PlayerController } from '../src/player/controller.js';
+import { CampusSideCharacters } from '../src/world/sideCharacters.js';
 import * as THREE from 'three';
 
 const xml = readFileSync(new URL('../public/data/map.osm', import.meta.url), 'utf8');
@@ -71,7 +72,42 @@ test('player controller enforces campus perimeter when mapData is trimmed', () =
 
   const campusRing = campusMap.campus.polygons[0][0];
   const isInside = pointInRing([player.position.x, player.position.z], campusRing) ||
-    (player.position.x >= 290 && player.position.x <= 338 && player.position.z >= -90 && player.position.z <= -55);
+    (player.position.x >= 290 && player.position.x <= 346 && player.position.z >= -96 && player.position.z <= -52);
   assert.ok(isInside, 'Player must remain inside the campus or Main Gate plaza');
   assert.ok(player.position.x <= 444, 'Player cannot cross the boundary perimeter');
+});
+
+test('all CampusSideCharacters spawn and patrol cleanly outside building and water footprints', () => {
+  const campusMap = buildMapData(parseOsm(xml), { trimToCampus: true });
+  const sideChars = new CampusSideCharacters();
+  try {
+    const dianaEast = (campusMap.greens ?? []).find(g => String(g.id) === '1317423288');
+    for (const c of sideChars.characters) {
+      const pts = [
+        [c.x, c.z],
+        ...(c.waypointA ? [[c.waypointA.x, c.waypointA.z]] : []),
+        ...(c.waypointB ? [[c.waypointB.x, c.waypointB.z]] : []),
+      ];
+      for (const pt of pts) {
+        assert.ok(pointInRing(pt, campusMap.campus.polygons[0][0]),
+          `${c.id} point (${pt[0]}, ${pt[1]}) sits inside campus boundary`);
+        for (const b of campusMap.buildings) {
+          assert.equal(pointInMultiPolygon(pt, b.polygons), false,
+            `${c.id} must not spawn inside building ${b.name || b.id}`);
+        }
+        for (const w of campusMap.water) {
+          if (w.polygons) {
+            assert.equal(pointInMultiPolygon(pt, w.polygons), false,
+              `${c.id} must not spawn inside water ${w.id}`);
+          }
+        }
+        if (dianaEast) {
+          assert.equal(pointInMultiPolygon(pt, dianaEast.polygons), false,
+            `${c.id} must stay out of Diana Chattar garden ${dianaEast.id}`);
+        }
+      }
+    }
+  } finally {
+    sideChars.dispose();
+  }
 });
