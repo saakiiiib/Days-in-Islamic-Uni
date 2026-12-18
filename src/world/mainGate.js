@@ -1616,7 +1616,7 @@ export function buildMainGate(options = {}) {
     map: asphaltTex.map,
     bumpMap: asphaltTex.bumpMap,
     bumpScale: 0.022,
-    roughness: 0.92,
+    roughness: 0.82,
     metalness: 0.02,
     envMapIntensity: 0.22,
     polygonOffset: true,
@@ -2761,12 +2761,46 @@ export function buildMainGate(options = {}) {
   }
 
   // Flush all batched geometries into <= 18 draw-call meshes under gateRig
+  // Boulevard lamp posts flanking Main Gate both outside (+Z) and inside (-Z)
+  const gateApproachLamps = [
+    { x: -10.2, z: 2.8, armYaw: 0 },
+    { x: 10.2, z: 2.8, armYaw: Math.PI },
+    { x: -12.5, z: 14.0, armYaw: 0 },
+    { x: 9.2, z: 13.0, armYaw: Math.PI },
+    { x: -10.5, z: 25.0, armYaw: 0 },
+    { x: 13.5, z: 25.0, armYaw: Math.PI },
+    { x: -7.35, z: -6.5, armYaw: 0 },
+    { x: 7.35, z: -6.5, armYaw: Math.PI },
+    { x: -7.35, z: -15.0, armYaw: 0 },
+    { x: 7.35, z: -15.0, armYaw: Math.PI },
+    { x: -7.35, z: -24.0, armYaw: 0 },
+  ];
+  for (const lamp of gateApproachLamps) {
+    const cos = Math.cos(lamp.armYaw), sin = Math.sin(lamp.armYaw);
+    const localXZ = lx => [lamp.x + cos * lx, lamp.z - sin * lx];
+    batcher.addBox('granite-curb-dark', 0.28, 0.12, 0.28, lamp.x, 0.06, lamp.z, { color: PALETTE.graniteBase });
+    batcher.addCylinder('brushed-steel', 0.075, 0.095, 4.0, 6, lamp.x, 2.0, lamp.z, { color: PALETTE.steelRail });
+    const [armX, armZ] = localXZ(0.52);
+    batcher.add('brushed-steel', new THREE.BoxGeometry(1.15, 0.07, 0.12), {
+      color: PALETTE.steelRail,
+      matrix: makeTransform(armX, 4.03, armZ, 0, lamp.armYaw, 0),
+    });
+    const [headX, headZ] = localXZ(1.05);
+    batcher.add('architectural-stone', new THREE.BoxGeometry(0.42, 0.10, 0.24), {
+      color: PALETTE.stoneTrim,
+      matrix: makeTransform(headX, 3.98, headZ, 0, lamp.armYaw, 0),
+    });
+    batcher.add('warm-uplights', new THREE.BoxGeometry(0.36, 0.035, 0.20), {
+      matrix: makeTransform(headX, 3.92, headZ, 0, lamp.armYaw, 0),
+    });
+  }
+
   const drawCallCount = batcher.flush(gateRig);
   group.userData.drawCallCount = drawCallCount;
   const graffitiMesh = gateRig.getObjectByName('graffiti-decal');
   if (graffitiMesh) graffitiMesh.visible = false;
 
-  // Warm Architectural PointLights illuminating archways & central signboard wash (0 extra draw calls)
+  // Warm Architectural PointLights illuminating both sides of Main Gate & approach roads (0 extra draw calls)
   const trackedLights = [];
   const addGatePointLight = (name, color, intensity, distance, decay, x, y, z) => {
     const light = new THREE.PointLight(color, intensity, distance, decay);
@@ -2776,9 +2810,18 @@ export function buildMainGate(options = {}) {
     trackedLights.push(light);
     return light;
   };
-  addGatePointLight('gate-arch-light-left', 0xffb454, 1.4, 24, 1.8, -3.2, 4.8, 2.2);
-  addGatePointLight('gate-arch-light-right', 0xffb454, 1.4, 24, 1.8, 3.2, 4.8, 2.2);
-  addGatePointLight('gate-pavilion-light', 0xffc36b, 1.2, 14, 1.8, 0, 4.3, 2.6);
+  addGatePointLight('gate-arch-light-left', 0xffc670, 1.4, 38, 1.45, -4.7, 5.4, 2.6);
+  addGatePointLight('gate-arch-light-right', 0xffc670, 1.4, 38, 1.45, 4.7, 5.4, 2.6);
+  addGatePointLight('gate-pavilion-light', 0xffcf7e, 1.2, 30, 1.45, 0, 4.6, 3.0);
+  addGatePointLight('gate-interior-arch-light-left', 0xffc670, 1.2, 38, 1.45, -4.7, 5.4, -2.6);
+  addGatePointLight('gate-interior-arch-light-right', 0xffc670, 1.2, 38, 1.45, 4.7, 5.4, -2.6);
+  addGatePointLight('gate-interior-pavilion-light', 0xffcf7e, 1.0, 30, 1.45, 0, 4.6, -3.0);
+  addGatePointLight('gate-approach-ext-near', 0xffcf82, 0, 40, 1.45, 0, 4.0, 8.5);
+  addGatePointLight('gate-approach-ext-left', 0xffcf82, 0, 40, 1.45, -9.0, 3.75, 16.5);
+  addGatePointLight('gate-approach-ext-right', 0xffcf82, 0, 40, 1.45, 6.5, 3.75, 16.5);
+  addGatePointLight('gate-approach-ext-far', 0xffcf82, 0, 40, 1.45, 1.5, 4.0, 25.0);
+  addGatePointLight('gate-approach-int-near', 0xffcf82, 0, 40, 1.45, 0, 4.0, -8.5);
+  addGatePointLight('gate-approach-int-mid', 0xffcf82, 0, 42, 1.45, 0, 4.0, -18.5);
 
   // ==========================================================================
   // 11. SOLID WORLD-SPACE COLLIDERS & OBSTACLES

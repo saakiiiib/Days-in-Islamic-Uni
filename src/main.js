@@ -256,15 +256,28 @@ function applyLighting() {
   const gateGroup = world?.mainGate?.group;
   if (gateGroup) {
     const uplights = gateGroup.getObjectByName('warm-uplights');
-    if (uplights?.material) uplights.material.emissiveIntensity = 1.05 + emissiveBoost * 1.45;
+    if (uplights?.material) uplights.material.emissiveIntensity = 1.2 + emissiveBoost * 2.4;
     const kalima = gateGroup.getObjectByName('rooftop-kalima-calligraphy');
-    if (kalima?.material) kalima.material.emissiveIntensity = 0.2 + emissiveBoost * 0.65;
-    for (const lightName of ['gate-arch-light-left', 'gate-arch-light-right']) {
+    if (kalima?.material) kalima.material.emissiveIntensity = 0.25 + emissiveBoost * 1.1;
+    for (const lightName of ['gate-arch-light-left', 'gate-arch-light-right', 'gate-interior-arch-light-left', 'gate-interior-arch-light-right']) {
       const archLight = gateGroup.getObjectByName(lightName);
-      if (archLight) archLight.intensity = 0.6 + emissiveBoost * 6.2;
+      if (archLight) archLight.intensity = 1.2 + emissiveBoost * 52.0;
     }
-    const pavilionLight = gateGroup.getObjectByName('gate-pavilion-light');
-    if (pavilionLight) pavilionLight.intensity = 0.5 + emissiveBoost * 5.0;
+    for (const lightName of ['gate-pavilion-light', 'gate-interior-pavilion-light']) {
+      const pavilionLight = gateGroup.getObjectByName(lightName);
+      if (pavilionLight) pavilionLight.intensity = 1.0 + emissiveBoost * 42.0;
+    }
+    for (const lightName of [
+      'gate-approach-ext-near',
+      'gate-approach-ext-left',
+      'gate-approach-ext-right',
+      'gate-approach-ext-far',
+      'gate-approach-int-near',
+      'gate-approach-int-mid',
+    ]) {
+      const approachLight = gateGroup.getObjectByName(lightName);
+      if (approachLight) approachLight.intensity = emissiveBoost * 58.0;
+    }
   }
   sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; gateFrameDirty = true;
   canvas.dataset.solarAltitude = config.solar.altitude.toFixed(3);

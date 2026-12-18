@@ -134,6 +134,16 @@ test('Main Gate batches static geometry to <= 18 draw calls with finite attribut
   ]) {
     assert.ok(byName.has(required), `expected architectural batch "${required}"`);
   }
+  for (const lightName of [
+    'gate-arch-light-left',
+    'gate-arch-light-right',
+    'gate-interior-arch-light-left',
+    'gate-interior-arch-light-right',
+    'gate-approach-ext-near',
+    'gate-approach-int-near',
+  ]) {
+    assert.ok(gate.group.getObjectByName(lightName)?.isPointLight, `expected PointLight "${lightName}"`);
+  }
 
   gate.dispose();
 });
