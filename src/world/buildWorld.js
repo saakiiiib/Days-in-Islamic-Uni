@@ -257,7 +257,9 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
       // Restrained tonal movement suggests a breeze on the water, with no
       // per-vertex work and no animated world geometry in the collision tree.
       const lightness = 1 + Math.sin(elapsed * 0.55) * 0.018;
-      materials.water.color.setHex(LAND_COLORS.water).multiplyScalar(lightness);
+      const baseWaterHex = world.waterBaseHex ?? LAND_COLORS.water;
+      materials.water.color.setHex(baseWaterHex).multiplyScalar(lightness);
+      world.waveCResources?.update?.(dt);
     },
     dispose() {
       if (disposed) return;
@@ -265,6 +267,9 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
       waterEnhancer.dispose();
       landmarkModels.forEach(model => model.dispose());
       waterDetails.dispose();
+      world.waveAResources?.dispose?.();
+      world.waveBResources?.dispose?.();
+      world.waveCResources?.dispose?.();
       disposeWorldTextures(world); scenery.dispose(); mainGate?.dispose();
       const geometries = new Set();
       group.traverse(object => { if (object.isInstancedMesh) object.dispose(); if (object.geometry) geometries.add(object.geometry); });

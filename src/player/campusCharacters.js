@@ -487,9 +487,54 @@ function createScarf(headGroup, mats) {
   }
 }
 
-function newRig(group, robe, headPivot, armL, armR, legL, legR, kind, materials) {
+function createSeatedUpperRobe(body, profile, mat, { yStart = 0.87, yEnd = 1.06 } = {}) {
+  const seated = mesh(
+    createDrapedRobeGeometry(profile, { segments: 24, folds: 5, amplitude: 0.013, yStart, yEnd }),
+    mat,
+    body
+  );
+  seated.visible = false;
+  return seated;
+}
+
+function makeSeatedLegs(group, legMat, shoeMat, skinMat, sandal = true) {
+  const seatedGroup = new THREE.Group();
+  seatedGroup.visible = false;
+  group.add(seatedGroup);
+
+  const hips = [];
+  const knees = [];
+  for (const sign of [-1, 1]) {
+    const hip = new THREE.Group();
+    hip.position.set(sign * 0.15, 0.95, 0.03);
+    seatedGroup.add(hip);
+
+    ellipsoid(hip, legMat, [0.145, 0.132, 0.145], [0, -0.02, 0], 12);
+    cylinder(hip, legMat, 0.14, 0.118, 0.42, 14, [0, -0.21, 0]);
+
+    const knee = new THREE.Group();
+    knee.position.set(0, -0.42, 0);
+    hip.add(knee);
+
+    ellipsoid(knee, legMat, [0.118, 0.105, 0.118], [0, 0, 0.008], 12);
+    cylinder(knee, legMat, 0.115, 0.088, 0.39, 14, [0, -0.195, 0]);
+    ellipsoid(knee, shoeMat, [0.135, 0.072, 0.215], [0, -0.415, 0.075], 12);
+    if (sandal) {
+      ellipsoid(knee, skinMat, [0.095, 0.042, 0.135], [0, -0.376, 0.082], 10);
+      ellipsoid(knee, shoeMat, [0.11, 0.02, 0.07], [0, -0.35, 0.10], 10);
+    }
+
+    hips.push(hip);
+    knees.push(knee);
+  }
+  return { seatedGroup, hips, knees };
+}
+
+function newRig(group, robe, headPivot, armL, armR, legL, legR, kind, materials, seated = {}) {
   CHARACTER_MATERIALS.set(group, MATERIAL_ENTRIES.get(materials));
-  group.userData.campusRig = {
+  const standingParts = seated.standingParts ?? [];
+  const seatedParts = seated.seatedParts ?? [];
+  const rig = {
     kind,
     torso: robe,
     headPivot,
@@ -497,11 +542,30 @@ function newRig(group, robe, headPivot, armL, armR, legL, legR, kind, materials)
     rightArmPivot: armR,
     leftLegPivot: legL,
     rightLegPivot: legR,
+    leftHipPivotSeated: seated.hips?.[0] ?? null,
+    rightHipPivotSeated: seated.hips?.[1] ?? null,
+    leftKneePivot: seated.knees?.[0] ?? null,
+    rightKneePivot: seated.knees?.[1] ?? null,
+    seated: false,
     phase: 0,
     blend: 0,
     initialTorsoY: robe.position.y,
     initialHeadY: headPivot.position.y,
+    setSeated(enabled) {
+      const next = !!enabled;
+      rig.seated = next;
+      for (const p of standingParts) if (p) p.visible = !next;
+      for (const p of seatedParts) if (p) p.visible = next;
+      if (!next) {
+        for (const h of seated.hips ?? []) h?.rotation.set(0, 0, 0);
+        for (const k of seated.knees ?? []) k?.rotation.set(0, 0, 0);
+      } else {
+        legL.rotation.set(0, 0, 0);
+        legR.rotation.set(0, 0, 0);
+      }
+    },
   };
+  group.userData.campusRig = rig;
   Object.assign(group.userData, {
     leftArmPivot: armL,
     rightArmPivot: armR,
@@ -534,11 +598,25 @@ export function createHujurCharacter(options = {}) {
 
   const body = new THREE.Group();
   group.add(body);
-  createRobe(body, mats);
+  const standingRobe = createRobe(body, mats);
+  const seatedUpperRobe = createSeatedUpperRobe(body, [
+    [0.0, 0.85],
+    [0.415, 0.85],
+    [0.41, 0.90],
+    [0.39, 0.96],
+    [0.378, 1.12],
+    [0.375, 1.26],
+    [0.355, 1.335],
+    [0.31, 1.385],
+    [0.23, 1.415],
+    [0.16, 1.422],
+    [0.0, 1.422],
+  ], mats.robe);
   const leftArm = makeSleeve(body, mats.robe, mats.skin, -1, { cuffMat: mats.robeTrim });
   const rightArm = makeSleeve(body, mats.robe, mats.skin, 1, { cuffMat: mats.robeTrim });
   const leftLeg = makeFeet(group, mats.shoes, mats.skin, -1);
   const rightLeg = makeFeet(group, mats.shoes, mats.skin, 1);
+  const seatedLegs = makeSeatedLegs(group, mats.robe, mats.shoes, mats.skin, true);
 
   const headGroup = new THREE.Group();
   headGroup.position.set(0, 1.69, 0);
@@ -547,7 +625,12 @@ export function createHujurCharacter(options = {}) {
   createFace(headGroup, mats);
   createScarf(headGroup, mats);
 
-  newRig(group, body, headGroup, leftArm, rightArm, leftLeg, rightLeg, 'hujur', mats);
+  newRig(group, body, headGroup, leftArm, rightArm, leftLeg, rightLeg, 'hujur', mats, {
+    standingParts: [standingRobe, leftLeg, rightLeg],
+    seatedParts: [seatedUpperRobe, seatedLegs.seatedGroup],
+    hips: seatedLegs.hips,
+    knees: seatedLegs.knees,
+  });
   return group;
 }
 
@@ -590,7 +673,19 @@ export function createNiqabCharacter(options = {}) {
     [0.145, 1.455],
     [0.0, 1.455],
   ];
-  mesh(createDrapedRobeGeometry(robeProfile, { segments: 28, folds: 7, amplitude: 0.026, yStart: 0.075, yEnd: 1.06 }), m.robe, body);
+  const standingAbaya = mesh(createDrapedRobeGeometry(robeProfile, { segments: 28, folds: 7, amplitude: 0.026, yStart: 0.075, yEnd: 1.06 }), m.robe, body);
+  const seatedAbaya = createSeatedUpperRobe(body, [
+    [0.0, 0.85],
+    [0.40, 0.85],
+    [0.398, 0.89],
+    [0.365, 1.06],
+    [0.352, 1.24],
+    [0.335, 1.33],
+    [0.285, 1.39],
+    [0.21, 1.43],
+    [0.145, 1.455],
+    [0.0, 1.455],
+  ], m.robe);
 
   // Natural draped shoulder shawl / khimar mantle uniting shoulders and upper chest smoothly
   createCurvedArcDrape(body, veil, {
@@ -613,6 +708,7 @@ export function createNiqabCharacter(options = {}) {
   const armR = makeSleeve(body, m.robe, m.robe, 1, { shoulderX: 0.335, shoulderY: 1.265 });
   const legL = makeFeet(root, m.shoes, m.shoes, -1, false);
   const legR = makeFeet(root, m.shoes, m.shoes, 1, false);
+  const seatedLegs = makeSeatedLegs(root, m.robe, m.shoes, m.shoes, false);
 
   const head = new THREE.Group();
   head.position.y = 1.66;
@@ -683,7 +779,12 @@ export function createNiqabCharacter(options = {}) {
     foldAmp: 0.016,
   });
 
-  newRig(root, body, head, armL, armR, legL, legR, 'niqab', m);
+  newRig(root, body, head, armL, armR, legL, legR, 'niqab', m, {
+    standingParts: [standingAbaya, legL, legR],
+    seatedParts: [seatedAbaya, seatedLegs.seatedGroup],
+    hips: seatedLegs.hips,
+    knees: seatedLegs.knees,
+  });
   return root;
 }
 
@@ -692,7 +793,7 @@ export function createNiqabCharacter(options = {}) {
  */
 export function animateCharacterWalk(character, delta, speed = 0) {
   const rig = character?.userData?.campusRig;
-  if (!rig) return;
+  if (!rig || rig.seated) return;
 
   delta = Math.max(0, Math.min(Number(delta) || 0, 0.075));
   const moving = typeof speed === 'boolean' ? Number(speed) * 1.8 : Math.abs(Number(speed) || 0);

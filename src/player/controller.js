@@ -59,6 +59,15 @@ export class PlayerController {
     this.animationTime = 0;
     this.landingTime = this.turnRate = 0;
     this.rig.pose = null;
+    this.rig.setSeated?.(false);
+    this.rig.body.position.set(0, 0, 0);
+    this.rig.body.rotation.set(0, 0, 0);
+    for (const limb of [
+      ...this.rig.arms,
+      ...this.rig.legs,
+      ...this.rig.knees,
+      ...(this.rig.campusLegs ?? []),
+    ]) limb.rotation.set(0, 0, 0);
     this.dismount = null;
     this.syncCapsule();
     this.group.position.copy(this.position);
@@ -113,14 +122,23 @@ export class PlayerController {
     this.landingTime = 0;
     this.turnRate = 0;
     this.dismount = { sourceVan: van, ignoreSource: !!van, launchSpeed: Math.abs(speed), phase: 'jumpOff', phaseTime: 0, impactCooldown: 0 };
-    this.rig.pose = {
-      bob: this.rig.body.position.y, bodyZ: this.rig.body.position.z,
-      lean: this.rig.body.rotation.x, roll: this.rig.body.rotation.z,
-      a0: this.rig.arms[0].rotation.x, a1: this.rig.arms[1].rotation.x,
-      az0: this.rig.arms[0].rotation.z, az1: this.rig.arms[1].rotation.z,
-      l0: this.rig.legs[0].rotation.x, l1: this.rig.legs[1].rotation.x,
-      k0: this.rig.knees[0].rotation.x, k1: this.rig.knees[1].rotation.x,
-    };
+    this.rig.setSeated?.(false);
+    for (const limb of this.rig.campusLegs ?? []) limb.rotation.set(0, 0, 0);
+    if (this.rig.isCampusRig) {
+      this.rig.pose = null;
+      this.rig.body.position.set(0, 0, 0);
+      this.rig.body.rotation.set(0, 0, 0);
+      for (const limb of [...this.rig.arms, ...this.rig.legs, ...this.rig.knees]) limb.rotation.set(0, 0, 0);
+    } else {
+      this.rig.pose = {
+        bob: this.rig.body.position.y, bodyZ: this.rig.body.position.z,
+        lean: this.rig.body.rotation.x, roll: this.rig.body.rotation.z,
+        a0: this.rig.arms[0].rotation.x, a1: this.rig.arms[1].rotation.x,
+        az0: this.rig.arms[0].rotation.z, az1: this.rig.arms[1].rotation.z,
+        l0: this.rig.legs[0].rotation.x, l1: this.rig.legs[1].rotation.x,
+        k0: this.rig.knees[0].rotation.x, k1: this.rig.knees[1].rotation.x,
+      };
+    }
     this.syncCapsule();
     this.group.position.copy(this.position);
     this.group.rotation.set(0, yaw, 0);

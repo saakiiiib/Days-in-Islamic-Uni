@@ -3,7 +3,12 @@ import { searchPlaces } from '../map/placeNames.js';
 let searchSequence = 0;
 
 /** Accessible local place search. Selecting a result delegates navigation to the caller. */
-export function mountPlaceSearch({ places, onSelect, parent = globalThis.document?.body } = {}) {
+export function mountPlaceSearch({
+  places,
+  onSelect,
+  parent = globalThis.document?.body,
+  resolveThumbnail = null,
+} = {}) {
   if (!Array.isArray(places) || typeof onSelect !== 'function') throw new TypeError('Place search needs places and an onSelect callback');
   const doc = parent?.ownerDocument;
   if (!doc) throw new TypeError('Place search needs a parent DOM element');
@@ -26,6 +31,7 @@ export function mountPlaceSearch({ places, onSelect, parent = globalThis.documen
   status.setAttribute('aria-live', 'polite');
   root.append(label, input, list, status); parent.append(root);
   let source = places, results = [], active = -1, open = false, destroyed = false;
+  let thumbResolver = typeof resolveThumbnail === 'function' ? resolveThumbnail : null;
   const listen = (target, name, callback, options) => {
     target.addEventListener(name, callback, options); listeners.push(() => target.removeEventListener(name, callback, options));
   };
@@ -51,6 +57,16 @@ export function mountPlaceSearch({ places, onSelect, parent = globalThis.documen
       if (place.names?.bn && place.names.bn !== primary.textContent) {
         const bangla = create('span', 'place-search-name-bn'); bangla.lang = 'bn'; bangla.textContent = place.names.bn; option.append(bangla);
       } else if (!place.names?.en && place.names?.bn) primary.lang = 'bn';
+      const thumbUrl = thumbResolver ? thumbResolver(place) : null;
+      if (thumbUrl) {
+        option.className = 'place-search-option place-search-option--with-thumb';
+        const img = create('img', 'place-search-thumb');
+        img.src = thumbUrl;
+        img.alt = '';
+        img.loading = 'lazy';
+        img.decoding = 'async';
+        option.append(img);
+      }
       // Individual options are replaced as a unit; their short-lived handlers
       // disappear with them. Keep the input focused for combobox keyboard use.
       option.addEventListener('pointerdown', event => event.preventDefault());
@@ -81,6 +97,53 @@ export function mountPlaceSearch({ places, onSelect, parent = globalThis.documen
   render(false);
   return { element: root, input, close, focus() { if (!destroyed && !root.hidden) input.focus(); },
     setPlaces(next) { if (!Array.isArray(next)) throw new TypeError('Place search needs a place array'); source = next; if (!destroyed) render(); },
+    setThumbnailResolver(next) { thumbResolver = typeof next === 'function' ? next : null; if (!destroyed) render(open); },
     setVisible(visible) { root.hidden = !visible; if (!visible) { close(); if (doc.activeElement === input) input.blur(); } },
     destroy() { if (destroyed) return; destroyed = true; listeners.forEach(remove => remove()); list.replaceChildren(); root.remove(); } };
+}
+
+/** Optional landmark inspection photo card driven by baked `.webp` primary thumbnails. */
+export function mountLandmarkPhotoCard({ parent = globalThis.document?.body } = {}) {
+  const doc = parent?.ownerDocument;
+  if (!doc) return null;
+  const card = doc.createElement('aside');
+  card.className = 'landmark-photo-card';
+  card.hidden = true;
+  card.setAttribute('aria-live', 'polite');
+
+  const img = doc.createElement('img');
+  img.className = 'landmark-photo-card__img';
+  img.alt = '';
+  img.decoding = 'async';
+
+  const body = doc.createElement('div');
+  body.className = 'landmark-photo-card__body';
+  const title = doc.createElement('strong');
+  title.className = 'landmark-photo-card__title';
+  const subtitle = doc.createElement('span');
+  subtitle.className = 'landmark-photo-card__subtitle';
+  const closeBtn = doc.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'landmark-photo-card__close';
+  closeBtn.setAttribute('aria-label', 'Close landmark photo card');
+  closeBtn.textContent = '×';
+  closeBtn.addEventListener('click', () => { card.hidden = true; });
+
+  body.append(title, subtitle);
+  card.append(img, body, closeBtn);
+  parent.append(card);
+
+  return {
+    element: card,
+    show(place, thumbUrl) {
+      if (!place || !thumbUrl) { card.hidden = true; return; }
+      img.src = thumbUrl;
+      img.alt = place.names?.en ?? place.displayName ?? place.name ?? 'IU Landmark';
+      title.textContent = place.names?.en ?? place.displayName ?? place.name ?? '';
+      subtitle.textContent = place.names?.bn && place.names.bn !== title.textContent ? place.names.bn : 'Islamic University, Kushtia';
+      card.hidden = false;
+    },
+    hide() { card.hidden = true; },
+    destroy() { card.remove(); },
+  };
 }

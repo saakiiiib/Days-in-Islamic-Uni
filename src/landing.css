@@ -281,6 +281,7 @@
 #landing .time-dot--midday { background:#9ad5ec; box-shadow:0 0 6px rgba(154,213,236,.45); }
 #landing .time-dot--golden { background:#f0bf62; box-shadow:0 0 7px rgba(240,191,98,.65); }
 #landing .time-dot--dusk { background:#a292dc; box-shadow:0 0 6px rgba(162,146,220,.55); }
+#landing .time-dot--night { background:#6384c9; box-shadow:0 0 7px rgba(99,132,201,.7); }
 
 /* Primary CTA & Loading */
 #landing .hero__actions { margin-top:14px; }

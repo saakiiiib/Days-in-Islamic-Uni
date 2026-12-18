@@ -6,7 +6,7 @@ import { InputController } from './player/index.js';
 import { HUD } from './ui/hud.js';
 import { InspectionCamera, InspectionSession } from './player/inspection.js';
 import { PlaceLabels } from './ui/labels.js';
-import { mountPlaceSearch } from './ui/placeSearch.js';
+import { mountPlaceSearch, mountLandmarkPhotoCard } from './ui/placeSearch.js';
 import './ui/placeSearch.css';
 import { campusTimeOfDayLighting } from './world/solarLighting.js';
 import { createCampusAtmosphere } from './world/atmosphere.js';
@@ -18,6 +18,10 @@ import { buildActivityHubs } from './activity/hubs.js';
 import { TouchControls } from './player/touch.js';
 import { deviceProfile, renderPixelRatio } from './platform/device.js';
 import { createWorldAssetPipeline } from './world/assets.js';
+import { IUCampusAssetLoader } from './assets/iuAssetLoader.js';
+import { applyWaveAPhotoEnhancements } from './world/waveAVisuals.js';
+import { applyWaveBPhotoEnhancements } from './world/waveBVisuals.js';
+import { applyWaveCPhotoEnhancements, getPlaceThumbnailUrl } from './world/waveCVisuals.js';
 import { loadCampusPreparation, requestCampusPreparation } from './world/prepared.js';
 import { CAMPUS_MAP_SHA256, CAMPUS_MAP_BYTES } from './generated/campus-source.js';
 import { MAIN_GATE_CONFIG } from './world/mainGate.js';
@@ -31,7 +35,7 @@ document.body.classList.toggle('touch-device', device.touch);
 $('touch-instructions').hidden = !device.touch;
 let state = 'loading', renderer, scene, camera, world, mapData, player, input, chase, hud, sun;
 let inspection, inspectionSession, labels, gameplayFog, hemisphere, atmosphere;
-let placeSearch, placeSearchOpen = false;
+let placeSearch, placeSearchOpen = false, landmarkPhotoCard;
 let simulation;
 let reactions, ambient, campusHubs = [];
 let touch, shadowElapsed = Infinity;
@@ -170,6 +174,7 @@ function syncView() {
   $('inspection-button').querySelector('span').textContent = active ? simulation.session.driving ? 'Back to van' : 'Back to student' : 'Inspect campus';
   if (device.touch) $('inspection-button').querySelector('kbd').textContent = active ? 'Back' : 'View';
   $('inspection-banner').hidden = !active;
+  if (!active) landmarkPhotoCard?.hide();
   $('announcer').textContent = active ? device.touch ? 'Inspection camera. Simulation paused. Left stick pans, swipe right to orbit, use zoom buttons. Tap Back to return.' : 'Inspection camera. Student, van and pedestrians paused. Mouse drag or arrows orbit, right drag or WASD pan, wheel zoom. I or Escape returns.' : simulation.session.driving ? 'Back to the electric van.' : 'Back to the student.';
   labels.elapsed = 1;
   syncTouch();
@@ -232,17 +237,20 @@ function applyLighting() {
   const sky = $('lighting-sky')?.value || 'clear';
   lightingConfig = campusTimeOfDayLighting({ season, timeOfDay, sky });
   const config = lightingConfig;
-  scene.background.setHex(config.skyColor);
+  if (scene.background?.isColor) {
+    scene.background.setHex(config.skyColor);
+  }
   gameplayFog.color.setHex(config.fog.color); gameplayFog.near = config.fog.near; gameplayFog.far = config.fog.far;
   sun.color.setHex(config.sun.color); sun.intensity = config.sun.intensity;
   hemisphere.color.setHex(config.hemisphere.skyColor); hemisphere.groundColor.setHex(config.hemisphere.groundColor); hemisphere.intensity = config.hemisphere.intensity;
   sunOffset.set(config.sunOffset.x, config.sunOffset.y, config.sunOffset.z);
   sun.position.copy(sun.target.position).add(sunOffset);
   atmosphere?.apply(config);
+  world?.waveCResources?.applyTimeOfDay?.(config);
   const emissiveBoost = config.emissiveBoost ?? 0;
   if (world?.materials?.windows) {
     world.materials.windows.emissive?.setHex(0xffc978);
-    world.materials.windows.emissiveIntensity = emissiveBoost * 0.28;
+    world.materials.windows.emissiveIntensity = config.timeOfDay === 'night' ? 0.45 : emissiveBoost * 0.28;
   }
   const gateGroup = world?.mainGate?.group;
   if (gateGroup) {
@@ -441,11 +449,16 @@ async function initialize() {
     inspection.attach(canvas, pause);
     inspectionSession = new InspectionSession(input, inspection, document);
     labels = new PlaceLabels($('place-labels'), world.labelAnchors, world.buildingMeshes);
+    landmarkPhotoCard = mountLandmarkPhotoCard({ parent: $('app') });
+    let activePlaceThumbResolver = null;
     placeSearch = mountPlaceSearch({ places: mapData.places, parent: $('app'), onSelect: place => {
       input.clear(); inspection.clear();
       inspection.target.set(place.x, Math.max(0, place.y - 3.5), place.z);
       inspection.distance = 160; inspection.adjusted = true; inspection.apply();
       setPlaceSearchVisible(false); canvas.focus({ preventScroll: true }); labels.elapsed = 1;
+      const thumbUrl = activePlaceThumbResolver?.(place);
+      if (thumbUrl) landmarkPhotoCard?.show(place, thumbUrl);
+      else landmarkPhotoCard?.hide();
       hud.toast(place.displayName ?? place.name, 4000);
     } });
     placeSearch.input.addEventListener('focus', () => { input.clear(); inspection.clear(); });
@@ -482,7 +495,18 @@ async function initialize() {
     chase.reset(MAIN_GATE_CONFIG.exteriorSpawn);
     startupStage = 'materials';
     progress('Finishing opening-view materials…', latestAssetProgress);
-    await assetPipeline.applyEssential(world, { camera, renderer });
+    const iuAssetLoader = new IUCampusAssetLoader({ renderer });
+    const waveATask = applyWaveAPhotoEnhancements(world, iuAssetLoader, { mapData, renderer })
+      .then(() => {
+        activePlaceThumbResolver = place => getPlaceThumbnailUrl(place, iuAssetLoader);
+        placeSearch?.setThumbnailResolver(activePlaceThumbResolver);
+        gateFrameDirty = true;
+      })
+      .catch(error => console.warn('Optional Wave A textures:', error));
+    await Promise.all([
+      assetPipeline.applyEssential(world, { camera, renderer }),
+      Promise.race([waveATask, new Promise(resolve => setTimeout(resolve, 400))]),
+    ]);
     startupStage = 'shaders';
     progress('Preparing the first playable frame…');
     do {
@@ -504,6 +528,21 @@ async function initialize() {
     $('announcer').textContent = 'Campus ready. Select Enter Campus to play.';
     startupStage = 'background';
     assetPipeline.startBackground(world, { renderer }).then(() => { gateFrameDirty = true; }).catch(error => console.warn('Optional campus detail:', error));
+    waveATask
+      .then(() => applyWaveBPhotoEnhancements(world, iuAssetLoader, { mapData, renderer }))
+      .then(() => applyWaveCPhotoEnhancements(world, iuAssetLoader, {
+        mapData,
+        renderer,
+        scene,
+        simulation,
+        atmosphere,
+        lightingConfig,
+      }))
+      .then(() => {
+        world.waveCResources?.applyTimeOfDay?.(lightingConfig);
+        gateFrameDirty = true;
+      })
+      .catch(error => console.warn('Optional Wave B/C textures:', error));
     console.info('Campus data loaded', mapData.diagnostics.counts);
     if (mapData.diagnostics.repairs.length) console.info('Documented source geometry repairs', mapData.diagnostics.repairs);
     // DOM diagnostics support QA without exposing or changing game controls.

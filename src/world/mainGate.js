@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { pointInRing, pointToSegmentDistance } from '../map/geometry.js';
+import { segmentsIntersect } from '../navigation/campusQueries.js';
 
 /**
  * Islamic University Main Gate (প্রধান ফটক) & Highway Approach Reconstruction.
@@ -47,6 +49,131 @@ export const MAIN_GATE_CONFIG = Object.freeze({
   exteriorSpawn: { x: 317.75, y: 0.0, z: -68.66, yaw: 1.8850 }, // Highway approach spawn facing Main Gate (~13.5m outside)
   busParking: { x: 271.00, y: 0.0, z: -45.00, yaw: -0.78 }, // Road bay aligned along entrance service road 1317423233
 });
+
+// Eastern perimeter polyline of OSM way/237819447 used only if buildMainGate() is called without mapData
+const EASTERN_BOUNDARY_FALLBACK = [
+  [443.18720814816777, 324.72452061819473],
+  [417.58647534822137, 181.9461417267766],
+  [328.3100345369222, -92.51206282399099],
+  [148.22844673409904, -474.73866641189045],
+];
+
+function gateLocalCoords([wx, wz], gateConfig = MAIN_GATE_CONFIG) {
+  const dx = wx - gateConfig.position.x;
+  const dz = wz - gateConfig.position.z;
+  const c = Math.cos(gateConfig.yaw), s = Math.sin(gateConfig.yaw);
+  return [dx * c - dz * s, dx * s + dz * c];
+}
+
+function gateWorldCoords([lx, lz], gateConfig = MAIN_GATE_CONFIG) {
+  const c = Math.cos(gateConfig.yaw), s = Math.sin(gateConfig.yaw);
+  return [
+    gateConfig.position.x + lx * c + lz * s,
+    gateConfig.position.z - lx * s + lz * c,
+  ];
+}
+
+/**
+ * Solves exact mathematical line-segment intersections of the Main Gate left (`lx = -wingHalfW`)
+ * and right (`lx = +wingHalfW`) return lines (+z) with OSM boundary way/237819447.
+ */
+export function computeMainGateReturnWallHits(mapData = null, gateConfig = MAIN_GATE_CONFIG, wingHalfW = 35.0) {
+  const ring = mapData?.campus?.polygons?.[0]?.[0]?.length >= 4
+    ? mapData.campus.polygons[0][0]
+    : EASTERN_BOUNDARY_FALLBACK;
+  const localRing = ring.map(p => gateLocalCoords(p, gateConfig));
+
+  const solveSide = (rx) => {
+    let best = null;
+    for (let i = 1; i < localRing.length; i++) {
+      const a = localRing[i - 1], b = localRing[i];
+      if (!((a[0] <= rx && b[0] >= rx) || (a[0] >= rx && b[0] <= rx))) continue;
+      const dx = b[0] - a[0];
+      if (Math.abs(dx) < 1e-9) continue;
+      const rawT = (rx - a[0]) / dx;
+      if (rawT < -1e-7 || rawT > 1 + 1e-7) continue;
+      const t = Math.max(0, Math.min(1, rawT));
+      const lz = a[1] + t * (b[1] - a[1]);
+      if (lz <= 0) continue;
+      if (!best || lz < best.lz) {
+        best = {
+          edgeIndex: i - 1,
+          t,
+          lx: rx,
+          lz,
+          world: gateWorldCoords([rx, lz], gateConfig),
+        };
+      }
+    }
+    return best;
+  };
+
+  return {
+    left: solveSide(-wingHalfW),
+    right: solveSide(wingHalfW),
+  };
+}
+
+function clipReturnWallAgainstRoads(rx, maxZ, roads = [], gateConfig = MAIN_GATE_CONFIG) {
+  if (!(maxZ > 0.5)) return [];
+  const p0 = gateWorldCoords([rx, 0], gateConfig);
+  const p1 = gateWorldCoords([rx, maxZ], gateConfig);
+  const excluded = [];
+  for (const road of roads ?? []) {
+    for (const poly of road.polygons ?? []) {
+      const rRing = poly[0];
+      if (!rRing || rRing.length < 4) continue;
+      const ts = [];
+      if (pointInRing(p0, rRing)) ts.push(0);
+      if (pointInRing(p1, rRing)) ts.push(1);
+      for (let i = 1; i < rRing.length; i++) {
+        const a = rRing[i - 1], b = rRing[i];
+        if (!segmentsIntersect(p0, p1, a, b)) continue;
+        const dx = p1[0] - p0[0], dz = p1[1] - p0[1];
+        const qx = b[0] - a[0], qz = b[1] - a[1];
+        const denom = dx * qz - dz * qx;
+        if (Math.abs(denom) > 1e-9) {
+          const t = ((a[0] - p0[0]) * qz - (a[1] - p0[1]) * qx) / denom;
+          ts.push(Math.max(0, Math.min(1, t)));
+        }
+      }
+      if (ts.length >= 2) {
+        const zA = Math.max(0, Math.min(...ts) * maxZ - 0.6);
+        const zB = Math.min(maxZ, Math.max(...ts) * maxZ + 0.6);
+        if (zB > zA) excluded.push([zA, zB]);
+      }
+    }
+    for (const path of road.paths ?? []) {
+      for (let i = 1; i < path.length; i++) {
+        if (!segmentsIntersect(p0, p1, path[i - 1], path[i])) continue;
+        const halfPad = ((road.width ?? 6) * 0.5) + 0.6;
+        // Sample nearest z along segment to path[i-1]..path[i]
+        for (let s = 0; s <= 40; s++) {
+          const z = (s / 40) * maxZ;
+          const pt = gateWorldCoords([rx, z], gateConfig);
+          if (pointToSegmentDistance(pt, path[i - 1], path[i]) <= halfPad) {
+            excluded.push([Math.max(0, z - 0.5), Math.min(maxZ, z + 0.5)]);
+          }
+        }
+      }
+    }
+  }
+  if (!excluded.length) return [[0, maxZ]];
+  excluded.sort((a, b) => a[0] - b[0]);
+  const merged = [];
+  for (const iv of excluded) {
+    if (!merged.length || iv[0] > merged[merged.length - 1][1]) merged.push([...iv]);
+    else merged[merged.length - 1][1] = Math.max(merged[merged.length - 1][1], iv[1]);
+  }
+  const solid = [];
+  let cur = 0;
+  for (const [e0, e1] of merged) {
+    if (e0 - cur > 0.6) solid.push([cur, e0]);
+    cur = Math.max(cur, e1);
+  }
+  if (maxZ - cur > 0.6) solid.push([cur, maxZ]);
+  return solid;
+}
 
 // Architectural palette (linearized via THREE.Color for vertex-colored batches)
 const PALETTE = Object.freeze({
@@ -1356,6 +1483,7 @@ function addHeroKrishnachura(batcher, { x, z, scale = 1.0, leanX = 0, leanZ = 0,
  * landscaping, approach road, and collision boxes.
  */
 export function buildMainGate(options = {}) {
+  const { mapData = null } = options;
   const group = new THREE.Group();
   group.name = 'islamic-university-main-gate';
   group.userData.referenceEvidence = { ...MAIN_GATE_EVIDENCE };
@@ -1536,6 +1664,18 @@ export function buildMainGate(options = {}) {
     polygonOffsetUnits: -3,
   }), { castShadow: false, receiveShadow: true, vertexColors: true });
 
+  batcher.defineBucket('graffiti-decal', new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    transparent: true,
+    alphaTest: 0.14,
+    depthWrite: false,
+    roughness: 0.85,
+    metalness: 0.0,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  }), { castShadow: false, receiveShadow: true });
+
   // Gate container anchored at OSM Entrance Node 9027931168
   const gateCenter = MAIN_GATE_CONFIG.position;
   const gateYaw = MAIN_GATE_CONFIG.yaw;
@@ -1561,6 +1701,13 @@ export function buildMainGate(options = {}) {
     collisionGroup.add(mesh);
 
     if (pushObstacle) {
+      const hw = w * 0.5, hd = d * 0.5;
+      const c = Math.cos(gateYaw), s = Math.sin(gateYaw);
+      const polygon = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([u, v]) => [
+        worldP.x + u * c + v * s,
+        worldP.z - u * s + v * c,
+      ]);
+      polygon.push([...polygon[0]]);
       obstacles.push({
         id: name,
         kind,
@@ -1570,6 +1717,7 @@ export function buildMainGate(options = {}) {
         depth: d,
         height: h,
         yaw: gateYaw,
+        polygon,
       });
     }
   };
@@ -1630,6 +1778,11 @@ export function buildMainGate(options = {}) {
     });
     batcher.addBox('architectural-stone', 0.56, 0.08, vehSpandrelDepth + 0.30, towerCx, apexY + 0.31, 0, {
       color: PALETTE.stoneTrim, metricUV: true,
+    });
+
+    // Post-2024 wall graffiti decal slot (hidden until photographic cutout loads in browser)
+    batcher.add('graffiti-decal', new THREE.PlaneGeometry(4.30, 0.56), {
+      matrix: makeTransform(towerCx, 7.86, vehSpandrelDepth / 2 + 0.03),
     });
 
     // Multi-tier overhanging classical cornice atop each tall vehicular tower (y = 8.22..8.82)
@@ -2217,47 +2370,81 @@ export function buildMainGate(options = {}) {
 
   // ==========================================================================
   // 7. PANELED PERIMETER BOUNDARY WALLS WITH RHYTHMIC PIERS & WROUGHT-IRON FENCE
-  // Extending Left (x = -9.92..-35.0) & Right (x = +9.92..+35.0)
+  // Extending Left (x = -9.92..-35.0) & Right (x = +9.92..+35.0) + Return Walls
   // ==========================================================================
   const wallStart = 9.92;
   const wallEnd = 35.0;
   const bayCount = 7;
   const baySpan = (wallEnd - wallStart) / bayCount;
 
+  const addSquarePier = (px, pz) => {
+    batcher.addBox('granite-curb-dark', 0.64, 0.42, 0.64, px, 0.21, pz, {
+      color: PALETTE.graniteBase, metricUV: true,
+    });
+    batcher.addBox('architectural-stone', 0.54, 1.98, 0.54, px, 0.42 + 0.99, pz, {
+      color: PALETTE.stoneMain, metricUV: true,
+    });
+    batcher.addBox('architectural-stone', 0.66, 0.12, 0.66, px, 2.46, pz, {
+      color: PALETTE.stoneCoping, metricUV: true,
+    });
+    batcher.add('architectural-stone', new THREE.ConeGeometry(0.42, 0.22, 4), {
+      color: PALETTE.stoneTrim,
+      metricUV: true,
+      matrix: makeTransform(px, 2.63, pz, 0, Math.PI / 4, 0),
+    });
+  };
+
   for (const side of [-1, 1]) {
     for (let b = 0; b < bayCount; b++) {
-      const x0 = side * (wallStart + b * baySpan);
-      const x1 = side * (wallStart + (b + 1) * baySpan);
-      const bayMidX = (x0 + x1) / 2;
+      const absInner = wallStart + b * baySpan;
+      const absOuter = wallStart + (b + 1) * baySpan;
       const clearW = baySpan - 0.50;
 
+      // Bay 0 inner edge abuts pedestrian pier kickplate (9.99), collar (9.96), and shaft (9.92)
+      const plinthIn = b === 0 ? 9.99 : absInner;
+      const wallIn = b === 0 ? 9.96 : absInner;
+      const copingIn = b === 0 ? 9.92 : absInner - 0.02;
+      const copingOut = absOuter + 0.02;
+      const railIn = b === 0 ? 9.92 : absInner + 0.25;
+      const railOut = absOuter - 0.25;
+
+      const plinthW = absOuter - plinthIn;
+      const plinthMidX = side * ((plinthIn + absOuter) * 0.5);
+      const wallW = absOuter - wallIn;
+      const wallMidX = side * ((wallIn + absOuter) * 0.5);
+      const copingW = copingOut - copingIn;
+      const copingMidX = side * ((copingIn + copingOut) * 0.5);
+      const railW = railOut - railIn;
+      const railMidX = side * ((railIn + railOut) * 0.5);
+      const panelMidX = side * ((absInner + absOuter) * 0.5);
+
       // Dark granite wall plinth base
-      batcher.addBox('granite-curb-dark', baySpan, 0.36, 0.48, bayMidX, 0.18, 0, {
+      batcher.addBox('granite-curb-dark', plinthW, 0.36, 0.48, plinthMidX, 0.18, 0, {
         color: PALETTE.graniteBase, metricUV: true,
       });
 
       // Lower stone wall bay with recessed architectural panels on front & back
-      batcher.addBox('architectural-stone', baySpan, 1.32, 0.36, bayMidX, 0.36 + 0.66, 0, {
+      batcher.addBox('architectural-stone', wallW, 1.32, 0.36, wallMidX, 0.36 + 0.66, 0, {
         color: PALETTE.stoneWall, metricUV: true,
       });
       for (const fSign of [-1, 1]) {
-        batcher.addBox('architectural-stone', clearW - 0.32, 0.86, 0.025, bayMidX, 1.02, fSign * 0.19, {
+        batcher.addBox('architectural-stone', clearW - 0.32, 0.86, 0.025, panelMidX, 1.02, fSign * 0.19, {
           color: PALETTE.stonePanel, metricUV: true,
         });
       }
 
       // Clean white stone coping ledge along wall bay
-      batcher.addBox('architectural-stone', baySpan + 0.04, 0.14, 0.50, bayMidX, 1.75, 0, {
+      batcher.addBox('architectural-stone', copingW, 0.14, 0.50, copingMidX, 1.75, 0, {
         color: PALETTE.stoneCoping, metricUV: true,
       });
 
-      // Decorative black wrought-iron spear fence along upper wall bay (y = 1.82..2.58)
-      batcher.addBox('wrought-iron', clearW, 0.04, 0.04, bayMidX, 1.94, 0);
-      batcher.addBox('wrought-iron', clearW, 0.04, 0.04, bayMidX, 2.44, 0);
+      // Decorative black wrought-iron spear fence along upper wall bay (seated cleanly into pier at |x| = 9.92)
+      batcher.addBox('wrought-iron', railW, 0.04, 0.04, railMidX, 1.94, 0);
+      batcher.addBox('wrought-iron', railW, 0.04, 0.04, railMidX, 2.44, 0);
 
       const fencePickets = 11;
       for (let p = 1; p < fencePickets; p++) {
-        const px = bayMidX - clearW / 2 + (p / fencePickets) * clearW;
+        const px = side * (railIn + (p / fencePickets) * railW);
         batcher.addCylinder('wrought-iron', 0.012, 0.012, 0.68, 4, px, 2.16, 0);
         batcher.add(p % 3 === 0 ? 'burnished-gold' : 'wrought-iron', new THREE.ConeGeometry(0.028, 0.13, 4), {
           matrix: makeTransform(px, 2.55, 0),
@@ -2265,22 +2452,78 @@ export function buildMainGate(options = {}) {
       }
 
       // Rhythmic square boundary pier at outer end of every bay
-      const pierX = x1;
-      batcher.addBox('granite-curb-dark', 0.64, 0.42, 0.64, pierX, 0.21, 0, {
-        color: PALETTE.graniteBase, metricUV: true,
-      });
-      batcher.addBox('architectural-stone', 0.54, 1.98, 0.54, pierX, 0.42 + 0.99, 0, {
-        color: PALETTE.stoneMain, metricUV: true,
-      });
-      batcher.addBox('architectural-stone', 0.66, 0.12, 0.66, pierX, 2.46, 0, {
-        color: PALETTE.stoneCoping, metricUV: true,
-      });
-      batcher.add('architectural-stone', new THREE.ConeGeometry(0.42, 0.22, 4), {
-        color: PALETTE.stoneTrim,
-        metricUV: true,
-        matrix: makeTransform(pierX, 2.63, 0, 0, Math.PI / 4, 0),
-      });
+      addSquarePier(side * absOuter, 0);
     }
+  }
+
+  // Matching return walls connecting |x| = ±35.0, z = 0 to exact OSM way/237819447 intersections
+  const returnWallHits = computeMainGateReturnWallHits(mapData, MAIN_GATE_CONFIG, wallEnd);
+  const returnWallColliders = [];
+  for (const [side, key, baseName] of [[-1, 'left', 'return-wall-left'], [1, 'right', 'return-wall-right']]) {
+    const hit = returnWallHits[key];
+    if (!hit || !(hit.lz > 0.5)) continue;
+    const rx = side * wallEnd;
+    const spans = clipReturnWallAgainstRoads(rx, hit.lz, mapData?.roads ?? [], MAIN_GATE_CONFIG);
+    spans.forEach(([spanZ0, spanZ1], spanIdx) => {
+      const spanLen = spanZ1 - spanZ0;
+      const rBays = Math.max(1, Math.round(spanLen / baySpan));
+      const rBaySpan = spanLen / rBays;
+      const startsAtPier = spanZ0 < 0.05;
+      if (!startsAtPier) addSquarePier(rx, spanZ0);
+
+      for (let rb = 0; rb < rBays; rb++) {
+        const z0 = spanZ0 + rb * rBaySpan;
+        const z1 = spanZ0 + (rb + 1) * rBaySpan;
+        const trimStart = rb === 0 ? 0.27 : 0;
+        const bayZ0 = z0 + trimStart;
+        const bayD = Math.max(0.2, z1 - bayZ0);
+        const bayMidZ = (bayZ0 + z1) * 0.5;
+        const panelD = Math.max(0.35, bayD - 0.82);
+
+        batcher.addBox('granite-curb-dark', 0.48, 0.36, bayD, rx, 0.18, bayMidZ, {
+          color: PALETTE.graniteBase, metricUV: true,
+        });
+        batcher.addBox('architectural-stone', 0.36, 1.32, bayD, rx, 0.36 + 0.66, bayMidZ, {
+          color: PALETTE.stoneWall, metricUV: true,
+        });
+        for (const fSign of [-1, 1]) {
+          batcher.addBox('architectural-stone', 0.025, 0.86, panelD, rx + fSign * 0.19, 1.02, bayMidZ, {
+            color: PALETTE.stonePanel, metricUV: true,
+          });
+        }
+        batcher.addBox('architectural-stone', 0.50, 0.14, bayD + 0.02, rx, 1.75, bayMidZ, {
+          color: PALETTE.stoneCoping, metricUV: true,
+        });
+
+        const rIn = z0 + 0.25;
+        const rOut = z1 - 0.25;
+        const rLen = Math.max(0.2, rOut - rIn);
+        const rMid = (rIn + rOut) * 0.5;
+        batcher.addBox('wrought-iron', 0.04, 0.04, rLen, rx, 1.94, rMid);
+        batcher.addBox('wrought-iron', 0.04, 0.04, rLen, rx, 2.44, rMid);
+
+        const pickets = Math.max(3, Math.round((rLen / (baySpan - 0.50)) * 11));
+        for (let p = 1; p < pickets; p++) {
+          const pz = rIn + (p / pickets) * rLen;
+          batcher.addCylinder('wrought-iron', 0.012, 0.012, 0.68, 4, rx, 2.16, pz);
+          batcher.add(p % 3 === 0 ? 'burnished-gold' : 'wrought-iron', new THREE.ConeGeometry(0.028, 0.13, 4), {
+            matrix: makeTransform(rx, 2.55, pz),
+          });
+        }
+
+        // Square intermediate & corner piers (at z1 === hit.lz on last bay)
+        addSquarePier(rx, z1);
+      }
+
+      const colZ0 = startsAtPier ? 0.33 : Math.max(0, spanZ0 - 0.33);
+      const colZ1 = spanZ1 + 0.33;
+      returnWallColliders.push({
+        name: spans.length === 1 ? baseName : `${baseName}-${spanIdx}`,
+        lx: rx,
+        z0: colZ0,
+        z1: colZ1,
+      });
+    });
   }
 
   // ==========================================================================
@@ -2517,9 +2760,11 @@ export function buildMainGate(options = {}) {
     });
   }
 
-  // Flush all batched geometries into <= 16 draw-call meshes under gateRig
+  // Flush all batched geometries into <= 18 draw-call meshes under gateRig
   const drawCallCount = batcher.flush(gateRig);
   group.userData.drawCallCount = drawCallCount;
+  const graffitiMesh = gateRig.getObjectByName('graffiti-decal');
+  if (graffitiMesh) graffitiMesh.visible = false;
 
   // Warm Architectural PointLights illuminating archways & central signboard wash (0 extra draw calls)
   const trackedLights = [];
@@ -2557,30 +2802,45 @@ export function buildMainGate(options = {}) {
 
   // Central planter island collider & circular obstacle
   const islandWorldP = new THREE.Vector3(0, 0.72, islandZ).applyAxisAngle(upAxis, gateYaw).add(gateCenter);
-  const islandColliderGeo = new THREE.CylinderGeometry(planterR + 0.08, planterR + 0.08, 1.44, 14);
+  const islandR = planterR + 0.08;
+  const islandColliderGeo = new THREE.CylinderGeometry(islandR, islandR, 1.44, 14);
   trackedGeometries.add(islandColliderGeo);
   const islandCollider = new THREE.Mesh(islandColliderGeo, colliderMat);
   islandCollider.position.copy(islandWorldP);
   islandCollider.name = 'main-gate-central-island';
   collisionGroup.add(islandCollider);
 
+  const islandPoly = [];
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    islandPoly.push([islandWorldP.x + Math.cos(a) * islandR, islandWorldP.z + Math.sin(a) * islandR]);
+  }
+  islandPoly.push([...islandPoly[0]]);
+
   obstacles.push({
     id: 'main-gate-central-island',
     kind: 'gate-island',
     x: islandWorldP.x,
     z: islandWorldP.z,
-    radius: planterR + 0.08,
+    radius: islandR,
     height: 1.44,
+    polygon: islandPoly,
   });
 
-  // Left & Right perimeter boundary wall colliders
-  const wallLen = wallEnd - wallStart;
-  const wallMidAbsX = (wallStart + wallEnd) / 2;
-  addBoxCollider('boundary-wall-left', 'boundary-wall', -wallMidAbsX, 1.3, 0, wallLen, 2.6, 0.65, false);
-  addBoxCollider('boundary-wall-right', 'boundary-wall', wallMidAbsX, 1.3, 0, wallLen, 2.6, 0.65, false);
+  // Left & Right perimeter boundary wall colliders covering terminal piers (|x| = 9.92..35.33, h = 2.74)
+  const wallOuterEnd = wallEnd + 0.33;
+  const wallLen = wallOuterEnd - wallStart;
+  const wallMidAbsX = (wallStart + wallOuterEnd) / 2;
+  addBoxCollider('boundary-wall-left', 'boundary-wall', -wallMidAbsX, 1.37, 0, wallLen, 2.74, 0.65, true);
+  addBoxCollider('boundary-wall-right', 'boundary-wall', wallMidAbsX, 1.37, 0, wallLen, 2.74, 0.65, true);
 
-  // Highway boundary limit barrier collider & obstacle
-  addBoxCollider('highway-boundary-barrier', 'highway-barrier', barrierCenterX, 1.75, barrierZ, barrierWidth, 3.5, 1.2, true);
+  // Return wall colliders connecting Main Gate terminal piers to OSM way/237819447
+  for (const rw of returnWallColliders) {
+    addBoxCollider(rw.name, 'boundary-wall', rw.lx, 1.37, (rw.z0 + rw.z1) / 2, 0.66, 2.74, rw.z1 - rw.z0, true);
+  }
+
+  // Highway boundary limit barrier collider & obstacle matching concrete Jersey base + guardrail height
+  addBoxCollider('highway-boundary-barrier', 'highway-barrier', barrierCenterX, 0.73, barrierZ, barrierWidth, 1.46, 0.68, true);
 
   group.updateMatrixWorld(true);
   collisionGroup.updateMatrixWorld(true);
@@ -2591,6 +2851,7 @@ export function buildMainGate(options = {}) {
     group,
     collisionGroup,
     obstacles,
+    returnWallHits,
     config: MAIN_GATE_CONFIG,
     dispose() {
       if (disposed) return;

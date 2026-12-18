@@ -99,7 +99,7 @@ test('E entry requires proximity and moving exit keeps the student at the passen
   const s = walkingSession(); assert.ok(s.session.canEnter());
   assert.equal(s.session.interact().changed, true); assert.ok(s.session.driving && s.v.occupied); assert.equal(s.player.group.visible, true);
   s.v.speed = 2; assert.equal(s.session.interact().changed, true); assert.equal(s.player.group.visible, true); assert.equal(s.v.occupied, false);
-  assert.ok(Math.abs(s.player.position.x) < 1e-6 && Math.abs(s.player.position.z - .9) < 1e-6, 'starts at the actual seat rather than a selected safe ground location');
+  assert.ok(Math.abs(s.player.position.x + 0.46) < 1e-6 && Math.abs(s.player.position.z - 0.30) < 1e-6, 'starts at the actual seat rather than a selected safe ground location');
   assert.equal(s.player.state.motionState, 'jumpOff'); assert.equal(s.v.speed, 2);
   for (let i = 0; i < 90; i++) s.player.update(1 / 60);
   assert.ok(s.v.distanceFrom(s.player.position.x, s.player.position.z) > s.player.config.radius);
@@ -111,7 +111,7 @@ test('a blocked launch direction cannot prevent E dismounting at the real seat',
   const original = s.session.queries.discClear;
   s.session.queries.discClear = () => false;
   assert.equal(s.session.interact().changed, true); assert.equal(s.session.driving, false);
-  assert.ok(Math.abs(s.player.position.x) < 1e-6 && Math.abs(s.player.position.z - .9) < 1e-6);
+  assert.ok(Math.abs(s.player.position.x + 0.46) < 1e-6 && Math.abs(s.player.position.z - 0.30) < 1e-6);
   s.session.queries.discClear = original; s.dispose();
 });
 
@@ -147,7 +147,7 @@ test('jump-off chooses an unobstructed impulse direction without relocating the 
   assert.ok(s.session.queries.discClear(-1.5, -.4, .44), 'endpoint alone looks clear');
   const result = s.session.interact(); assert.equal(result.changed, true);
   assert.ok(s.player.velocity.x > 0, 'launch toward the unobstructed side');
-  assert.ok(Math.abs(s.player.position.x) < 1e-6, 'do not move immediately to that side'); s.dispose();
+  assert.ok(Math.abs(s.player.position.x + 0.46) < 1e-6, 'do not move immediately to that side'); s.dispose();
 });
 
 test('a turning van cannot sweep its corners through a nearby pedestrian', () => {

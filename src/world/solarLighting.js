@@ -107,26 +107,29 @@ export function campusLighting({ date = DEFAULT_LIGHTING_DATE, latitude = CAMPUS
     appearanceReason: 'Fixed representative date and named daytime palette; not actual weather or measured campus climatology.' };
 }
 
-// Representative Kushtia (UTC+6 / BST) dates across three seasons and four times of day:
-// morning (~08:35), midday (~12:05), golden (~16:15), and dusk (~17:45).
+// Representative Kushtia (UTC+6 / BST) dates across three seasons and five times of day:
+// morning (~08:35), midday (~12:05), golden (~16:15), dusk (~17:45), and night (~20:30).
 export const TIME_OF_DAY_DATES = freeze({
   march: {
     morning: '2026-03-20T02:35:00.000Z',
     midday: '2026-03-20T06:05:00.000Z',
     golden: '2026-03-20T10:15:00.000Z',
     dusk: '2026-03-20T11:45:00.000Z',
+    night: '2026-03-20T14:30:00.000Z',
   },
   june: {
     morning: '2026-06-21T02:35:00.000Z',
     midday: '2026-06-21T06:05:00.000Z',
     golden: '2026-06-21T10:15:00.000Z',
     dusk: '2026-06-21T11:45:00.000Z',
+    night: '2026-06-21T14:30:00.000Z',
   },
   december: {
     morning: '2026-12-21T02:35:00.000Z',
     midday: '2026-12-21T06:05:00.000Z',
     golden: '2026-12-21T10:15:00.000Z',
     dusk: '2026-12-21T11:45:00.000Z',
+    night: '2026-12-21T14:30:00.000Z',
   },
 });
 
@@ -232,6 +235,31 @@ export const TIME_OF_DAY_PRESETS = freeze({
     emissiveBoost: 1.0,
     minSunAltitudeDeg: 4.5,
   },
+  night: {
+    label: 'Night',
+    localTimeLabel: '20:30 BST',
+    skyColor: 0x0b152a,
+    sun: { color: 0x8eaee6, intensity: 0.28 },
+    hemisphere: { skyColor: 0x2c4270, groundColor: 0x101722, intensity: 0.68 },
+    fog: { color: 0x111d34, near: 200, far: 780 },
+    sky: {
+      turbidity: 1.8,
+      rayleigh: 0.65,
+      mieCoefficient: 0.002,
+      mieDirectionalG: 0.72,
+      cloudOpacity: 0.14,
+      cloudTint: 0x2e4166,
+    },
+    envColors: {
+      zenith: 0x091124,
+      horizon: 0x182848,
+      ground: 0x0e141d,
+    },
+    envIntensity: 0.34,
+    exposure: 1.02,
+    emissiveBoost: 1.0,
+    minSunAltitudeDeg: 10.0,
+  },
 });
 
 const SKY_CONDITION_MODIFIERS = freeze({
@@ -324,7 +352,7 @@ export function campusTimeOfDayLighting({
     throw new RangeError('Unknown season; choose march, june or december');
   }
   if (!Object.hasOwn(TIME_OF_DAY_PRESETS, timeOfDay)) {
-    throw new RangeError('Unknown timeOfDay; choose morning, midday, golden or dusk');
+    throw new RangeError('Unknown timeOfDay; choose morning, midday, golden, dusk or night');
   }
   if (!Object.hasOwn(SKY_CONDITION_MODIFIERS, sky)) {
     throw new RangeError('Unknown sky preset; choose clear, hazy or overcast');

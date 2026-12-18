@@ -62,3 +62,44 @@ test('pause freezes a departing driver and airborne passenger; reset clears thei
   assert.ok(sim.vans.every(v => !v.occupied && v.speed === 0));
   assert.equal(sim.vans.filter(v => v.autonomous).length, 3); sim.dispose();
 });
+
+test('cycle van mount -> dismount resets seated pose and lands cleanly at ground height across rigs', () => {
+  for (const characterType of ['hujur', 'niqab', 'student']) {
+    const sim = new CampusSimulation(map, world.collisionGroup, { renderCrowd: false, characterType });
+    const van = sim.vans[0];
+    const [x, z] = localToWorld(-1.3, 0.25, van.position, van.yaw);
+    sim.player.teleport({ x, y: sim.queries.groundHeight(x, z), z });
+    for (let i = 0; i < 10; i++) sim.update(1 / 60);
+
+    assert.equal(sim.update(1 / 60, { interact: true }).changed, true);
+    sim.animate(1 / 60);
+    if (sim.player.rig.isCampusRig) {
+      assert.equal(sim.player.rig.visual.userData.campusRig.seated, true);
+      assert.ok(sim.player.rig.campusLegs.every(l => Math.abs(l.rotation.x) > 1.2));
+    }
+
+    assert.equal(sim.update(1 / 60, { interact: true }).changed, true);
+    if (sim.player.rig.isCampusRig) {
+      assert.equal(sim.player.rig.visual.userData.campusRig.seated, false);
+      assert.ok(sim.player.rig.campusLegs.every(l => Math.abs(l.rotation.x) < 1e-6));
+      assert.ok(sim.player.rig.knees.every(k => Math.abs(k.rotation.x) < 1e-6));
+    }
+
+    for (let i = 0; i < 150; i++) {
+      sim.update(1 / 60);
+      sim.animate(1 / 60);
+    }
+    const groundY = sim.queries.groundHeight(sim.player.position.x, sim.player.position.z);
+    assert.equal(sim.player.grounded, true, `${characterType} must land on ground`);
+    assert.ok(Math.abs(sim.player.position.y - groundY) < 0.02, `${characterType} root sits on ground`);
+    assert.ok(Math.abs(sim.player.group.position.y - groundY) < 0.02, `${characterType} mesh sits on ground`);
+    assert.ok(Math.abs(sim.player.rig.body.rotation.x) < 0.05, `${characterType} torso upright on ground`);
+    assert.ok(sim.player.rig.legs.every(l => Math.abs(l.rotation.x) < 0.25), `${characterType} standing legs reset`);
+    assert.ok(sim.player.rig.knees.every(k => Math.abs(k.rotation.x) < 0.25), `${characterType} knees reset`);
+    if (sim.player.rig.isCampusRig) {
+      assert.equal(sim.player.rig.visual.userData.campusRig.seated, false);
+      assert.ok(sim.player.rig.campusLegs.every(l => Math.abs(l.rotation.x) < 1e-6));
+    }
+    sim.dispose();
+  }
+});

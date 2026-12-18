@@ -5,10 +5,22 @@
 .place-search-input:focus-visible { outline:2px solid #edc26c; outline-offset:3px; }
 .place-search-results { list-style:none; margin:10px 0 0; padding:0; max-height:min(48vh,360px); overflow:auto; overscroll-behavior:contain; }
 .place-search-option { padding:10px; border-bottom:1px solid #d8e2c733; cursor:pointer; min-height:44px; }
+.place-search-option--with-thumb { display:grid; grid-template-columns:1fr 54px; grid-template-rows:auto auto; column-gap:10px; align-items:center; }
+.place-search-option--with-thumb .place-search-name { grid-column:1; grid-row:1; }
+.place-search-option--with-thumb .place-search-name-bn { grid-column:1; grid-row:2; }
+.place-search-thumb { grid-column:2; grid-row:1 / span 2; width:54px; height:40px; object-fit:cover; border-radius:3px; border:1px solid #edc26c66; background:#0d251f; }
 .place-search-option:hover,.place-search-option[aria-selected=true] { background:#48614a; outline:1px solid #edc26c; outline-offset:-1px; }
 .place-search-name,.place-search-name-bn { display:block; overflow-wrap:anywhere; }
 .place-search-name-bn { color:#f2d89b; }
 .place-search-status { margin:8px 0 0; font-size:12px; color:#d5e2ce; }
+.landmark-photo-card { position:absolute; z-index:4; right:38px; bottom:24px; display:flex; align-items:center; gap:10px; width:min(340px,calc(100vw - 32px)); padding:8px; border:1px solid #d4dfc5; border-radius:5px; background:#14392ff5; color:#f5efd9; box-shadow:0 8px 28px #09291b55; font:13px/1.35 "Nirmala UI","Noto Sans Bengali",Vrinda,Arial,sans-serif; }
+.landmark-photo-card[hidden] { display:none; }
+.landmark-photo-card__img { width:72px; height:52px; flex:none; object-fit:cover; border-radius:3px; border:1px solid #edc26c88; background:#0d251f; }
+.landmark-photo-card__body { flex:1; min-width:0; }
+.landmark-photo-card__title { display:block; color:#fff9e8; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.landmark-photo-card__subtitle { display:block; font-size:12px; color:#f2d89b; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.landmark-photo-card__close { width:26px; height:26px; border:1px solid #d4dfc544; border-radius:3px; background:transparent; color:#f5efd9; font-size:16px; line-height:1; cursor:pointer; }
+.landmark-photo-card__close:hover { background:#48614a; }
 .place-label b { font:11px/1.45 "Nirmala UI","Noto Sans Bengali",Vrinda,Arial,sans-serif; white-space:pre-line; }
 .location h2 { font-family:"Nirmala UI","Noto Sans Bengali",Vrinda,Georgia,serif; }
 .lighting-controls { position:relative; font:12px/1.5 "Nirmala UI",Arial,sans-serif; color:#f5efd9; }
@@ -18,5 +30,5 @@
 .lighting-options select { min-height:44px; font:inherit; color:#17362f; background:#faf8e9; }
 .lighting-options small { display:block; }
 @media(max-width:1000px) { .place-search { right:80px; top:92px; width:min(330px,calc(100vw - 100px)); } }
-@media(max-width:600px) { .place-search { left:12px; right:auto; top:74px; width:calc(100vw - 88px); padding:10px; } .place-search-results { max-height:42vh; } }
+@media(max-width:600px) { .place-search { left:12px; right:auto; top:74px; width:calc(100vw - 88px); padding:10px; } .place-search-results { max-height:42vh; } .landmark-photo-card { right:12px; bottom:12px; } }
 @media(max-height:500px) { .place-search { top:64px; } .place-search-results { max-height:32vh; } }

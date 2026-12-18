@@ -57,17 +57,20 @@ test('the original player rig stays visible on the rear deck of each tilted, rot
     assert.equal(s.player.group.visible, true);
     const body = van.model.body;
     const local = body.worldToLocal(s.player.group.position.clone());
-    assert.ok(local.distanceTo(new THREE.Vector3(0, .065, .9)) < 1e-8);
-    assert.ok(local.z > .25 && local.z < 1.55, 'student remains behind the driver on the deck');
-    const orientation = body.getWorldQuaternion(new THREE.Quaternion());
+    assert.ok(local.distanceTo(new THREE.Vector3(-0.46, 0.20, 0.30)) < 1e-8);
+    assert.ok(local.z > .2 && local.z < 1.55, 'student remains behind the driver on the deck');
+    const orientation = body.getWorldQuaternion(new THREE.Quaternion()).multiply(
+      new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2)
+    );
     assert.ok(1 - Math.abs(orientation.dot(s.player.group.quaternion)) < 1e-10);
-    assert.ok(s.player.rig.legs.every(leg => leg.rotation.x > 1.4), 'feet extend along the deck');
+    assert.ok(s.player.rig.legs.every(leg => leg.rotation.x > 1.4), 'thighs extend horizontally onto left edge');
+    assert.ok(s.player.rig.knees.every(knee => knee.rotation.x < -1.2), 'knees bend cleanly over left side rail');
     s.player.group.updateMatrixWorld(true);
     const hip = body.worldToLocal(s.player.rig.body.localToWorld(new THREE.Vector3(0, .77, 0)));
-    assert.ok(hip.distanceTo(new THREE.Vector3(0, .835, .9)) < 1e-8, 'student hip rests on the deck');
+    assert.ok(hip.y > 0.90 && hip.y < 1.05 && Math.abs(hip.x - (-0.46)) < 0.08, 'student hip rests above wooden deck');
     s.player.rig.knees.forEach(knee => {
       const shoe = body.worldToLocal(knee.children[1].getWorldPosition(new THREE.Vector3()));
-      assert.ok(Math.abs(shoe.x) < .7 && shoe.z > .1 && shoe.z < 1.74, 'shoe stays over the slatted deck');
+      assert.ok(shoe.x < -0.74 && shoe.y > 0.45 && shoe.z < 0.55, 'shoes hang cleanly outside rail and ahead of rear wheel');
     });
     assert.deepEqual(s.player.position.toArray(), [91, 0, 37], 'physics position is unchanged');
     assert.equal(s.player.capsule, originalCapsule);

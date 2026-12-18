@@ -4,6 +4,9 @@ import { readFileSync } from 'node:fs';
 import { parseOsm, buildMapData, pointInRing, pointInMultiPolygon } from '../src/map/index.js';
 import { PlayerController } from '../src/player/controller.js';
 import { CampusSideCharacters } from '../src/world/sideCharacters.js';
+import { buildScenery } from '../src/world/scenery.js';
+import { buildMainGate } from '../src/world/mainGate.js';
+import { CampusQueries } from '../src/navigation/campusQueries.js';
 import * as THREE from 'three';
 
 const xml = readFileSync(new URL('../public/data/map.osm', import.meta.url), 'utf8');
@@ -110,4 +113,20 @@ test('all CampusSideCharacters spawn and patrol cleanly outside building and wat
   } finally {
     sideChars.dispose();
   }
+});
+
+test('CampusQueries blocks crossings over continuous perimeter walls and Main Gate returns while keeping entrances open', () => {
+  const campusMap = buildMapData(parseOsm(xml), { trimToCampus: true });
+  const scenery = buildScenery(campusMap);
+  const gate = buildMainGate({ mapData: campusMap });
+  const queries = new CampusQueries(campusMap, { obstacles: [...scenery.obstacles, ...gate.obstacles] });
+  const sampleWall = scenery.obstacles.find(o => o.kind === 'fence');
+  assert.ok(sampleWall);
+  assert.equal(queries.discClear(sampleWall.x, sampleWall.z, 0.32), false);
+  const nx = Math.sin(sampleWall.yaw), nz = Math.cos(sampleWall.yaw);
+  assert.equal(queries.segmentClear([sampleWall.x - nx * 2, sampleWall.z - nz * 2], [sampleWall.x + nx * 2, sampleWall.z + nz * 2], 0.32), false);
+  const ent1219 = campusMap.entrances.find(e => String(e.id) === '12193096330');
+  assert.ok(ent1219 && queries.discClear(ent1219.x, ent1219.z, 0.32), 'entrance node 12193096330 stays passable');
+  gate.dispose();
+  scenery.dispose();
 });

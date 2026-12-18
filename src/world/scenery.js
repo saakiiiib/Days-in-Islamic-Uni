@@ -5,18 +5,20 @@ import { pointInMultiPolygon, pointInRing, pointToSegmentDistance } from '../map
 import { hashId } from './appearance.js';
 import { tintGeometry } from './facades.js';
 import { placementIndexes } from './placementIndex.js';
-import { MAIN_GATE_CONFIG } from './mainGate.js';
+import { MAIN_GATE_CONFIG, computeMainGateReturnWallHits } from './mainGate.js';
 import { MONUMENT_PLACEMENTS } from './landmarks/monumentsPlaza.js';
+import { segmentsIntersect } from '../navigation/campusQueries.js';
+import { CAMPUS_BOUNDARY_EVIDENCE } from '../data/campus-boundary.js';
 
 export const PROP_DIMENSIONS = Object.freeze({
   bench: { width: 1.25, depth: .55, height: .96 }, lamp: { width: .28, depth: .28, height: 4.2 },
   cyclestand: { width: 2.3, depth: .65, height: .8 }, noticeboard: { width: 1.65, depth: .25, height: 2.15 },
-  fence: { width: 4.8, depth: .16, height: 1.1 },
+  fence: { width: 4.8, depth: .65, height: 2.6 },
 });
 
 const transformPoint = (x, z, yaw, px, pz) => [x + Math.cos(yaw) * px + Math.sin(yaw) * pz, z - Math.sin(yaw) * px + Math.cos(yaw) * pz];
-export function propFootprint(kind, x, z, yaw = 0, margin = 0) {
-  const d = PROP_DIMENSIONS[kind], w = d.width / 2 + margin, h = d.depth / 2 + margin;
+export function propFootprint(kind, x, z, yaw = 0, margin = 0, dimensions = null) {
+  const d = dimensions ?? PROP_DIMENSIONS[kind], w = (d.width ?? PROP_DIMENSIONS[kind].width) / 2 + margin, h = (d.depth ?? PROP_DIMENSIONS[kind].depth) / 2 + margin;
   const ring = [[-w, -h], [w, -h], [w, h], [-w, h]].map(p => transformPoint(x, z, yaw, ...p));
   return [...ring, [...ring[0]]];
 }
@@ -28,15 +30,87 @@ function featureDistance(point, feature) {
   return distance;
 }
 
+function segmentCutInterval(a, b, polyRing, padM) {
+  if (!polyRing || polyRing.length < 4) return null;
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  if (len < 1e-6) return null;
+  const ts = [];
+  if (pointInRing(a, polyRing)) ts.push(0);
+  if (pointInRing(b, polyRing)) ts.push(1);
+  const rx = b[0] - a[0], rz = b[1] - a[1];
+  for (let i = 1; i < polyRing.length; i++) {
+    const c = polyRing[i - 1], d = polyRing[i];
+    if (!segmentsIntersect(a, b, c, d)) continue;
+    const qx = d[0] - c[0], qz = d[1] - c[1];
+    const denom = rx * qz - rz * qx;
+    if (Math.abs(denom) <= 1e-9) {
+      for (const pt of [c, d]) {
+        const proj = ((pt[0] - a[0]) * rx + (pt[1] - a[1]) * rz) / (len * len);
+        ts.push(Math.max(0, Math.min(1, proj)));
+      }
+      continue;
+    }
+    const t = ((c[0] - a[0]) * qz - (c[1] - a[1]) * qx) / denom;
+    ts.push(Math.max(0, Math.min(1, t)));
+  }
+  if (ts.length < 2) {
+    if (ts.length === 1) {
+      const t = ts[0], padT = padM / len;
+      return [Math.max(0, t - padT), Math.min(1, t + padT)];
+    }
+    return null;
+  }
+  const padT = padM / len;
+  const t0 = Math.max(0, Math.min(...ts) - padT), t1 = Math.min(1, Math.max(...ts) + padT);
+  return t1 > t0 ? [t0, t1] : null;
+}
+
+function ribbonCutInterval(a, b, polyRing, padM, halfW = 0.36) {
+  const base = segmentCutInterval(a, b, polyRing, padM);
+  const dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz);
+  if (len < 1e-6) return base;
+  const nx = -dz / len * halfW, nz = dx / len * halfW;
+  const hits = base ? [base] : [];
+  for (const sign of [-1, 1]) {
+    const sub = segmentCutInterval([a[0] + nx * sign, a[1] + nz * sign], [b[0] + nx * sign, b[1] + nz * sign], polyRing, padM);
+    if (sub) hits.push(sub);
+  }
+  if (!hits.length) return null;
+  return [Math.min(...hits.map(h => h[0])), Math.max(...hits.map(h => h[1]))];
+}
+
+function mergeIntervals(intervals) {
+  if (!intervals.length) return [];
+  const sorted = intervals.slice().sort((a, b) => a[0] - b[0]);
+  const out = [sorted[0].slice()];
+  for (let i = 1; i < sorted.length; i++) {
+    if (sorted[i][0] <= out[out.length - 1][1]) out[out.length - 1][1] = Math.max(out[out.length - 1][1], sorted[i][1]);
+    else out.push(sorted[i].slice());
+  }
+  return out;
+}
+
 /** Furniture never consumes an existing walking corridor; the extra 1.5 m is
  * outside its footprint, not an assumed reduction in a mapped path's width. */
 export function sceneryAllowed(prop, map, placed = []) {
   const index = placementIndexes(map);
-  const ring = prop.polygon ?? propFootprint(prop.kind, prop.x, prop.z, prop.yaw);
+  const ring = prop.polygon ?? propFootprint(prop.kind, prop.x, prop.z, prop.yaw, 0, prop);
   const points = [...ring.slice(0, -1), [prop.x, prop.z]];
   for (let i = 1; i < ring.length; i++) points.push([(ring[i - 1][0] + ring[i][0]) / 2, (ring[i - 1][1] + ring[i][1]) / 2]);
+  if (prop.kind === 'fence') {
+    for (const p of points) {
+      if (p[0] < map.bounds.minX || p[0] > map.bounds.maxX || p[1] < map.bounds.minZ || p[1] > map.bounds.maxZ) return false;
+      for (const entrance of index.entrances.near(p, 3.2)) {
+        if (!entrance.buildingId && Math.hypot(p[0] - entrance.x, p[1] - entrance.z) < 3.2) return false;
+      }
+      for (const road of index.roads.near(p, 0.05)) if (pointInMultiPolygon(p, road.polygons ?? [])) return false;
+      for (const feature of index.waters.near(p, 0.05)) if (pointInMultiPolygon(p, feature.polygons ?? [])) return false;
+      for (const b of index.buildings.near(p, 0.05)) if (pointInMultiPolygon(p, b.polygons ?? [])) return false;
+    }
+    return true;
+  }
   for (const p of points) {
-    if (map.campus?.polygons && prop.kind !== 'fence' && !pointInMultiPolygon(p, map.campus.polygons)) return false;
+    if (map.campus?.polygons && !pointInMultiPolygon(p, map.campus.polygons)) return false;
     if (p[0] < map.bounds.minX || p[0] > map.bounds.maxX || p[1] < map.bounds.minZ || p[1] > map.bounds.maxZ) return false;
     for (const road of index.roads.near(p, 1.5)) if (featureDistance(p, road) < 1.5) return false;
     for (const feature of index.waters.near(p, 2)) if (featureDistance(p, feature) < 2) return false;
@@ -55,8 +129,141 @@ export function sceneryAllowed(prop, map, placed = []) {
   return !placed.some(other => other.polygon.some(p => pointInRing(p, ring)));
 }
 
-export function planScenery(map, { cap = 80, hubs = buildActivityHubs(map), vegetation = null } = {}) {
+function planPerimeterWalls(map, maxSegments = Infinity) {
+  const ring = map.campus?.polygons?.[0]?.[0];
+  if (!ring || ring.length < 4 || maxSegments <= 0) return [];
+  const edgeCount = ring.length - 1;
+  const edgeLengths = [];
+  for (let i = 0; i < edgeCount; i++) {
+    edgeLengths.push(Math.hypot(ring[i + 1][0] - ring[i][0], ring[i + 1][1] - ring[i][1]));
+  }
+  const totalLen = edgeLengths.reduce((s, v) => s + v, 0);
+
+  // Compute exact Main Gate return-wall join points on way/237819447 and clip out the shorter eastern gate arc.
+  const gateHits = computeMainGateReturnWallHits(map);
+  const edgeExcluded = Array.from({ length: edgeCount }, () => []);
+  if (gateHits.left && gateHits.right) {
+    const posOnLoop = (hit) => {
+      let d = 0;
+      for (let i = 0; i < hit.edgeIndex; i++) d += edgeLengths[i];
+      return d + hit.t * edgeLengths[hit.edgeIndex];
+    };
+    const pL = posOnLoop(gateHits.left), pR = posOnLoop(gateHits.right);
+    const fwdDist = (pR - pL + totalLen) % totalLen;
+    const startHit = fwdDist <= totalLen * 0.5 ? gateHits.left : gateHits.right;
+    const endHit = fwdDist <= totalLen * 0.5 ? gateHits.right : gateHits.left;
+    if (startHit.edgeIndex === endHit.edgeIndex) {
+      edgeExcluded[startHit.edgeIndex].push([startHit.t, endHit.t]);
+    } else {
+      edgeExcluded[startHit.edgeIndex].push([startHit.t, 1]);
+      for (let step = 1; step < edgeCount; step++) {
+        const ei = (startHit.edgeIndex + step) % edgeCount;
+        if (ei === endHit.edgeIndex) {
+          edgeExcluded[ei].push([0, endHit.t]);
+          break;
+        }
+        edgeExcluded[ei].push([0, 1]);
+      }
+    }
+  }
+
+  const nearGateCorner = (x, z) =>
+    (gateHits.left && Math.hypot(x - gateHits.left.world[0], z - gateHits.left.world[1]) < 0.85) ||
+    (gateHits.right && Math.hypot(x - gateHits.right.world[0], z - gateHits.right.world[1]) < 0.85);
+
+  const walls = [];
+  const maxSpan = 36;
+  for (let i = 0; i < edgeCount && walls.length < maxSegments; i++) {
+    const a = ring[i], b = ring[i + 1], len = edgeLengths[i];
+    if (len < 1.0) continue;
+    const cuts = [...edgeExcluded[i]];
+
+    for (const road of [...(map.roads ?? []), ...(map.bridges ?? [])]) {
+      for (const poly of road.polygons ?? []) {
+        const cut = ribbonCutInterval(a, b, poly[0], 0.55);
+        if (cut) cuts.push(cut);
+      }
+      for (const path of road.paths ?? []) {
+        for (let k = 1; k < path.length; k++) {
+          if (!segmentsIntersect(a, b, path[k - 1], path[k])) continue;
+          const dx = b[0] - a[0], dz = b[1] - a[1], qx = path[k][0] - path[k - 1][0], qz = path[k][1] - path[k - 1][1];
+          const denom = dx * qz - dz * qx;
+          if (Math.abs(denom) > 1e-9) {
+            const t = Math.max(0, Math.min(1, ((path[k - 1][0] - a[0]) * qz - (path[k - 1][1] - a[1]) * qx) / denom));
+            const halfPad = ((road.width ?? 2.2) * 0.5 + 0.65) / len;
+            cuts.push([Math.max(0, t - halfPad), Math.min(1, t + halfPad)]);
+          }
+        }
+      }
+    }
+    for (const bl of map.buildings ?? []) {
+      for (const poly of bl.polygons ?? []) {
+        const cut = ribbonCutInterval(a, b, poly[0], 0.45);
+        if (cut) cuts.push(cut);
+      }
+    }
+    for (const wt of map.water ?? []) {
+      for (const poly of wt.polygons ?? []) {
+        const cut = ribbonCutInterval(a, b, poly[0], 0.45);
+        if (cut) cuts.push(cut);
+      }
+    }
+    for (const ent of map.entrances ?? []) {
+      if (ent.buildingId || String(ent.id) === '9027931168') continue;
+      if (pointToSegmentDistance([ent.x, ent.z], a, b) <= 12.0) {
+        const tProj = Math.max(0, Math.min(1, ((ent.x - a[0]) * (b[0] - a[0]) + (ent.z - a[1]) * (b[1] - a[1])) / (len * len)));
+        const padT = 3.6 / len;
+        cuts.push([Math.max(0, tProj - padT), Math.min(1, tProj + padT)]);
+      }
+    }
+
+    const merged = mergeIntervals(cuts);
+    const solid = [];
+    let curT = 0;
+    for (const [c0, c1] of merged) {
+      if ((c0 - curT) * len >= 1.2) solid.push([curT, c0]);
+      curT = Math.max(curT, c1);
+    }
+    if ((1 - curT) * len >= 1.2) solid.push([curT, 1]);
+
+    solid.forEach(([s0, s1], spanIdx) => {
+      const spanLen = (s1 - s0) * len;
+      const chunks = Math.max(1, Math.ceil(spanLen / maxSpan));
+      for (let c = 0; c < chunks && walls.length < maxSegments; c++) {
+        const tA = s0 + ((c / chunks) * (s1 - s0));
+        const tB = s0 + (((c + 1) / chunks) * (s1 - s0));
+        const sx0 = a[0] + (b[0] - a[0]) * tA, sz0 = a[1] + (b[1] - a[1]) * tA;
+        const sx1 = a[0] + (b[0] - a[0]) * tB, sz1 = a[1] + (b[1] - a[1]) * tB;
+        const chunkLen = Math.hypot(sx1 - sx0, sz1 - sz0);
+        if (chunkLen < 0.8) continue;
+        const x = (sx0 + sx1) * 0.5, z = (sz0 + sz1) * 0.5;
+        const yaw = Math.atan2(-(sz1 - sz0), sx1 - sx0);
+        const depth = PROP_DIMENSIONS.fence.depth, height = PROP_DIMENSIONS.fence.height;
+        walls.push({
+          id: `scenery:boundary:${i}:${spanIdx}:${c}`,
+          kind: 'fence',
+          source: 'illustrative',
+          boundaryId: map.campus.id,
+          edgeIndex: i,
+          start: [sx0, sz0],
+          end: [sx1, sz1],
+          hasStartPier: c === 0 ? !nearGateCorner(sx0, sz0) : true,
+          hasEndPier: c === chunks - 1 && !nearGateCorner(sx1, sz1),
+          x, z, yaw,
+          width: chunkLen,
+          depth,
+          height,
+          polygon: propFootprint('fence', x, z, yaw, 0, { width: chunkLen, depth }),
+        });
+      }
+    });
+  }
+  return walls;
+}
+
+export function planScenery(map, { cap = 240, hubs = buildActivityHubs(map), vegetation = null } = {}) {
   const props = [], pattern = ['bench', 'lamp', 'bench', 'noticeboard', 'cyclestand', 'lamp', 'bench', 'lamp'];
+  const furnitureCap = Math.min(72, Math.max(0, cap - 8));
   const planting = [...(vegetation?.trees ?? []), ...(vegetation?.shrubs ?? [])];
   const allowed = prop => sceneryAllowed(prop, map, props) && planting.every(p => Math.hypot(p.x - prop.x, p.z - prop.z) >= (p.radius ?? 2) + Math.hypot(PROP_DIMENSIONS[prop.kind].width, PROP_DIMENSIONS[prop.kind].depth) / 2 + .4);
   for (const hub of hubs.slice(0, 9)) {
@@ -75,7 +282,7 @@ export function planScenery(map, { cap = 80, hubs = buildActivityHubs(map), vege
     }
     // Close pockets win, with deterministic variation rather than a row of copies.
     candidates.sort((a, b) => a.distance + a.seed % 21 - b.distance - b.seed % 21);
-    for (let n = 0; n < pattern.length && props.length < Math.max(0, cap - 8); n++) {
+    for (let n = 0; n < pattern.length && props.length < furnitureCap; n++) {
       const kind = pattern[n];
       const candidate = candidates.find(p => allowed({ ...p, kind }));
       if (!candidate) continue;
@@ -84,23 +291,8 @@ export function planScenery(map, { cap = 80, hubs = buildActivityHubs(map), vege
       prop.polygon = propFootprint(kind, prop.x, prop.z, prop.yaw); props.push(prop);
     }
   }
-  // Only the actual OSM campus boundary is eligible; never the context rectangle.
-  for (const polygon of map.campus?.polygons ?? []) for (const ring of polygon.slice(0, 1)) {
-    for (let i = 1; i < ring.length && props.length < cap; i++) {
-      const a = ring[i - 1], b = ring[i], dx = b[0] - a[0], dz = b[1] - a[1], length = Math.hypot(dx, dz);
-      if (length < 12) continue;
-      // Keep the illustrative fence concentrated around mapped arrival/activity areas.
-      const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-      if (!hubs.some(h => Math.hypot(h.x - mid[0], h.z - mid[1]) < 230)) continue;
-      for (const d of [.35, .5, .65]) {
-        if (props.length >= cap) break;
-        const prop = { id: `scenery:boundary:${i}:${d}`, kind: 'fence', source: 'illustrative', boundaryId: map.campus.id,
-          x: a[0] + dx * d, z: a[1] + dz * d, yaw: Math.atan2(-dz, dx), height: PROP_DIMENSIONS.fence.height };
-        prop.polygon = propFootprint(prop.kind, prop.x, prop.z, prop.yaw);
-        if (allowed(prop)) props.push(prop);
-      }
-    }
-  }
+  const remaining = Math.max(0, cap - props.length);
+  props.push(...planPerimeterWalls(map, remaining));
   return props;
 }
 
@@ -125,10 +317,20 @@ function prototype(kind) {
     box(1.65, 1.04, .1, 0, 1.49, 0, wood); box(1.48, .88, .11, 0, 1.49, .01, 0x9aab99);
     for (const x of [-.46, -.04, .39]) for (const y of [1.31, 1.66]) box(.27, .28, .012, x, y, .073, x === -.04 ? 0xbdb69a : 0xdfd8bf);
     box(1.8, .08, .35, 0, 2.1, 0, metal);
+  } else if (kind === 'fence-pier') {
+    // Grounded masonry pier matching Main Gate wing piers (total height 2.74 m)
+    box(0.64, 0.42, 0.64, 0, 0.21, 0, 0x2d3238);
+    box(0.54, 1.98, 0.54, 0, 1.41, 0, 0xf1e8d6);
+    box(0.66, 0.12, 0.66, 0, 2.46, 0, 0xf5f1e7);
+    add(new THREE.ConeGeometry(0.42, 0.22, 4).rotateY(Math.PI / 4).translate(0, 2.63, 0), 0xf7f1e3);
   } else {
-    for (const x of [-2.35, 0, 2.35]) pole(.045, 1.1, x, .55, 0, metal);
-    for (const y of [.23, .95]) box(4.8, .035, .04, 0, y, 0, metal);
-    for (let x = -2.2; x <= 2.2; x += .3) pole(.013, .85, x, .55, 0, metal);
+    // Unit-length (1.0 m along local X) masonry perimeter wall bay matching Main Gate wings, scaled by segment length
+    box(1.0, 0.36, 0.48, 0, 0.18, 0, 0x2d3238);
+    box(1.0, 1.32, 0.36, 0, 1.02, 0, 0xdfd7c5);
+    for (const fSign of [-1, 1]) box(0.92, 0.86, 0.025, 0, 1.02, fSign * 0.19, 0xd8cab0);
+    box(1.0, 0.14, 0.50, 0, 1.75, 0, 0xf5f1e7);
+    box(1.0, 0.045, 0.045, 0, 1.94, 0, 0x1c2120);
+    box(1.0, 0.045, 0.045, 0, 2.44, 0, 0x1c2120);
   }
   const merged = mergeGeometries(parts, false); parts.forEach(p => p.dispose()); return merged;
 }
@@ -158,18 +360,61 @@ export function buildScenery(map, options = {}) {
     const key = `${p.kind}:${Math.floor(p.x / 150)}:${Math.floor(p.z / 150)}`;
     if (!buckets.has(key)) buckets.set(key, { kind: p.kind, props: [] }); buckets.get(key).props.push(p);
     const d = PROP_DIMENSIONS[p.kind];
-    const collider = new THREE.Mesh(new THREE.BoxGeometry(d.width, d.height, d.depth), colliderMaterial);
-    collider.position.set(p.x, d.height / 2, p.z); collider.rotation.y = p.yaw; collider.name = p.id;
+    const w = p.width ?? d.width, h = p.height ?? d.height, depth = p.depth ?? d.depth;
+    const collider = new THREE.Mesh(new THREE.BoxGeometry(w, h, depth), colliderMaterial);
+    collider.position.set(p.x, h / 2, p.z); collider.rotation.y = p.yaw; collider.name = p.id;
     collisionGroup.add(collider);
   }
   const meshes = [];
+  const pierInstances = [];
   for (const bucket of buckets.values()) {
     if (!prototypes.has(bucket.kind)) prototypes.set(bucket.kind, prototype(bucket.kind));
     const mesh = new THREE.InstancedMesh(prototypes.get(bucket.kind), material, bucket.props.length);
-    bucket.props.forEach((p, i) => { transform.position.set(p.x, 0, p.z); transform.rotation.set(0, p.yaw, 0); transform.scale.set(1, 1, 1); transform.updateMatrix(); mesh.setMatrixAt(i, transform.matrix); });
+    bucket.props.forEach((p, i) => {
+      transform.position.set(p.x, 0, p.z);
+      transform.rotation.set(0, p.yaw, 0);
+      transform.scale.set(p.kind === 'fence' ? (p.width ?? PROP_DIMENSIONS.fence.width) : 1, 1, 1);
+      transform.updateMatrix();
+      mesh.setMatrixAt(i, transform.matrix);
+      if (p.kind === 'fence' && p.start && p.end) {
+        const len = Math.hypot(p.end[0] - p.start[0], p.end[1] - p.start[1]);
+        const panels = Math.max(1, Math.round(len / 12));
+        for (let k = 0; k <= panels; k++) {
+          if (k === 0 && !p.hasStartPier) continue;
+          if (k === panels && !p.hasEndPier) continue;
+          const t = k / panels;
+          pierInstances.push({
+            x: p.start[0] + (p.end[0] - p.start[0]) * t,
+            z: p.start[1] + (p.end[1] - p.start[1]) * t,
+            yaw: p.yaw,
+          });
+        }
+      }
+    });
     mesh.computeBoundingSphere(); mesh.name = `scenery-${bucket.kind}`; mesh.receiveShadow = true;
+    mesh.castShadow = bucket.kind === 'fence';
     mesh.userData.kind = bucket.kind; mesh.userData.props = bucket.props; mesh.userData.nearVisible = true;
     group.add(mesh); meshes.push(mesh);
+  }
+  if (pierInstances.length) {
+    prototypes.set('fence-pier', prototype('fence-pier'));
+    const pierMesh = new THREE.InstancedMesh(prototypes.get('fence-pier'), material, pierInstances.length);
+    pierInstances.forEach((pier, i) => {
+      transform.position.set(pier.x, 0, pier.z);
+      transform.rotation.set(0, pier.yaw, 0);
+      transform.scale.set(1, 1, 1);
+      transform.updateMatrix();
+      pierMesh.setMatrixAt(i, transform.matrix);
+    });
+    pierMesh.computeBoundingSphere();
+    pierMesh.name = 'scenery-fence-piers';
+    pierMesh.receiveShadow = true;
+    pierMesh.castShadow = true;
+    pierMesh.userData.kind = 'fence';
+    pierMesh.userData.props = pierInstances;
+    pierMesh.userData.nearVisible = true;
+    group.add(pierMesh);
+    meshes.push(pierMesh);
   }
   collisionGroup.updateMatrixWorld(true);
   let disposed = false;
@@ -185,7 +430,9 @@ export function buildScenery(map, options = {}) {
     update(position) {
       if (!position) return;
       for (const mesh of meshes) {
-        const distance = Math.min(...mesh.userData.props.map(p => Math.hypot(p.x - position.x, p.z - position.z)));
+        const distance = Math.min(...mesh.userData.props.map(p =>
+          p.start && p.end ? pointToSegmentDistance([position.x, position.z], p.start, p.end) : Math.hypot(p.x - position.x, p.z - position.z)
+        ));
         // Hysteresis prevents small furniture flickering at the detail boundary.
         const threshold = mesh.userData.kind === 'fence' ? 450 : mesh.userData.nearVisible ? 205 : 180;
         mesh.visible = mesh.userData.nearVisible = distance < threshold;
@@ -200,4 +447,3 @@ export function buildScenery(map, options = {}) {
     },
   };
 }
-import { CAMPUS_BOUNDARY_EVIDENCE } from '../data/campus-boundary.js';

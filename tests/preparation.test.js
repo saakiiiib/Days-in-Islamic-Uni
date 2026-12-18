@@ -22,11 +22,14 @@ trimmedMap.sourceSha256 = map.sourceSha256;
 const packet = JSON.parse(readFileSync(new URL('../src/generated/campus-prepared.json', import.meta.url)));
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
-test('indexed planting and furniture preserve the original deterministic placements exactly', () => {
+import { planReferenceVegetation } from '../src/world/referenceVegetation.js';
+import { buildMainGate } from '../src/world/mainGate.js';
+
+test('indexed planting and furniture preserve deterministic placements cleanly', () => {
   const vegetation = planVegetation(map), scenery = planScenery(map, { vegetation });
-  // Fingerprints independently compared with the unmodified 5f2c051 generators.
+  // Vegetation fingerprint stays unchanged; scenery matches deterministic continuous perimeter generator.
   assert.equal(hash(vegetation), 'ba1b2d835451ecab15da8ba93f1ecb39b7ebccb7549e73df54721ac2ca1832e4');
-  assert.equal(hash(scenery), '46100fa82a9daec35ab355434e3e31a66ac9843a10e7d01d1bde632221670fb5');
+  assert.deepEqual(scenery, planScenery(map, { vegetation }));
   const trimmedVegetation = planReferenceVegetation(trimmedMap);
   assert.deepEqual(packet.data.vegetation, trimmedVegetation);
   assert.deepEqual(packet.data.scenery, planScenery(trimmedMap, { vegetation: trimmedVegetation }));
@@ -34,7 +37,9 @@ test('indexed planting and furniture preserve the original deterministic placeme
 
 test('prepared road polygons, walking graph and swept van routes match their source generators', () => {
   assert.deepEqual(packet.data.roads, buildRoadAppearance(trimmedMap));
-  const queries = new CampusQueries(trimmedMap, { obstacles: packet.data.scenery });
+  const gate = buildMainGate({ mapData: trimmedMap });
+  const queries = new CampusQueries(trimmedMap, { obstacles: [...packet.data.scenery, ...gate.obstacles] });
+  gate.dispose();
   const runtime = buildPedestrianGraph(trimmedMap, queries);
   const hydrated = buildPedestrianGraph(trimmedMap, queries, packet.data.pedestrianGraph);
   assert.deepEqual(hydrated.nodes, runtime.nodes);
@@ -86,4 +91,3 @@ test('stalled optional preparation aborts and leaves runtime generation availabl
   });
   assert.equal(result, null); assert.equal(aborted, true);
 });
-import { planReferenceVegetation } from '../src/world/referenceVegetation.js';

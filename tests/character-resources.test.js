@@ -104,9 +104,16 @@ test('repeated switches release each old owned robe and retain a visible seated 
     occupants.update(1 / 60, { driving: true, van });
     assert.equal(player.group.visible, true);
     const local = body.worldToLocal(player.group.position.clone());
-    assert.ok(local.distanceTo(new THREE.Vector3(0, .065, .9)) < 1e-8);
+    assert.ok(local.distanceTo(new THREE.Vector3(-0.46, 0.20, 0.30)) < 1e-8);
+    assert.ok(player.rig.knees.every(k => Math.abs(k.rotation.x) > 1.2), 'campus passenger bends knees while seated');
     for (const mesh of meshes(player.rig)) assert.ok(mesh.geometry.getAttribute('position').count > 0);
   }
+  // Dismounting must immediately restore standing robe/feet and clear seated knee/hip angles.
+  occupants.update(1 / 60, { driving: false });
+  assert.equal(player.rig.visual.userData.campusRig.seated, false);
+  assert.ok(player.rig.campusLegs.every(l => Math.abs(l.rotation.x) < 1e-6));
+  assert.ok(player.rig.knees.every(k => Math.abs(k.rotation.x) < 1e-6));
+  assert.ok(Math.abs(player.rig.body.position.y) < 1e-6 && Math.abs(player.rig.body.rotation.x) < 1e-6);
   occupants.dispose();
   player.dispose();
 });

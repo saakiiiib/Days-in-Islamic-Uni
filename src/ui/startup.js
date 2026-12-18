@@ -1,4 +1,4 @@
-export const TIME_OF_DAY_OPTIONS = ['morning', 'midday', 'golden', 'dusk'];
+export const TIME_OF_DAY_OPTIONS = ['morning', 'midday', 'golden', 'dusk', 'night'];
 export const SPAWN_LOCATIONS = ['main-gate', 'central-mosque', 'central-library', 'iu-lake'];
 
 function createChoiceStore(validValues, defaultValue) {

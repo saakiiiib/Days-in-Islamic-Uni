@@ -241,3 +241,61 @@ test('Main Gate dispose() is idempotent and disposes all geometries, materials, 
     else globalThis.document = previousDocument;
   }
 });
+
+import { readFileSync } from 'node:fs';
+import { parseOsm, buildMapData } from '../src/map/index.js';
+import { computeMainGateReturnWallHits } from '../src/world/mainGate.js';
+import { CampusQueries } from '../src/navigation/campusQueries.js';
+
+test('Main Gate return walls, Bay 0 rails, terminal piers, barrier bounds, and CampusQueries blocking stay exact', () => {
+  const map = buildMapData(parseOsm(readFileSync(new URL('../public/data/map.osm', import.meta.url), 'utf8')), { trimToCampus: true });
+  const gate = buildMainGate({ mapData: map });
+  const hits = gate.returnWallHits ?? computeMainGateReturnWallHits(map);
+
+  // Exact mathematical intersections against OSM way/237819447
+  assert.equal(hits.left.edgeIndex, 1);
+  assert.ok(Math.abs(hits.left.lz - 30.9303) < 0.01);
+  assert.equal(hits.right.edgeIndex, 2);
+  assert.ok(Math.abs(hits.right.lz - 28.9397) < 0.01);
+
+  // Return-wall & boundary-wall colliders + terminal pier bounds (9.92..35.33 -> 25.41m wide, 2.74m tall)
+  for (const sideName of ['boundary-wall-left', 'boundary-wall-right']) {
+    const col = gate.collisionGroup.children.find(c => c.name === sideName);
+    const obs = gate.obstacles.find(o => o.id === sideName);
+    assert.ok(col && obs, `${sideName} must exist in collisionGroup and obstacles`);
+    assert.ok(Math.abs(obs.width - 25.41) < 0.01);
+    assert.equal(obs.depth, 0.65);
+    assert.equal(obs.height, 2.74);
+    assert.equal(obs.polygon?.length, 5);
+  }
+  assert.ok(gate.collisionGroup.children.find(c => c.name === 'return-wall-left'));
+  assert.ok(gate.collisionGroup.children.find(c => c.name === 'return-wall-right'));
+
+  // highway-boundary-barrier matches jersey/bollard visuals (height 1.46, depth 0.68)
+  const barrierObs = gate.obstacles.find(o => o.id === 'highway-boundary-barrier');
+  assert.equal(barrierObs.height, 1.46);
+  assert.equal(barrierObs.depth, 0.68);
+  assert.equal(barrierObs.polygon?.length, 5);
+
+  // Bay 0 iron rails extend into pedestrian pier shaft at |x| = 9.92 (y = 1.94 & 2.44)
+  for (const railY of [1.94, 2.44]) {
+    for (const testX of [-10.05, 10.05]) {
+      const { visualHits } = castThroughGate(gate, testX, railY, 1.0, -1.0);
+      assert.ok(visualHits.some(h => h.object.name === 'wrought-iron'), `Bay 0 rail at x=${testX}, y=${railY} must hit wrought-iron`);
+    }
+  }
+
+  // CampusQueries blocks wing walls, return walls, central island, piers, and highway barrier while keeping portals clear
+  const queries = new CampusQueries(map, { obstacles: gate.obstacles });
+  for (const name of ['boundary-wall-left', 'boundary-wall-right', 'return-wall-left', 'return-wall-right', 'main-gate-central-island', 'highway-boundary-barrier', 'gate-pillar-3']) {
+    const o = gate.obstacles.find(item => item.id === name);
+    assert.ok(o, `missing obstacle ${name}`);
+    assert.equal(queries.discClear(o.x, o.z, 0.32), false, `${name} must block CampusQueries.discClear`);
+  }
+  const leftPortal = gateLocalToWorld(-4.70, 0, 0);
+  const rightPortal = gateLocalToWorld(4.70, 0, 0);
+  assert.equal(queries.segmentClear([leftPortal.x, leftPortal.z], [leftPortal.x, leftPortal.z], 0.32), true);
+  assert.equal(queries.discClear(rightPortal.x, rightPortal.z, 0.32), true);
+
+  gate.dispose();
+});

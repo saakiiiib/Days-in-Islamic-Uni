@@ -69,7 +69,7 @@ export class VehicleSession {
 
   canEnter(vehicle = this.nearestVehicle()) {
     if (!vehicle || vehicle.disabled || this.driving) return false;
-    const seatOffset = vehicle.isBus ? -1.8 : 0.9;
+    const seatOffset = vehicle.isBus ? -1.8 : 0.30;
     const seat = localToWorld(0, seatOffset, vehicle.position, vehicle.yaw);
     const enterDist = vehicle.isBus ? 4.5 : 2.9;
     const clearanceDist = vehicle.isBus ? 2.4 : 1.4;

@@ -44,6 +44,7 @@ const VISIBLE_SKY_TUNING = Object.freeze({
   midday: { skyGain: 0.26, horizonBlend: 0.85, sunGlowHex: 0xfff3de, sunGlowStrength: 0.12 },
   golden: { skyGain: 0.44, horizonBlend: 0.92, sunGlowHex: 0xffb35c, sunGlowStrength: 0.85 },
   dusk: { skyGain: 1.05, horizonBlend: 0.84, sunGlowHex: 0xf28246, sunGlowStrength: 0.88 },
+  night: { skyGain: 0.08, horizonBlend: 0.94, sunGlowHex: 0x3b588f, sunGlowStrength: 0.06 },
   default: { skyGain: 0.34, horizonBlend: 0.86, sunGlowHex: 0xfff0d4, sunGlowStrength: 0.18 },
 });
 
@@ -213,6 +214,7 @@ function calibrateVisibleSkyMaterial(material) {
   material.uniforms.uHorizonBlend = { value: 0.92 };
   material.uniforms.uSunGlowColor = { value: new THREE.Color(0xffb35c) };
   material.uniforms.uSunGlowStrength = { value: 0.85 };
+  material.uniforms.uSkyAlpha = { value: 1.0 };
 
   const uniformAnchor = 'uniform float time;';
   const outputAnchor = 'gl_FragColor = vec4( texColor, 1.0 );';
@@ -227,6 +229,7 @@ function calibrateVisibleSkyMaterial(material) {
     uniform float uHorizonBlend;
     uniform vec3 uSunGlowColor;
     uniform float uSunGlowStrength;
+    uniform float uSkyAlpha;
   `;
 
   const calibrationBlock = /* glsl */`
@@ -250,7 +253,7 @@ function calibrateVisibleSkyMaterial(material) {
     }
     vec3 skyCalibratedDisc = min( sundiscColor * 0.08, vec3( 5.0 ) );
     texColor = skyScatter + skyCalibratedDisc;
-    gl_FragColor = vec4( texColor, 1.0 );
+    gl_FragColor = vec4( texColor, clamp( uSkyAlpha, 0.0, 1.0 ) );
   `;
 
   material.fragmentShader = material.fragmentShader
@@ -536,6 +539,19 @@ export function createCampusAtmosphere(renderer, scene) {
     pmremGenerator = null;
   }
 
+  function setSkyAlpha(alpha = 1.0) {
+    if (disposed || !sky.material) return;
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(alpha) ? alpha : 1.0));
+    if (sky.material.uniforms?.uSkyAlpha) {
+      sky.material.uniforms.uSkyAlpha.value = clamped;
+    }
+    const nextTransparent = clamped < 0.999;
+    if (sky.material.transparent !== nextTransparent) {
+      sky.material.transparent = nextTransparent;
+      sky.material.needsUpdate = true;
+    }
+  }
+
   function follow(position) {
     if (disposed || !position) return;
     const x = Number(position.x), z = Number(position.z);
@@ -556,6 +572,7 @@ export function createCampusAtmosphere(renderer, scene) {
     get disposed() { return disposed; },
     apply,
     follow,
+    setSkyAlpha,
     update: updateClouds,
     updateClouds,
     dispose,

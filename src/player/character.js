@@ -86,7 +86,8 @@ export function createCharacterRig(type = 'hujur', options = {}) {
   const rigData = visual.userData.campusRig;
   const arms = [rigData.leftArmPivot, rigData.rightArmPivot];
   const legs = [rigData.leftLegPivot, rigData.rightLegPivot];
-  const knees = [rigData.leftLegPivot, rigData.rightLegPivot];
+  const knees = [rigData.leftKneePivot ?? new THREE.Group(), rigData.rightKneePivot ?? new THREE.Group()];
+  const campusLegs = [rigData.leftHipPivotSeated ?? rigData.leftLegPivot, rigData.rightHipPivotSeated ?? rigData.rightLegPivot];
   const body = rigData.torso;
   const head = rigData.headPivot;
 
@@ -96,6 +97,9 @@ export function createCharacterRig(type = 'hujur', options = {}) {
     arms,
     legs,
     knees,
+    campusLegs,
+    isCampusRig: true,
+    setSeated: (seated) => rigData.setSeated?.(seated),
     head,
     hair: head,
     visual,
@@ -122,6 +126,11 @@ export function disposeCharacterRig(rig) {
 }
 
 export function animateStudent(rig, state, time, dt = .01667) {
+  if (rig.isCampusRig) {
+    rig.setSeated?.(false);
+    for (const limb of rig.campusLegs ?? []) limb.rotation.set(0, 0, 0);
+    for (const knee of rig.knees ?? []) knee.rotation.set(0, 0, 0);
+  }
   if (rig.visual) {
     animateCharacterWalk(rig.visual, Math.max(0, Math.min(dt, .1)), state.speed);
   }
@@ -172,5 +181,7 @@ export function animateStudent(rig, state, time, dt = .01667) {
   rig.arms[0].rotation.x = pose.a0; rig.arms[1].rotation.x = pose.a1;
   rig.arms[0].rotation.z = pose.az0; rig.arms[1].rotation.z = pose.az1;
   rig.legs[0].rotation.x = pose.l0; rig.legs[1].rotation.x = pose.l1;
-  rig.knees[0].rotation.x = pose.k0; rig.knees[1].rotation.x = pose.k1;
+  if (!rig.isCampusRig) {
+    rig.knees[0].rotation.x = pose.k0; rig.knees[1].rotation.x = pose.k1;
+  }
 }

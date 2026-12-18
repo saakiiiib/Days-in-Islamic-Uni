@@ -4,8 +4,9 @@ import { createStudent } from '../player/character.js';
 const SHIRTS = [0xe5d7ac, 0x4b858b, 0xa95f55, 0x709364, 0xd6a85a, 0x687caa, 0x886c9b, 0xc2c5aa];
 const SKINS = [0x9c633d, 0xb97b50, 0x835337, 0xc08c63];
 const DRIVER_ROOT = new THREE.Vector3(0, .67, -.43);
-// The student's hip is .77 m above the rig origin. Both thighs and shoes stay on the deck.
-const PASSENGER_ROOT = new THREE.Vector3(0, .065, .9);
+// Passenger sits sideways on front-left deck edge facing -X with knees bent cleanly outside the rail.
+const PASSENGER_ROOT = new THREE.Vector3(-0.46, 0.20, 0.30);
+const PASSENGER_YAW = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
 
 export function passengerWorldPosition(van, target = new THREE.Vector3()) {
   // Physics can advance between rendered frames; keep the seat transform current.
@@ -15,18 +16,33 @@ export function passengerWorldPosition(van, target = new THREE.Vector3()) {
   return body.localToWorld(target.copy(PASSENGER_ROOT));
 }
 
-/** Pose the existing student rig as a seated occupant, without changing its geometry. */
+/** Pose the existing character rig as a seated driver or sideways passenger without mutating shared geometry. */
 export function poseSeatedStudent(rig, { driver = false, steering = 0 } = {}) {
   rig.pose = null;
-  const lean = driver ? -.55 : .075;
+  rig.setSeated?.(!driver);
+
+  if (!driver && rig.isCampusRig) {
+    rig.body.position.set(0, 0, 0);
+    rig.body.rotation.set(0.05, 0, 0);
+    const thighLegs = rig.campusLegs ?? rig.legs;
+    for (let side = 0; side < 2; side++) {
+      const arm = rig.arms[side], leg = thighLegs[side], knee = rig.knees[side];
+      arm.rotation.set(-1.02, 0, side ? 0.14 : -0.14);
+      leg.rotation.set(-1.62, 0, side ? -0.04 : 0.04);
+      knee?.rotation.set(1.50, 0, 0);
+    }
+    return;
+  }
+
+  const lean = driver ? -.55 : -.06;
   // Rotate around the hip at local Y=.77, so the saddle/deck remains under it.
   rig.body.position.set(0, .77 * (1 - Math.cos(lean)), -.77 * Math.sin(lean));
   rig.body.rotation.set(lean, driver ? THREE.MathUtils.clamp(steering * .1, -.05, .05) : 0, 0);
   for (let side = 0; side < 2; side++) {
     const arm = rig.arms[side], leg = rig.legs[side], knee = rig.knees[side];
-    arm.rotation.set(driver ? 1.38 + (side ? -steering : steering) * .08 : .16, 0, driver ? (side ? .22 : -.22) : (side ? .08 : -.08));
-    leg.rotation.set(driver ? 1.15 : 1.47, 0, side ? .035 : -.035);
-    knee.rotation.set(driver ? -1.16 : -.05, 0, 0);
+    arm.rotation.set(driver ? 1.38 + (side ? -steering : steering) * .08 : .68, 0, driver ? (side ? .22 : -.22) : (side ? .12 : -.12));
+    leg.rotation.set(driver ? 1.15 : 1.62, 0, side ? .035 : -.035);
+    knee.rotation.set(driver ? -1.16 : -1.50, 0, 0);
   }
 }
 
@@ -112,18 +128,30 @@ export class VanOccupants {
       body.updateWorldMatrix(true, false);
       passengerWorldPosition(session.van, this.player.group.position);
       body.getWorldQuaternion(this.player.group.quaternion);
+      if (!session.van.isBus) {
+        this.player.group.quaternion.multiply(PASSENGER_YAW);
+      }
       this.player.group.visible = true;
       poseSeatedStudent(this.player.rig);
       this.wasDriving = true;
-    } else if (this.wasDriving && !this.player.dismount) {
-      // On-foot animation owns the rig again after the first dismounted frame.
-      this.player.rig.pose = null;
-      this.player.rig.body.position.set(0, 0, 0);
-      this.player.rig.body.rotation.set(0, 0, 0);
-      for (const limb of [...this.player.rig.arms, ...this.player.rig.legs, ...this.player.rig.knees]) limb.rotation.set(0, 0, 0);
-      this.wasDriving = false;
-    } else if (!session?.driving) {
-      this.wasDriving = false;
+    } else if (this.wasDriving) {
+      this.player.rig.setSeated?.(false);
+      for (const limb of this.player.rig.campusLegs ?? []) limb.rotation.set(0, 0, 0);
+      if (this.player.rig.isCampusRig) {
+        for (const knee of this.player.rig.knees ?? []) knee.rotation.set(0, 0, 0);
+      }
+      if (!this.player.dismount) {
+        // On-foot animation owns the rig again after the dismount completes.
+        this.player.rig.pose = null;
+        this.player.rig.body.position.set(0, 0, 0);
+        this.player.rig.body.rotation.set(0, 0, 0);
+        for (const limb of [
+          ...this.player.rig.arms,
+          ...this.player.rig.legs,
+          ...this.player.rig.knees,
+        ]) limb.rotation.set(0, 0, 0);
+        this.wasDriving = false;
+      }
     }
   }
 

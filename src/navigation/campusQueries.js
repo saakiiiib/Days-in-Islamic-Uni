@@ -65,6 +65,36 @@ class PolygonIndex {
   }
 }
 
+export function obstacleToPolygon(obstacle) {
+  if (!obstacle) return null;
+  if (Array.isArray(obstacle.polygon) && obstacle.polygon.length >= 4) {
+    const first = obstacle.polygon[0], last = obstacle.polygon[obstacle.polygon.length - 1];
+    if (first[0] === last[0] && first[1] === last[1]) return obstacle.polygon;
+    return [...obstacle.polygon, [...first]];
+  }
+  if (!Number.isFinite(obstacle.x) || !Number.isFinite(obstacle.z)) return null;
+  if (Number.isFinite(obstacle.width) && Number.isFinite(obstacle.depth)) {
+    const hw = obstacle.width * 0.5, hd = obstacle.depth * 0.5;
+    const yaw = obstacle.yaw ?? 0, c = Math.cos(yaw), s = Math.sin(yaw);
+    const ring = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([u, v]) => [
+      obstacle.x + u * c + v * s,
+      obstacle.z - u * s + v * c,
+    ]);
+    ring.push([...ring[0]]);
+    return ring;
+  }
+  if (Number.isFinite(obstacle.radius) && obstacle.radius > 0) {
+    const sides = 12, ring = [];
+    for (let i = 0; i < sides; i++) {
+      const a = (i / sides) * Math.PI * 2;
+      ring.push([obstacle.x + Math.cos(a) * obstacle.radius, obstacle.z + Math.sin(a) * obstacle.radius]);
+    }
+    ring.push([...ring[0]]);
+    return ring;
+  }
+  return null;
+}
+
 /** Immutable plan-view collision queries: courtyards stay holes, bridge stays a corridor. */
 export class CampusQueries {
   constructor(map, { obstacles = [] } = {}) {
@@ -79,7 +109,9 @@ export class CampusQueries {
   /** Illustrative scenery is independent of the immutable OSM map model. */
   setSceneryObstacles(obstacles = []) {
     this.sceneryObstacles = obstacles;
-    this.scenery = new PolygonIndex(obstacles.map(o => [o.polygon]).filter(p => p[0]?.length >= 4));
+    this.scenery = new PolygonIndex(
+      obstacles.map(o => [obstacleToPolygon(o)]).filter(p => p[0]?.length >= 4)
+    );
   }
   inBounds(x, z, radius = 0) {
     const b = this.bounds;

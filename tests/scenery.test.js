@@ -10,11 +10,12 @@ import { buildingGeometry, geometryMaterialPart } from '../src/world/geometry.js
 import { buildWorld } from '../src/world/buildWorld.js';
 import { collisionFingerprint, checksum } from './helpers/integrity.js';
 
+import { MAIN_GATE_CONFIG, computeMainGateReturnWallHits } from '../src/world/mainGate.js';
 const map = buildMapData(parseOsm(readFileSync(new URL('../public/data/map.osm', import.meta.url), 'utf8')));
 
 test('solid scenery is deterministic, capped, source-hub anchored and outside exclusion corridors', () => {
   const result = planScenery(map);
-  assert.deepEqual(result, planScenery(map)); assert.ok(result.length > 40 && result.length <= 80);
+  assert.deepEqual(result, planScenery(map)); assert.ok(result.length > 80 && result.length <= 240);
   for (const kind of Object.keys(PROP_DIMENSIONS)) assert.ok(result.some(p => p.kind === kind), kind);
   for (const p of result) {
     assert.equal(p.source, 'illustrative'); assert.ok(sceneryAllowed(p, map));
@@ -24,12 +25,33 @@ test('solid scenery is deterministic, capped, source-hub anchored and outside ex
   assert.ok(planScenery(map, { cap: 12 }).length <= 12);
 });
 
-test('illustrative fences follow the real campus boundary rather than the context bounding box', () => {
-  for (const prop of planScenery(map).filter(p => p.kind === 'fence')) {
-    const distance = Math.min(...map.campus.polygons.flatMap(p => p[0].slice(1).map((b, i) => pointToSegmentDistance([prop.x, prop.z], p[0][i], b))));
+test('continuous illustrative masonry perimeter wall follows OSM 237819447 at y=0 with road/entrance openings', () => {
+  const trimmed = buildMapData(parseOsm(readFileSync(new URL('../public/data/map.osm', import.meta.url), 'utf8')), { trimToCampus: true });
+  const props = planScenery(trimmed);
+  const fences = props.filter(p => p.kind === 'fence');
+  assert.ok(fences.length >= 80, `expected continuous perimeter segments, got ${fences.length}`);
+  assert.equal(new Set(fences.map(f => f.edgeIndex)).size, 22, 'all 22 boundary edges covered');
+
+  for (const prop of fences) {
+    const distance = Math.min(...trimmed.campus.polygons.flatMap(p => p[0].slice(1).map((b, i) => pointToSegmentDistance([prop.x, prop.z], p[0][i], b))));
     assert.ok(distance < 1e-6);
-    assert.ok(Math.abs(prop.x - map.bounds.minX) > 1 && Math.abs(prop.z - map.bounds.maxZ) > 1);
+    assert.ok(Math.abs(prop.x - trimmed.bounds.minX) > 1 && Math.abs(prop.z - trimmed.bounds.maxZ) > 1);
   }
+
+  // Opening around OSM entrance Node 12193096330 and Main Gate frontage between return intersections
+  const node12193096330 = trimmed.entrances.find(e => String(e.id) === '12193096330');
+  assert.ok(node12193096330, 'OSM entrance node 12193096330 must exist');
+  const minDistToEntrance = Math.min(...fences.map(f => pointToSegmentDistance([node12193096330.x, node12193096330.z], f.start, f.end)));
+  assert.ok(minDistToEntrance > 4.0, `Node 12193096330 opening must stay clear, got ${minDistToEntrance.toFixed(2)} m`);
+
+  const hits = computeMainGateReturnWallHits(trimmed, MAIN_GATE_CONFIG, 35.0);
+  const cornerDist = Math.hypot(hits.left.world[0] - MAIN_GATE_CONFIG.position.x, hits.left.world[1] - MAIN_GATE_CONFIG.position.z);
+  assert.ok(cornerDist > 40);
+  assert.equal(
+    fences.some(f => pointToSegmentDistance([MAIN_GATE_CONFIG.position.x, MAIN_GATE_CONFIG.position.z], f.start, f.end) < 25),
+    false,
+    'eastern Main Gate frontage must stay open between return intersections'
+  );
 });
 
 test('scenery remains a separate solid collider layer and nearby furniture uses hysteresis', () => {
@@ -37,6 +59,11 @@ test('scenery remains a separate solid collider layer and nearby furniture uses 
   assert.equal(scenery.collisionGroup.children.length, scenery.obstacles.length);
   assert.equal(scenery.group.children.some(m => !m.isInstancedMesh), false);
   assert.ok(scenery.meshes.length < scenery.obstacles.length);
+  const fenceMesh = scenery.group.getObjectByName('scenery-fence');
+  assert.ok(fenceMesh?.geometry, 'wall instanced mesh present');
+  fenceMesh.geometry.computeBoundingBox();
+  assert.ok(Math.abs(fenceMesh.geometry.boundingBox.min.y) < 1e-6, 'wall prototype rests cleanly at y=0');
+  assert.ok(scenery.group.getObjectByName('scenery-fence-piers'), 'corner/interval masonry piers instanced');
   scenery.update({ x: 10000, z: 10000 }); assert.ok(scenery.meshes.every(m => !m.visible));
   const p = scenery.obstacles[0]; scenery.update(p); assert.ok(scenery.meshes.some(m => m.visible));
   scenery.dispose();
