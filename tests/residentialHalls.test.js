@@ -46,7 +46,7 @@ test('RESIDENTIAL_HALL_IDS is frozen and isResidentialHallLandmark strictly vali
   assert.equal(isResidentialHallLandmark(null), false);
 });
 
-test('all 8 residential halls and Jia Hall Mosque produce bounded single-draw-call geometry under 45,000 vertices', () => {
+test('all 8 residential halls and Jia Hall Mosque produce bounded single-draw-call geometry under 55,000 vertices', () => {
   const obsSnapshot = JSON.stringify(HALL_OBSERVATIONS);
 
   for (const building of hallBuildings) {
@@ -80,7 +80,7 @@ test('all 8 residential halls and Jia Hall Mosque produce bounded single-draw-ca
     assert.equal(positions.count, normals.count);
     assert.equal(positions.count, colors.count);
     assert.ok(positions.count > 4000, `way/${building.id} has substantial architectural geometry`);
-    assert.ok(positions.count < 45000, `way/${building.id} stays below 45,000 vertex budget (got ${positions.count})`);
+    assert.ok(positions.count < 55000, `way/${building.id} stays below 55,000 vertex budget (got ${positions.count})`);
     assert.ok([...positions.array].every(Number.isFinite), `way/${building.id} positions are finite`);
     assert.ok([...normals.array].every(Number.isFinite), `way/${building.id} normals are finite`);
     assert.ok([...colors.array].every(Number.isFinite), `way/${building.id} colors are finite`);

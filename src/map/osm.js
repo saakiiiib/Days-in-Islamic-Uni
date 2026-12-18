@@ -1,5 +1,6 @@
 import { classifyBuilding } from './buildingUse.js';
 import { getCampusLandmark } from '../data/campus-landmarks.js';
+import openBuildingsHeights from '../generated/open-buildings-heights.json' with { type: 'json' };
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { MAP_CONFIG } from '../config.js';
 import { buildPlaceMetadata } from './places.js';
@@ -51,7 +52,17 @@ export function parseMetres(value) {
   return Number.isFinite(number) && number > 0 ? number : null;
 }
 
-export function estimateHeight(tags, landmark = null) {
+const DEDICATED_MODEL_KEYS = new Set([
+  'way/1317423259', // Central Mosque (dedicated model in centralMosque.js)
+  'way/1317423300', // Jia Hall Mosque (dedicated mosque model in residentialHalls.js)
+  'relation/7650711', // Birshreshtha Hamidur Rahman Auditorium (dedicated model in auditorium.js)
+  'way/532464097', // Central Library (disputed storeys & dedicated model in centralLibrary.js)
+]);
+
+export function estimateHeight(tags, landmark = null, options = {}) {
+  const { featureKey = null, includeOpenBuildings = true } = typeof options === 'string'
+    ? { featureKey: options, includeOpenBuildings: true }
+    : options;
   const explicit = parseMetres(tags.height);
   if (explicit) return {height: explicit, heightSource: 'height'};
   const levels = Number(tags['building:levels']);
@@ -60,6 +71,13 @@ export function estimateHeight(tags, landmark = null) {
   if (landmark?.renderHeight === true && ['observed', 'reported'].includes(art?.status) && ['medium', 'high'].includes(art.confidence) && Number.isFinite(art.value) && art.value > 0 && art.sourceUrl && art.observedAt) return { height: art.value, heightSource: `art:${art.status}` };
   const storeys = landmark?.fields?.storeys;
   if (landmark?.renderStoreyEnvelope === true && ['observed', 'reported'].includes(storeys?.status) && ['medium', 'high'].includes(storeys.confidence) && !storeys.disputed && Number.isFinite(storeys.value) && storeys.value > 0 && storeys.sourceUrl && storeys.observedAt) return { height: storeys.value * 3.2, heightSource: 'art:storeys-envelope' };
+  const osmKey = featureKey ?? (landmark?.osmType && landmark?.osmId ? `${landmark.osmType}/${landmark.osmId}` : null);
+  if (includeOpenBuildings && osmKey && !storeys?.disputed && !DEDICATED_MODEL_KEYS.has(osmKey)) {
+    const obHeight = openBuildingsHeights[osmKey];
+    if (Number.isFinite(obHeight) && obHeight > 0) {
+      return { height: obHeight, heightSource: 'open-buildings-2.5d-2023' };
+    }
+  }
   const use = classifyBuilding({ tags });
   if (use === 'worship') return { height: 9.6, heightSource: 'estimate:worship' };
   if (use === 'construction') return { height: 9.6, heightSource: 'estimate:construction' };
@@ -78,21 +96,24 @@ export function estimateHeight(tags, landmark = null) {
 
 /** Preserve source dimensions separately from any artistic/fallback envelope. */
 export function buildingHeight(tags, feature) {
-  const record = getCampusLandmark(feature), estimate = estimateHeight(tags, record);
+  const record = getCampusLandmark(feature);
+  const featureKey = feature?.osmType && feature?.id != null ? `${feature.osmType}/${feature.id}` : null;
+  const estimate = estimateHeight(tags, record, { featureKey });
   const sourceUrl = feature?.osmType && feature.id ? `https://www.openstreetmap.org/${feature.osmType}/${feature.id}` : null;
   const envelope = estimate.heightSource === 'art:storeys-envelope';
+  const openBuildings = estimate.heightSource === 'open-buildings-2.5d-2023';
   const art = envelope ? record.fields.storeys : estimate.heightSource.startsWith('art:') ? record.fields.heightMeters : null;
   const mapped = ['height', 'building:levels'].includes(estimate.heightSource);
   return { ...estimate, heightEvidence: {
-    status: envelope ? 'provisional' : art?.status ?? (mapped ? 'mapped' : 'inferred'),
-    source: envelope ? 'reported-storey-art-envelope' : art ? 'art-override' : mapped ? 'osm' : 'heuristic',
-    sourceUrl: art?.sourceUrl ?? (mapped ? sourceUrl : null),
-    observedAt: art?.observedAt ?? null,
-    confidence: envelope ? 'low' : art?.confidence ?? (mapped ? 'medium' : 'low'),
+    status: envelope || openBuildings ? 'provisional' : art?.status ?? (mapped ? 'mapped' : 'inferred'),
+    source: envelope ? 'reported-storey-art-envelope' : openBuildings ? 'google-open-buildings-2.5d-v1' : art ? 'art-override' : mapped ? 'osm' : 'heuristic',
+    sourceUrl: art?.sourceUrl ?? (openBuildings ? 'https://sites.research.google/gr/open-buildings/' : mapped ? sourceUrl : null),
+    observedAt: art?.observedAt ?? (openBuildings ? '2023-06-30' : null),
+    confidence: envelope || openBuildings ? 'low' : art?.confidence ?? (mapped ? 'medium' : 'low'),
     basis: estimate.heightSource,
     metresPerStorey: envelope || estimate.heightSource === 'building:levels' ? 3.2 : null,
     measured: false,
-    note: envelope ? record.storeyEnvelopeNote : mapped ? 'OSM value; not an independent measurement. Levels use a 3.2 m art envelope.' : art ? 'Source-backed art envelope; retain source datum and observation date.' : 'Unmeasured fallback; not a physical survey.'
+    note: envelope ? record.storeyEnvelopeNote : openBuildings ? 'Google Open Buildings 2.5D Temporal v1 (2023) satellite height estimate; not a physical survey.' : mapped ? 'OSM value; not an independent measurement. Levels use a 3.2 m art envelope.' : art ? 'Source-backed art envelope; retain source datum and observation date.' : 'Unmeasured fallback; not a physical survey.'
   } };
 }
 

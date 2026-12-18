@@ -18,3 +18,9 @@ The production build includes `data/map.osm` and this notice as `data/NOTICE.txt
 The electric cargo tricycle and pedestrian characters are original procedural Three.js geometry. The van's shape/paint is inspired by the user's supplied visual reference; no reference bitmap, watermark or third-party game model is included. These game actors and their spawn/route choices are illustrative additions, not surveyed OSM objects. Campus geographic data and attribution remain unchanged.
 
 The four MP3 reaction recordings under `public/audio/npc/` were supplied by the project owner and are copied unchanged. Near-miss and collision categories are separate; transcripts are not displayed. No synthetic voice files, synthesizer, paid service or remote audio service is used. See `public/audio/README.txt`. Roadside walking corridors are navigation estimates derived from the existing road centre lines, not newly surveyed paths or map geometry. Drivers, passengers, health and damage are fictional gameplay behavior.
+
+## Building height estimates
+
+- **Google Research Open Buildings 2.5D Temporal v1 (2023):** Used as a precomputed fallback height lookup (`src/generated/open-buildings-heights.json`, tagged `open-buildings-2.5d-2023`) for unmeasured background buildings.
+- **License:** Creative Commons Attribution 4.0 International (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/
+- **Attribution:** Google Research Open Buildings, leveraging Copernicus Sentinel-2 satellite imagery (https://sites.research.google/gr/open-buildings/). These values are satellite AI estimates (~1.5 m MAE), not physical building surveys; no GeoTIFF raster is shipped to the browser.

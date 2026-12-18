@@ -98,11 +98,12 @@ export const landmarkRecords = [
       },
       "storeys": {
         "value": 4,
-        "status": "mapped",
-        "confidence": "medium",
+        "status": "observed",
+        "confidence": "high",
         "sourceUrl": "https://www.openstreetmap.org/relation/18079379",
-        "observedAt": "2026-11-07",
-        "reason": "OSM levels tag, not an independently measured floor count."
+        "observedAt": "2026-12-18",
+        "evidencePhoto": "faculty-of-applied-science-and-technology/maps-maps-fast-white-arched.jpg",
+        "reason": "Ground-photo floor count (faculty-of-applied-science-and-technology/maps-maps-fast-white-arched.jpg): 4 window/arch levels confirmed on ground facade; agrees with OSM building:levels=4."
       },
       "wallColor": {
         "value": "#d9d2b9",
@@ -148,7 +149,9 @@ export const landmarkRecords = [
     "renderAppearance": {
       "wall": "wallColor",
       "roof": "roofColor"
-    }
+    },
+    "renderStoreyEnvelope": true,
+    "storeyEnvelopeNote": "Ground-photo floor envelope at 3.2 m/storey (faculty-of-applied-science-and-technology/maps-maps-fast-white-arched.jpg): 4 window/arch levels confirmed on ground facade; agrees with OSM building:levels=4."
   },
   {
     "osmType": "relation",
@@ -172,12 +175,13 @@ export const landmarkRecords = [
         "reason": "No verified building-specific observation in the research register."
       },
       "storeys": {
-        "value": null,
-        "status": "unknown",
-        "confidence": "unknown",
-        "sourceUrl": null,
-        "observedAt": null,
-        "reason": "No verified building-specific observation in the research register."
+        "value": 3,
+        "status": "observed",
+        "confidence": "high",
+        "sourceUrl": "https://www.openstreetmap.org/relation/18079380",
+        "observedAt": "2026-12-18",
+        "evidencePhoto": "administration-building/web-administration-building-02.jpg",
+        "reason": "Ground-photo floor count (administration-building/web-administration-building-02.jpg): Ground + 2 arched bands, full facade."
       },
       "wallColor": {
         "value": null,
@@ -220,7 +224,9 @@ export const landmarkRecords = [
         "reason": "No verified building-specific observation in the research register."
       }
     },
-    "renderAppearance": {}
+    "renderAppearance": {},
+    "renderStoreyEnvelope": true,
+    "storeyEnvelopeNote": "Ground-photo floor envelope at 3.2 m/storey (administration-building/web-administration-building-02.jpg): Ground + 2 arched bands, full facade."
   },
   {
     "osmType": "relation",
@@ -244,12 +250,13 @@ export const landmarkRecords = [
         "reason": "No verified building-specific observation in the research register."
       },
       "storeys": {
-        "value": null,
-        "status": "unknown",
-        "confidence": "unknown",
-        "sourceUrl": null,
-        "observedAt": null,
-        "reason": "No verified building-specific observation in the research register."
+        "value": 4,
+        "status": "observed",
+        "confidence": "high",
+        "sourceUrl": "https://commons.wikimedia.org/wiki/File:Faculty_of_Arts_building,_Islamic_University,_Bangladesh.jpg",
+        "observedAt": "2026-12-18",
+        "evidencePhoto": "faculty-building/maps-maps-faculty-building-yellow-arched-exterior.jpg",
+        "reason": "Ground-photo floor count (faculty-building/maps-maps-faculty-building-yellow-arched-exterior.jpg): 4 window bands ground-to-roof."
       },
       "wallColor": {
         "value": "#d8cfb7",
@@ -295,7 +302,9 @@ export const landmarkRecords = [
     "renderAppearance": {
       "wall": "wallColor",
       "roof": "roofColor"
-    }
+    },
+    "renderStoreyEnvelope": true,
+    "storeyEnvelopeNote": "Ground-photo floor envelope at 3.2 m/storey (faculty-building/maps-maps-faculty-building-yellow-arched-exterior.jpg): 4 window bands ground-to-roof."
   },
   {
     "osmType": "relation",
@@ -321,12 +330,13 @@ export const landmarkRecords = [
         "reason": "No verified building-specific observation in the research register."
       },
       "storeys": {
-        "value": null,
-        "status": "unknown",
-        "confidence": "unknown",
-        "sourceUrl": null,
-        "observedAt": null,
-        "reason": "No verified building-specific observation in the research register."
+        "value": 3,
+        "status": "observed",
+        "confidence": "medium",
+        "sourceUrl": "https://www.openstreetmap.org/relation/18079382",
+        "observedAt": "2026-12-18",
+        "evidencePhoto": "rabindra-nazrul-arts-building/web-rabindra-nazrul-arts-building-02.jpg",
+        "reason": "Ground-photo floor count (rabindra-nazrul-arts-building/web-rabindra-nazrul-arts-building-02.jpg): Small side elevation: 3 window rows; entrance has mezzanine balcony."
       },
       "wallColor": {
         "value": null,
@@ -369,7 +379,9 @@ export const landmarkRecords = [
         "reason": "No verified building-specific observation in the research register."
       }
     },
-    "renderAppearance": {}
+    "renderAppearance": {},
+    "renderStoreyEnvelope": true,
+    "storeyEnvelopeNote": "Ground-photo floor envelope at 3.2 m/storey (rabindra-nazrul-arts-building/web-rabindra-nazrul-arts-building-02.jpg): Small side elevation: 3 window rows; entrance has mezzanine balcony."
   },
   {
     "osmType": "relation",
@@ -395,12 +407,6 @@ export const landmarkRecords = [
         "reason": "No verified building-specific observation in the research register."
       },
       "storeys": {
-        "value": 5,
-        "status": "reported",
-        "confidence": "medium",
-        "sourceUrl": "https://www.jagonews24.com/campus/news/818981",
-        "observedAt": "2022-12-19",
-        "reason": "Official five/six-storey extension target plus later completed-extension reporting; exact per-wing elevations and current condition remain unmeasured.",
         "supportingSources": [
           {
             "url": "https://iu.ac.bd/public/images/notice/51598e5e3d44198ddf6e68ca24859da4.pdf",
@@ -410,7 +416,14 @@ export const landmarkRecords = [
             "url": "https://www.jagonews24.com/campus/news/818981",
             "role": "Completed upward extensions reported December 2022"
           }
-        ]
+        ],
+        "value": 5,
+        "status": "observed",
+        "confidence": "medium",
+        "sourceUrl": "https://www.jagonews24.com/campus/news/818981",
+        "observedAt": "2026-12-18",
+        "evidencePhoto": "ibn-sina-science-building/web-ibn-sina-science-building-01.jpg",
+        "reason": "Ground-photo floor count (ibn-sina-science-building/web-ibn-sina-science-building-01.jpg): Ground photo cropped at top; 5 bands visible on side wing, consistent with reported 5."
       },
       "wallColor": {
         "value": null,
@@ -455,7 +468,7 @@ export const landmarkRecords = [
     },
     "renderAppearance": {},
     "renderStoreyEnvelope": true,
-    "storeyEnvelopeNote": "Explicitly opted-in provisional uniform body envelope at 3.2 m/storey. Not a measured height; per-wing variation and rooftop cores await dated elevations."
+    "storeyEnvelopeNote": "Ground-photo floor envelope at 3.2 m/storey (ibn-sina-science-building/web-ibn-sina-science-building-01.jpg): Ground photo cropped at top; 5 bands visible on side wing, consistent with reported 5."
   },
   {
     "osmType": "relation",
@@ -481,12 +494,6 @@ export const landmarkRecords = [
         "reason": "No verified building-specific observation in the research register."
       },
       "storeys": {
-        "value": 6,
-        "status": "reported",
-        "confidence": "medium",
-        "sourceUrl": "https://shikshabarta.com/157002/",
-        "observedAt": "2023-09-03",
-        "reason": "Official five/six-storey extension target plus later completed-extension reporting; exact per-wing elevations and current condition remain unmeasured.",
         "supportingSources": [
           {
             "url": "https://iu.ac.bd/public/images/notice/51598e5e3d44198ddf6e68ca24859da4.pdf",
@@ -496,7 +503,14 @@ export const landmarkRecords = [
             "url": "https://www.jagonews24.com/campus/news/818981",
             "role": "Completed upward extensions reported December 2022"
           }
-        ]
+        ],
+        "value": 6,
+        "status": "observed",
+        "confidence": "high",
+        "sourceUrl": "https://shikshabarta.com/157002/",
+        "observedAt": "2026-12-18",
+        "evidencePhoto": "business-administration-building/maps-maps-bba-brick-arched-entrance.jpg",
+        "reason": "Ground-photo floor count (business-administration-building/maps-maps-bba-brick-arched-entrance.jpg): 6 arched bands ground-to-roof; agrees with reported 6."
       },
       "wallColor": {
         "value": null,
@@ -541,7 +555,7 @@ export const landmarkRecords = [
     },
     "renderAppearance": {},
     "renderStoreyEnvelope": true,
-    "storeyEnvelopeNote": "Explicitly opted-in provisional uniform body envelope at 3.2 m/storey. Not a measured height; per-wing variation and rooftop cores await dated elevations."
+    "storeyEnvelopeNote": "Ground-photo floor envelope at 3.2 m/storey (business-administration-building/maps-maps-bba-brick-arched-entrance.jpg): 6 arched bands ground-to-roof; agrees with reported 6."
   },
   {
     "osmType": "way",
@@ -648,12 +662,13 @@ export const landmarkRecords = [
         "reason": "No verified building-specific observation in the research register."
       },
       "storeys": {
-        "value": null,
-        "status": "unknown",
-        "confidence": "unknown",
-        "sourceUrl": null,
-        "observedAt": null,
-        "reason": "No verified building-specific observation in the research register."
+        "value": 2,
+        "status": "observed",
+        "confidence": "high",
+        "sourceUrl": "https://www.openstreetmap.org/way/532464636",
+        "observedAt": "2026-12-18",
+        "evidencePhoto": "central-cafeteria/maps-central-cafeteria-03.jpg",
+        "reason": "Ground-photo floor count (central-cafeteria/maps-central-cafeteria-03.jpg): Ground + glazed upper floor."
       },
       "wallColor": {
         "value": null,
@@ -696,7 +711,9 @@ export const landmarkRecords = [
         "reason": "No verified building-specific observation in the research register."
       }
     },
-    "renderAppearance": {}
+    "renderAppearance": {},
+    "renderStoreyEnvelope": true,
+    "storeyEnvelopeNote": "Ground-photo floor envelope at 3.2 m/storey (central-cafeteria/maps-central-cafeteria-03.jpg): Ground + glazed upper floor."
   },
   {
     "osmType": "way",
@@ -795,12 +812,13 @@ export const landmarkRecords = [
         "reason": "No verified building-specific observation in the research register."
       },
       "storeys": {
-        "value": null,
-        "status": "unknown",
-        "confidence": "unknown",
-        "sourceUrl": null,
-        "observedAt": null,
-        "reason": "No verified building-specific observation in the research register."
+        "value": 4,
+        "status": "observed",
+        "confidence": "medium",
+        "sourceUrl": "https://commons.wikimedia.org/wiki/File:Saddam_Hossain_hall,Islamic_University.jpg",
+        "observedAt": "2026-12-18",
+        "evidencePhoto": "saddam-hossain-hall/maps-maps-saddam-hall-white-block-courtyard.jpg",
+        "reason": "Ground-photo floor count (saddam-hossain-hall/maps-maps-saddam-hall-white-block-courtyard.jpg): White residential block 4 bands, partly tree-hidden; entrance block 1-2."
       },
       "wallColor": {
         "value": "#c6c0ad",
@@ -846,7 +864,9 @@ export const landmarkRecords = [
     "renderAppearance": {
       "wall": "wallColor",
       "roof": "roofColor"
-    }
+    },
+    "renderStoreyEnvelope": true,
+    "storeyEnvelopeNote": "Ground-photo floor envelope at 3.2 m/storey (saddam-hossain-hall/maps-maps-saddam-hall-white-block-courtyard.jpg): White residential block 4 bands, partly tree-hidden; entrance block 1-2."
   },
   {
     "osmType": "way",
@@ -870,12 +890,13 @@ export const landmarkRecords = [
         "reason": "No verified building-specific observation in the research register."
       },
       "storeys": {
-        "value": null,
-        "status": "unknown",
-        "confidence": "unknown",
-        "sourceUrl": null,
-        "observedAt": null,
-        "reason": "No verified building-specific observation in the research register."
+        "value": 4,
+        "status": "observed",
+        "confidence": "high",
+        "sourceUrl": "https://commons.wikimedia.org/wiki/File:Lalon_Shah_Hall,_resident_hall_of_Islamic_University,_Bangladesh.jpg",
+        "observedAt": "2026-12-18",
+        "evidencePhoto": "lalon-shah-hall/maps-maps-lalon-hall-front-bengali-sign.jpg",
+        "reason": "Ground-photo floor count (lalon-shah-hall/maps-maps-lalon-hall-front-bengali-sign.jpg): 4 window rows, full front."
       },
       "wallColor": {
         "value": "#c9c8b9",
@@ -921,7 +942,9 @@ export const landmarkRecords = [
     "renderAppearance": {
       "wall": "wallColor",
       "roof": "roofColor"
-    }
+    },
+    "renderStoreyEnvelope": true,
+    "storeyEnvelopeNote": "Ground-photo floor envelope at 3.2 m/storey (lalon-shah-hall/maps-maps-lalon-hall-front-bengali-sign.jpg): 4 window rows, full front."
   },
   {
     "osmType": "way",
@@ -947,12 +970,13 @@ export const landmarkRecords = [
         "reason": "No verified building-specific observation in the research register."
       },
       "storeys": {
-        "value": null,
-        "status": "unknown",
-        "confidence": "unknown",
-        "sourceUrl": null,
-        "observedAt": null,
-        "reason": "No verified building-specific observation in the research register."
+        "value": 5,
+        "status": "observed",
+        "confidence": "high",
+        "sourceUrl": "https://commons.wikimedia.org/wiki/File:Father_of_the_Nation_Bangabandhu_Sheikh_Mujibur_Rahman_Hall,_Islamic_University,_Bangladesh.jpg",
+        "observedAt": "2026-12-18",
+        "evidencePhoto": "shah-azizur-rahman-hall/web-shah-azizur-rahman-hall-03.jpg",
+        "reason": "Ground-photo floor count (shah-azizur-rahman-hall/web-shah-azizur-rahman-hall-03.jpg): Residential block ground + 4; entrance block 2."
       },
       "wallColor": {
         "value": "#ce8e72",
@@ -998,7 +1022,9 @@ export const landmarkRecords = [
     "renderAppearance": {
       "wall": "wallColor",
       "roof": "roofColor"
-    }
+    },
+    "renderStoreyEnvelope": true,
+    "storeyEnvelopeNote": "Ground-photo floor envelope at 3.2 m/storey (shah-azizur-rahman-hall/web-shah-azizur-rahman-hall-03.jpg): Residential block ground + 4; entrance block 2."
   },
   {
     "osmType": "way",
@@ -1024,12 +1050,13 @@ export const landmarkRecords = [
         "reason": "No verified building-specific observation in the research register."
       },
       "storeys": {
-        "value": null,
-        "status": "unknown",
-        "confidence": "unknown",
-        "sourceUrl": null,
-        "observedAt": null,
-        "reason": "No verified building-specific observation in the research register."
+        "value": 5,
+        "status": "observed",
+        "confidence": "medium",
+        "sourceUrl": "https://commons.wikimedia.org/wiki/File:Deshratna_Sheikh_Hasina_Hall,_Islamic_University,_Bangladesh.jpg",
+        "observedAt": "2026-12-18",
+        "evidencePhoto": "july-36-hall/wikimedia-wikimedia-deshratna-sheikh-hasina-hall-islamic-university-bangladesh-j.jpg",
+        "reason": "Ground-photo floor count (july-36-hall/wikimedia-wikimedia-deshratna-sheikh-hasina-hall-islamic-university-bangladesh-j.jpg): Twin residential wings 5 bands; low front block 1-2; ground partly behind wall."
       },
       "wallColor": {
         "value": "#d2c58f",
@@ -1074,7 +1101,9 @@ export const landmarkRecords = [
     },
     "renderAppearance": {
       "wall": "wallColor"
-    }
+    },
+    "renderStoreyEnvelope": true,
+    "storeyEnvelopeNote": "Ground-photo floor envelope at 3.2 m/storey (july-36-hall/wikimedia-wikimedia-deshratna-sheikh-hasina-hall-islamic-university-bangladesh-j.jpg): Twin residential wings 5 bands; low front block 1-2; ground partly behind wall."
   },
   {
     "osmType": "way",
@@ -1820,12 +1849,13 @@ export const landmarkRecords = [
         "reason": "No verified building-specific observation in the research register."
       },
       "storeys": {
-        "value": null,
-        "status": "unknown",
-        "confidence": "unknown",
-        "sourceUrl": null,
-        "observedAt": null,
-        "reason": "No verified building-specific observation in the research register."
+        "value": 5,
+        "status": "observed",
+        "confidence": "medium",
+        "sourceUrl": "https://www.openstreetmap.org/way/930117137",
+        "observedAt": "2026-12-18",
+        "evidencePhoto": "teacher-dormitory-2/maps-teacher-dormitory-2-maps-01.jpg",
+        "reason": "Ground-photo floor count (teacher-dormitory-2/maps-teacher-dormitory-2-maps-01.jpg): Top cropped, ground tree-hidden; 5 bands counted."
       },
       "wallColor": {
         "value": null,
@@ -1868,7 +1898,9 @@ export const landmarkRecords = [
         "reason": "No verified building-specific observation in the research register."
       }
     },
-    "renderAppearance": {}
+    "renderAppearance": {},
+    "renderStoreyEnvelope": true,
+    "storeyEnvelopeNote": "Ground-photo floor envelope at 3.2 m/storey (teacher-dormitory-2/maps-teacher-dormitory-2-maps-01.jpg): Top cropped, ground tree-hidden; 5 bands counted."
   },
   {
     "osmType": "way",
@@ -2540,12 +2572,13 @@ export const landmarkRecords = [
         "reason": "No verified building-specific observation in the research register."
       },
       "storeys": {
-        "value": null,
-        "status": "unknown",
-        "confidence": "unknown",
-        "sourceUrl": null,
-        "observedAt": null,
-        "reason": "No verified building-specific observation in the research register."
+        "value": 4,
+        "status": "observed",
+        "confidence": "high",
+        "sourceUrl": "https://commons.wikimedia.org/wiki/File:Shahid_ziaur_rahman_hall.jpg",
+        "observedAt": "2026-12-18",
+        "evidencePhoto": "shahid-ziaur-rahman-hall/maps-shahid-ziaur-rahman-hall-maps-01.jpg",
+        "reason": "Ground-photo floor count (shahid-ziaur-rahman-hall/maps-shahid-ziaur-rahman-hall-maps-01.jpg): Ground + 3 balcony rows."
       },
       "wallColor": {
         "value": "#e0ddcc",
@@ -2591,7 +2624,9 @@ export const landmarkRecords = [
     "renderAppearance": {
       "wall": "wallColor",
       "roof": "roofColor"
-    }
+    },
+    "renderStoreyEnvelope": true,
+    "storeyEnvelopeNote": "Ground-photo floor envelope at 3.2 m/storey (shahid-ziaur-rahman-hall/maps-shahid-ziaur-rahman-hall-maps-01.jpg): Ground + 3 balcony rows."
   },
   {
     "osmType": "way",
@@ -2619,12 +2654,13 @@ export const landmarkRecords = [
         "reason": "No verified building-specific observation in the research register."
       },
       "storeys": {
-        "value": null,
-        "status": "unknown",
-        "confidence": "unknown",
-        "sourceUrl": null,
-        "observedAt": null,
-        "reason": "No verified building-specific observation in the research register."
+        "value": 5,
+        "status": "observed",
+        "confidence": "medium",
+        "sourceUrl": "https://commons.wikimedia.org/wiki/File:Sheikh_Russel_Hall_of_Islamic_University,_Bangladesh.jpg",
+        "observedAt": "2026-12-18",
+        "evidencePhoto": "shahid-anas-hall/wikimedia-wikimedia-sheikh-russel-hall-of-islamic-university-bangladesh-jpg.jpg",
+        "reason": "Ground-photo floor count (shahid-anas-hall/wikimedia-wikimedia-sheikh-russel-hall-of-islamic-university-bangladesh-jpg.jpg): Main block 5 striped bands (oblique aerial); entrance block 2."
       },
       "wallColor": {
         "value": "#d49650",
@@ -2670,7 +2706,9 @@ export const landmarkRecords = [
     "renderAppearance": {
       "wall": "wallColor",
       "roof": "roofColor"
-    }
+    },
+    "renderStoreyEnvelope": true,
+    "storeyEnvelopeNote": "Ground-photo floor envelope at 3.2 m/storey (shahid-anas-hall/wikimedia-wikimedia-sheikh-russel-hall-of-islamic-university-bangladesh-jpg.jpg): Main block 5 striped bands (oblique aerial); entrance block 2."
   },
   {
     "osmType": "way",
@@ -2694,12 +2732,13 @@ export const landmarkRecords = [
         "reason": "No verified building-specific observation in the research register."
       },
       "storeys": {
-        "value": null,
-        "status": "unknown",
-        "confidence": "unknown",
-        "sourceUrl": null,
-        "observedAt": null,
-        "reason": "No verified building-specific observation in the research register."
+        "value": 4,
+        "status": "observed",
+        "confidence": "high",
+        "sourceUrl": "https://commons.wikimedia.org/wiki/File:Ladies_hall_(khaleda_zia_hall).jpg",
+        "observedAt": "2026-12-18",
+        "evidencePhoto": "khaleda-zia-hall/web-khaleda-zia-hall-04.jpg, web-khaleda-zia-hall-05.jpg",
+        "reason": "Ground-photo floor count (khaleda-zia-hall/web-khaleda-zia-hall-04.jpg, web-khaleda-zia-hall-05.jpg): Ground + 3 arched bands."
       },
       "wallColor": {
         "value": "#d3bfbb",
@@ -2745,7 +2784,9 @@ export const landmarkRecords = [
     "renderAppearance": {
       "wall": "wallColor",
       "roof": "roofColor"
-    }
+    },
+    "renderStoreyEnvelope": true,
+    "storeyEnvelopeNote": "Ground-photo floor envelope at 3.2 m/storey (khaleda-zia-hall/web-khaleda-zia-hall-04.jpg, web-khaleda-zia-hall-05.jpg): Ground + 3 arched bands."
   },
   {
     "osmType": "way",
@@ -3347,12 +3388,13 @@ export const landmarkRecords = [
         "reason": "No verified building-specific observation in the research register."
       },
       "storeys": {
-        "value": null,
-        "status": "unknown",
-        "confidence": "unknown",
-        "sourceUrl": null,
-        "observedAt": null,
-        "reason": "No verified building-specific observation in the research register."
+        "value": 4,
+        "status": "observed",
+        "confidence": "high",
+        "sourceUrl": "https://www.openstreetmap.org/way/1317423240",
+        "observedAt": "2026-12-18",
+        "evidencePhoto": "mir-mosharraf-hossain-academic-building/maps-maps-mir-mosharraf-ground-yellow.jpg",
+        "reason": "Ground-photo floor count (mir-mosharraf-hossain-academic-building/maps-maps-mir-mosharraf-ground-yellow.jpg): Ground + 3 bands."
       },
       "wallColor": {
         "value": null,
@@ -3395,7 +3437,9 @@ export const landmarkRecords = [
         "reason": "No verified building-specific observation in the research register."
       }
     },
-    "renderAppearance": {}
+    "renderAppearance": {},
+    "renderStoreyEnvelope": true,
+    "storeyEnvelopeNote": "Ground-photo floor envelope at 3.2 m/storey (mir-mosharraf-hossain-academic-building/maps-maps-mir-mosharraf-ground-yellow.jpg): Ground + 3 bands."
   },
   {
     "osmType": "way",
@@ -3419,12 +3463,13 @@ export const landmarkRecords = [
         "reason": "No verified building-specific observation in the research register."
       },
       "storeys": {
-        "value": null,
-        "status": "unknown",
-        "confidence": "unknown",
-        "sourceUrl": null,
-        "observedAt": null,
-        "reason": "No verified building-specific observation in the research register."
+        "value": 2,
+        "status": "observed",
+        "confidence": "high",
+        "sourceUrl": "https://www.openstreetmap.org/way/1317423241",
+        "observedAt": "2026-12-18",
+        "evidencePhoto": "iier-building/web-iier-building-01.jpg",
+        "reason": "Ground-photo floor count (iier-building/web-iier-building-01.jpg): Clear 2-storey block."
       },
       "wallColor": {
         "value": null,
@@ -3467,7 +3512,9 @@ export const landmarkRecords = [
         "reason": "No verified building-specific observation in the research register."
       }
     },
-    "renderAppearance": {}
+    "renderAppearance": {},
+    "renderStoreyEnvelope": true,
+    "storeyEnvelopeNote": "Ground-photo floor envelope at 3.2 m/storey (iier-building/web-iier-building-01.jpg): Clear 2-storey block."
   },
   {
     "osmType": "way",
@@ -3635,12 +3682,13 @@ export const landmarkRecords = [
         "reason": "No verified building-specific observation in the research register."
       },
       "storeys": {
-        "value": null,
-        "status": "unknown",
-        "confidence": "unknown",
-        "sourceUrl": null,
-        "observedAt": null,
-        "reason": "No verified building-specific observation in the research register."
+        "value": 2,
+        "status": "observed",
+        "confidence": "medium",
+        "sourceUrl": "https://www.openstreetmap.org/way/1317423257",
+        "observedAt": "2026-12-18",
+        "evidencePhoto": "vc-residency/wikimedia-wikimedia-vc-residence-jpg.jpg",
+        "reason": "Ground-photo floor count (vc-residency/wikimedia-wikimedia-vc-residence-jpg.jpg): Oblique aerial only; 2 window rows."
       },
       "wallColor": {
         "value": null,
@@ -3683,7 +3731,9 @@ export const landmarkRecords = [
         "reason": "No verified building-specific observation in the research register."
       }
     },
-    "renderAppearance": {}
+    "renderAppearance": {},
+    "renderStoreyEnvelope": true,
+    "storeyEnvelopeNote": "Ground-photo floor envelope at 3.2 m/storey (vc-residency/wikimedia-wikimedia-vc-residence-jpg.jpg): Oblique aerial only; 2 window rows."
   },
   {
     "osmType": "way",
@@ -4142,12 +4192,13 @@ export const landmarkRecords = [
         "reason": "No verified building-specific observation in the research register."
       },
       "storeys": {
-        "value": null,
-        "status": "unknown",
-        "confidence": "unknown",
-        "sourceUrl": null,
-        "observedAt": null,
-        "reason": "No verified building-specific observation in the research register."
+        "value": 3,
+        "status": "observed",
+        "confidence": "high",
+        "sourceUrl": "https://www.openstreetmap.org/way/1468680463",
+        "observedAt": "2026-12-18",
+        "evidencePhoto": "islamic-university-medical-centre/web-islamic-university-medical-centre-01.jpg",
+        "reason": "Ground-photo floor count (islamic-university-medical-centre/web-islamic-university-medical-centre-01.jpg): 3 arched bands."
       },
       "wallColor": {
         "value": null,
@@ -4190,6 +4241,8 @@ export const landmarkRecords = [
         "reason": "No verified building-specific observation in the research register."
       }
     },
-    "renderAppearance": {}
+    "renderAppearance": {},
+    "renderStoreyEnvelope": true,
+    "storeyEnvelopeNote": "Ground-photo floor envelope at 3.2 m/storey (islamic-university-medical-centre/web-islamic-university-medical-centre-01.jpg): 3 arched bands."
   }
 ];
