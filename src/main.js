@@ -252,6 +252,7 @@ function applyLighting() {
     world.materials.windows.emissive?.setHex(0xffc978);
     world.materials.windows.emissiveIntensity = config.timeOfDay === 'night' ? 0.45 : emissiveBoost * 0.28;
   }
+  world?.scenery?.setNightLighting?.(emissiveBoost);
   const gateGroup = world?.mainGate?.group;
   if (gateGroup) {
     const uplights = gateGroup.getObjectByName('warm-uplights');

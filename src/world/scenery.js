@@ -261,7 +261,118 @@ function planPerimeterWalls(map, maxSegments = Infinity) {
   return walls;
 }
 
-export function planScenery(map, { cap = 240, hubs = buildActivityHubs(map), vegetation = null } = {}) {
+function nearestHubId(x, z, hubs = []) {
+  let bestId = hubs[0]?.id ?? 'campus';
+  let bestDistSq = Infinity;
+  for (const hub of hubs) {
+    const dSq = (hub.x - x) ** 2 + (hub.z - z) ** 2;
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      bestId = hub.id;
+    }
+  }
+  return bestId;
+}
+
+function planRoadsideAndPlazaLamps(map, hubs, existingProps, planting = [], maxLamps = 120) {
+  if (maxLamps <= 0 || !hubs?.length) return [];
+  const lamps = [];
+  const allLampCoords = existingProps.filter(p => p.kind === 'lamp').map(p => ({ x: p.x, z: p.z }));
+  const lampRadius = Math.hypot(PROP_DIMENSIONS.lamp.width, PROP_DIMENSIONS.lamp.depth) / 2;
+  const minLampSpacing = 26;
+  const spacing = 30;
+
+  const tryAddLamp = (x, z, yaw, tag) => {
+    if (lamps.length >= maxLamps) return false;
+    if (!outsideCeremonialPlazas({ kind: 'lamp', x, z })) return false;
+    if (allLampCoords.some(p => Math.hypot(p.x - x, p.z - z) < minLampSpacing)) return false;
+    if (planting.some(p => Math.hypot(p.x - x, p.z - z) < (p.radius ?? 2) + lampRadius + .4)) return false;
+    const candidate = {
+      id: `scenery:lamp:${tag}`,
+      kind: 'lamp',
+      hubId: nearestHubId(x, z, hubs),
+      source: 'illustrative',
+      x,
+      z,
+      yaw,
+      height: PROP_DIMENSIONS.lamp.height,
+      polygon: propFootprint('lamp', x, z, yaw),
+    };
+    const placed = [...existingProps, ...lamps];
+    if (!sceneryAllowed(candidate, map, placed)) return false;
+    lamps.push(candidate);
+    allLampCoords.push({ x, z });
+    return true;
+  };
+
+  // Key plazas: Diana Chattar garden perimeter and monument plaza approaches
+  for (const green of map.greens ?? []) {
+    if (lamps.length >= maxLamps) break;
+    if (!/diana\s*chattar/i.test(green.name ?? '')) continue;
+    const ring = green.polygons?.[0]?.[0];
+    if (!ring || ring.length < 4) continue;
+    let carry = 10;
+    for (let i = 1; i < ring.length && lamps.length < maxLamps; i++) {
+      const a = ring[i - 1], b = ring[i];
+      const dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz);
+      if (len < 1e-4) continue;
+      for (let d = carry; d < len && lamps.length < maxLamps; d += spacing) {
+        const px = a[0] + (dx / len) * d, pz = a[1] + (dz / len) * d;
+        for (const side of [-1, 1]) {
+          const ox = px - (dz / len) * side * 2.6;
+          const oz = pz + (dx / len) * side * 2.6;
+          if (tryAddLamp(ox, oz, Math.atan2(dx * side, dz * side), `diana:${green.id}:${i}:${Math.round(d)}`)) break;
+        }
+      }
+      carry = (spacing - ((len - carry) % spacing)) % spacing;
+    }
+  }
+
+  for (const monument of MONUMENT_PLACEMENTS) {
+    if (lamps.length >= maxLamps) break;
+    const ringR = (monument.clearRadius ?? 10) + 2.5;
+    for (let k = 0; k < 4 && lamps.length < maxLamps; k++) {
+      const angle = (k * Math.PI) / 2 + 0.4;
+      const x = monument.x + Math.cos(angle) * ringR;
+      const z = monument.z + Math.sin(angle) * ringR;
+      const yaw = Math.atan2(z - monument.z, monument.x - x);
+      tryAddLamp(x, z, yaw, `plaza:${monument.id}:${k}`);
+    }
+  }
+
+  // Main campus vehicular avenues (and named campus paths like Lake road)
+  for (const road of map.roads ?? []) {
+    if (lamps.length >= maxLamps) break;
+    if (road.kind === 'trunk' || road.kind === 'steps' || road.kind === 'cycleway') continue;
+    if (/^(path|footway)$/.test(road.kind) && !road.name) continue;
+    const offset = (road.width ?? 6) * 0.5 + 2.0;
+    let stepIdx = 0;
+    for (let pIdx = 0; pIdx < (road.paths ?? []).length && lamps.length < maxLamps; pIdx++) {
+      const path = road.paths[pIdx];
+      let carry = 14;
+      for (let i = 1; i < path.length && lamps.length < maxLamps; i++) {
+        const a = path[i - 1], b = path[i];
+        const dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz);
+        if (len < 1e-4) continue;
+        for (let d = carry; d < len && lamps.length < maxLamps; d += spacing) {
+          const px = a[0] + (dx / len) * d, pz = a[1] + (dz / len) * d;
+          const firstSide = stepIdx % 2 === 0 ? 1 : -1;
+          stepIdx++;
+          for (const side of [firstSide, -firstSide]) {
+            const ox = px - (dz / len) * side * offset;
+            const oz = pz + (dx / len) * side * offset;
+            if (tryAddLamp(ox, oz, Math.atan2(dx * side, dz * side), `road:${road.id}:${pIdx}:${i}:${Math.round(d)}`)) break;
+          }
+        }
+        carry = (spacing - ((len - carry) % spacing)) % spacing;
+      }
+    }
+  }
+
+  return lamps;
+}
+
+export function planScenery(map, { cap = 340, hubs = buildActivityHubs(map), vegetation = null } = {}) {
   const props = [], pattern = ['bench', 'lamp', 'bench', 'noticeboard', 'cyclestand', 'lamp', 'bench', 'lamp'];
   const furnitureCap = Math.min(72, Math.max(0, cap - 8));
   const planting = [...(vegetation?.trees ?? []), ...(vegetation?.shrubs ?? [])];
@@ -291,6 +402,9 @@ export function planScenery(map, { cap = 240, hubs = buildActivityHubs(map), veg
       prop.polygon = propFootprint(kind, prop.x, prop.z, prop.yaw); props.push(prop);
     }
   }
+  const fenceReserve = Math.min(120, Math.floor(cap * 0.45));
+  const lampCap = Math.max(0, cap - props.length - fenceReserve);
+  props.push(...planRoadsideAndPlazaLamps(map, hubs, props, planting, lampCap));
   const remaining = Math.max(0, cap - props.length);
   props.push(...planPerimeterWalls(map, remaining));
   return props;
@@ -308,7 +422,6 @@ function prototype(kind) {
   } else if (kind === 'lamp') {
     pole(.09, 4, 0, 2, 0, metal); box(.28, .12, .28, 0, .06, 0, 0x797b70);
     box(.7, .07, .12, .28, 4.03, 0, metal); box(.38, .1, .22, .48, 3.98, 0, pale);
-    box(.32, .025, .18, .48, 3.92, 0, 0xe8dfb9);
   } else if (kind === 'cyclestand') {
     for (const x of [-.95, -.32, .32, .95]) { pole(.035, .7, x, .35, -.23, metal); pole(.035, .7, x, .35, .23, metal); box(.07, .07, .46, x, .73, 0, metal); }
     box(2.3, .06, .06, 0, .04, -.23, metal); box(2.3, .06, .06, 0, .04, .23, metal);
@@ -349,9 +462,32 @@ function outsideCeremonialPlazas(prop) {
   return true;
 }
 
+function createLampPoolTexture(size = 128) {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext?.('2d');
+  if (!ctx) return null;
+  const half = size * 0.5;
+  const grad = ctx.createRadialGradient(half, half, 0, half, half, half);
+  grad.addColorStop(0.0, 'rgba(255, 224, 152, 1.0)');
+  grad.addColorStop(0.35, 'rgba(255, 204, 118, 0.58)');
+  grad.addColorStop(0.7, 'rgba(255, 184, 88, 0.18)');
+  grad.addColorStop(1.0, 'rgba(255, 184, 88, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 export function buildScenery(map, options = {}) {
   const sourceProps = options.preparedProps ? structuredClone(options.preparedProps) : planScenery(map, options);
   const props = sourceProps.filter(outsideCeremonialPlazas), group = new THREE.Group(), collisionGroup = new THREE.Group();
+  const lightGroup = new THREE.Group();
+  lightGroup.name = 'scenery-lamp-lights';
   group.name = 'illustrative-campus-furniture'; collisionGroup.name = 'scenery-colliders'; collisionGroup.visible = false;
   const material = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: .82, metalness: .12 });
   const prototypes = new Map(), buckets = new Map(), colliderMaterial = new THREE.MeshBasicMaterial();
@@ -416,10 +552,87 @@ export function buildScenery(map, options = {}) {
     group.add(pierMesh);
     meshes.push(pierMesh);
   }
+
+  const lampProps = props.filter(p => p.kind === 'lamp');
+  const lampTips = lampProps.map(p => {
+    const [x, z] = transformPoint(p.x, p.z, p.yaw, 0.48, 0);
+    return { x, y: 3.85, z };
+  });
+  const pointLights = Array.from({ length: 5 }, (_, idx) => {
+    const light = new THREE.PointLight(0xffc978, 0, 26, 1.7);
+    light.name = `scenery-lamp-point-${idx}`;
+    if (lampTips[idx]) light.position.set(lampTips[idx].x, lampTips[idx].y, lampTips[idx].z);
+    lightGroup.add(light);
+    return light;
+  });
+
+  let bulbGeometry = null, bulbMaterial = null, bulbMesh = null;
+  let poolGeometry = null, poolMaterial = null, poolTexture = null, poolMesh = null;
+  let nightBoost = 0;
+  let activeLightCount = Math.min(pointLights.length, lampTips.length);
+
+  if (lampProps.length) {
+    bulbGeometry = new THREE.BoxGeometry(0.32, 0.025, 0.18).translate(0.48, 3.92, 0);
+    bulbMaterial = new THREE.MeshStandardMaterial({
+      color: 0xfff0c8,
+      emissive: 0xffc864,
+      emissiveIntensity: 0,
+      roughness: 0.25,
+      metalness: 0.0,
+    });
+    bulbMesh = new THREE.InstancedMesh(bulbGeometry, bulbMaterial, lampProps.length);
+    bulbMesh.name = 'scenery-lamp-bulbs';
+    bulbMesh.userData.kind = 'lamp';
+    bulbMesh.userData.props = lampProps;
+    bulbMesh.userData.nearVisible = true;
+
+    poolTexture = createLampPoolTexture();
+    poolGeometry = new THREE.PlaneGeometry(9.5, 9.5).rotateX(-Math.PI / 2).translate(0.48, 0.06, 0);
+    poolMaterial = new THREE.MeshBasicMaterial({
+      color: 0xffd28a,
+      map: poolTexture,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      transparent: true,
+      opacity: 0,
+    });
+    poolMesh = new THREE.InstancedMesh(poolGeometry, poolMaterial, lampProps.length);
+    poolMesh.name = 'scenery-lamp-pools';
+    poolMesh.renderOrder = 2;
+    poolMesh.visible = false;
+    poolMesh.userData.kind = 'lamp';
+    poolMesh.userData.isLampPool = true;
+    poolMesh.userData.props = lampProps;
+    poolMesh.userData.nearVisible = true;
+
+    lampProps.forEach((p, i) => {
+      transform.position.set(p.x, 0, p.z);
+      transform.rotation.set(0, p.yaw, 0);
+      transform.scale.set(1, 1, 1);
+      transform.updateMatrix();
+      bulbMesh.setMatrixAt(i, transform.matrix);
+      poolMesh.setMatrixAt(i, transform.matrix);
+    });
+    bulbMesh.computeBoundingSphere();
+    poolMesh.computeBoundingSphere();
+    group.add(bulbMesh, poolMesh);
+    meshes.push(bulbMesh, poolMesh);
+  }
+
+  function applyNightState() {
+    if (bulbMaterial) bulbMaterial.emissiveIntensity = nightBoost * 2.6;
+    if (poolMaterial) poolMaterial.opacity = nightBoost * 0.42;
+    if (poolMesh) poolMesh.visible = poolMesh.userData.nearVisible && nightBoost > 0.01;
+    const lightIntensity = nightBoost * 9.0;
+    for (let i = 0; i < pointLights.length; i++) {
+      pointLights[i].intensity = i < activeLightCount ? lightIntensity : 0;
+    }
+  }
+
   collisionGroup.updateMatrixWorld(true);
   let disposed = false;
   return {
-    group, collisionGroup, obstacles: props, meshes,
+    group, lightGroup, collisionGroup, obstacles: props, meshes,
     boundaryEvidence: { ...structuredClone(CAMPUS_BOUNDARY_EVIDENCE),
       illustrativeFenceCount: props.filter(p => p.kind === 'fence' && p.source === 'illustrative').length,
       illustrativeFenceStatus: 'existing-art-not-verified-wall', physicalPerimeterVerified: false },
@@ -427,15 +640,44 @@ export function buildScenery(map, options = {}) {
       for (const mesh of meshes.filter(m => m.userData.kind === 'bench')) { mesh.geometry = geometry; mesh.material = benchMaterial; mesh.computeBoundingSphere(); }
       this.importedBench = { geometry, material: benchMaterial };
     },
+    setNightLighting(emissiveBoost = 0) {
+      nightBoost = Math.max(0, Math.min(1, Number.isFinite(emissiveBoost) ? emissiveBoost : 0));
+      applyNightState();
+    },
     update(position) {
-      if (!position) return;
+      if (!position || !Number.isFinite(position.x) || !Number.isFinite(position.z)) return;
       for (const mesh of meshes) {
         const distance = Math.min(...mesh.userData.props.map(p =>
           p.start && p.end ? pointToSegmentDistance([position.x, position.z], p.start, p.end) : Math.hypot(p.x - position.x, p.z - position.z)
         ));
         // Hysteresis prevents small furniture flickering at the detail boundary.
-        const threshold = mesh.userData.kind === 'fence' ? 450 : mesh.userData.nearVisible ? 205 : 180;
-        mesh.visible = mesh.userData.nearVisible = distance < threshold;
+        const threshold = mesh.userData.kind === 'fence'
+          ? 450
+          : mesh.userData.kind === 'lamp'
+            ? (mesh.userData.nearVisible ? 360 : 340)
+            : (mesh.userData.nearVisible ? 205 : 180);
+        mesh.userData.nearVisible = distance < threshold;
+        mesh.visible = mesh.userData.isLampPool
+          ? (mesh.userData.nearVisible && nightBoost > 0.01)
+          : mesh.userData.nearVisible;
+      }
+      if (lampTips.length) {
+        const nearest = lampTips
+          .map((tip, idx) => ({ idx, distSq: (tip.x - position.x) ** 2 + (tip.z - position.z) ** 2 }))
+          .sort((a, b) => a.distSq - b.distSq);
+        activeLightCount = Math.min(pointLights.length, nearest.length);
+        for (let i = 0; i < pointLights.length; i++) {
+          if (i < activeLightCount) {
+            const tip = lampTips[nearest[i].idx];
+            pointLights[i].position.set(tip.x, tip.y, tip.z);
+            pointLights[i].intensity = nightBoost * 9.0;
+          } else {
+            pointLights[i].intensity = 0;
+          }
+        }
+      } else {
+        activeLightCount = 0;
+        for (const light of pointLights) light.intensity = 0;
       }
     },
     dispose() {
@@ -443,6 +685,10 @@ export function buildScenery(map, options = {}) {
       disposed = true;
       meshes.forEach(mesh => mesh.dispose());
       prototypes.forEach(g => g.dispose()); this.importedBench?.geometry.dispose(); this.importedBench?.material.dispose();
+      bulbGeometry?.dispose(); bulbMaterial?.dispose();
+      poolGeometry?.dispose(); poolMaterial?.dispose(); poolTexture?.dispose();
+      for (const light of pointLights) { light.dispose?.(); light.removeFromParent(); }
+      lightGroup.clear(); lightGroup.removeFromParent();
       collisionGroup.traverse(m => m.geometry?.dispose()); material.dispose(); colliderMaterial.dispose(); group.clear(); collisionGroup.clear();
     },
   };

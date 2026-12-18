@@ -15,7 +15,12 @@ const map = buildMapData(parseOsm(readFileSync(new URL('../public/data/map.osm',
 
 test('solid scenery is deterministic, capped, source-hub anchored and outside exclusion corridors', () => {
   const result = planScenery(map);
-  assert.deepEqual(result, planScenery(map)); assert.ok(result.length > 80 && result.length <= 240);
+  assert.deepEqual(result, planScenery(map)); assert.ok(result.length > 80 && result.length <= 340);
+  const lamps = result.filter(p => p.kind === 'lamp');
+  assert.ok(lamps.length >= 60, `expected expanded roadside/plaza lamps, got ${lamps.length}`);
+  const diana = (map.greens ?? []).find(g => /diana\s*chattar/i.test(g.name ?? ''));
+  assert.ok(diana, 'Diana Chattar should exist in map greens');
+  assert.ok(lamps.some(l => diana.polygons.some(poly => poly[0].some(pt => Math.hypot(pt[0] - l.x, pt[1] - l.z) < 40))), 'Diana Chattar area should have lamp coverage');
   for (const kind of Object.keys(PROP_DIMENSIONS)) assert.ok(result.some(p => p.kind === kind), kind);
   for (const p of result) {
     assert.equal(p.source, 'illustrative'); assert.ok(sceneryAllowed(p, map));
@@ -64,9 +69,31 @@ test('scenery remains a separate solid collider layer and nearby furniture uses 
   fenceMesh.geometry.computeBoundingBox();
   assert.ok(Math.abs(fenceMesh.geometry.boundingBox.min.y) < 1e-6, 'wall prototype rests cleanly at y=0');
   assert.ok(scenery.group.getObjectByName('scenery-fence-piers'), 'corner/interval masonry piers instanced');
+  const bulbMesh = scenery.group.getObjectByName('scenery-lamp-bulbs');
+  const poolMesh = scenery.group.getObjectByName('scenery-lamp-pools');
+  assert.ok(bulbMesh?.isInstancedMesh, 'lamp bulbs rendered as InstancedMesh');
+  assert.ok(poolMesh?.isInstancedMesh, 'lamp ground pools rendered as InstancedMesh');
+  assert.ok(scenery.lightGroup?.isGroup && scenery.lightGroup.name === 'scenery-lamp-lights');
+  const pointLights = scenery.lightGroup.children.filter(c => c.isPointLight);
+  assert.equal(pointLights.length, 5, '5 pooled PointLights');
+  scenery.setNightLighting(0);
+  assert.equal(bulbMesh.material.emissiveIntensity, 0);
+  assert.equal(poolMesh.visible, false);
+  assert.ok(pointLights.every(l => l.intensity === 0));
+  const lampTarget = scenery.obstacles.find(o => o.kind === 'lamp');
+  scenery.setNightLighting(1);
+  scenery.update(lampTarget);
+  assert.equal(bulbMesh.material.emissiveIntensity, 2.6);
+  assert.equal(poolMesh.material.opacity, 0.42);
+  assert.equal(poolMesh.visible, true);
+  assert.ok(pointLights.every(l => l.intensity === 9.0 && Math.abs(l.position.y - 3.85) < 1e-6));
+  const expectedTipX = lampTarget.x + Math.cos(lampTarget.yaw) * 0.48;
+  const expectedTipZ = lampTarget.z - Math.sin(lampTarget.yaw) * 0.48;
+  assert.ok(pointLights.some(l => Math.hypot(l.position.x - expectedTipX, l.position.z - expectedTipZ) < 1e-4), 'nearest PointLight snaps to lamp arm tip');
   scenery.update({ x: 10000, z: 10000 }); assert.ok(scenery.meshes.every(m => !m.visible));
   const p = scenery.obstacles[0]; scenery.update(p); assert.ok(scenery.meshes.some(m => m.visible));
   scenery.dispose();
+  assert.equal(scenery.lightGroup.children.length, 0);
 });
 
 test('surface and facade UVs retain metre-scaled texture coordinates without moving vertices', () => {

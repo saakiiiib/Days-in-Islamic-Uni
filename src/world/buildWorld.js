@@ -230,6 +230,7 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
   addCampusFoliage(mapData, group, materials, vegetation);
   const scenery = buildScenery(mapData, { vegetation, preparedProps: preparedData?.scenery });
   group.add(scenery.group);
+  if (scenery.lightGroup) group.add(scenery.lightGroup);
   const mainGate = buildMainGate({ mapData });
   group.add(mainGate.group);
   scenery.collisionGroup.add(mainGate.collisionGroup);
