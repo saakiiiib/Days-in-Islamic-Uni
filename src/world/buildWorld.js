@@ -79,7 +79,7 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
   const materials = {
     ground: standard(LAND_COLORS.ground, { roughness: 0.95, envMapIntensity: 0.22 }),
     pavement: standard(0xffffff, { vertexColors: true, roughness: 0.90, envMapIntensity: 0.28, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
-    asphalt: standard(0x2f3538, { roughness: 0.92, envMapIntensity: 0.22, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
+    asphalt: standard(0x2f3538, { roughness: 0.82, envMapIntensity: 0.22, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
     paths: standard(0xd3cebc, { roughness: 0.90, envMapIntensity: 0.28, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
     edges: standard(0xaeb5aa, { vertexColors: true, roughness: 0.90, envMapIntensity: 0.28, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
     building: standard(0xffffff, { vertexColors: true, roughness: 0.86, envMapIntensity: 0.35 }),

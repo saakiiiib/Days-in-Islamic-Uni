@@ -421,7 +421,7 @@ function prototype(kind) {
     for (const y of [.64, .78]) box(1.25, .1, .05, 0, y, -.24, wood);
   } else if (kind === 'lamp') {
     pole(.09, 4, 0, 2, 0, metal); box(.28, .12, .28, 0, .06, 0, 0x797b70);
-    box(.7, .07, .12, .28, 4.03, 0, metal); box(.38, .1, .22, .48, 3.98, 0, pale);
+    box(1.15, 0.07, 0.12, 0.52, 4.03, 0, metal); box(0.42, 0.10, 0.24, 1.05, 3.98, 0, pale);
   } else if (kind === 'cyclestand') {
     for (const x of [-.95, -.32, .32, .95]) { pole(.035, .7, x, .35, -.23, metal); pole(.035, .7, x, .35, .23, metal); box(.07, .07, .46, x, .73, 0, metal); }
     box(2.3, .06, .06, 0, .04, -.23, metal); box(2.3, .06, .06, 0, .04, .23, metal);
@@ -471,9 +471,9 @@ function createLampPoolTexture(size = 128) {
   if (!ctx) return null;
   const half = size * 0.5;
   const grad = ctx.createRadialGradient(half, half, 0, half, half, half);
-  grad.addColorStop(0.0, 'rgba(255, 224, 152, 1.0)');
-  grad.addColorStop(0.35, 'rgba(255, 204, 118, 0.58)');
-  grad.addColorStop(0.7, 'rgba(255, 184, 88, 0.18)');
+  grad.addColorStop(0.0, 'rgba(255, 228, 162, 1.0)');
+  grad.addColorStop(0.42, 'rgba(255, 206, 122, 0.68)');
+  grad.addColorStop(0.76, 'rgba(255, 184, 88, 0.24)');
   grad.addColorStop(1.0, 'rgba(255, 184, 88, 0.0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
@@ -555,11 +555,11 @@ export function buildScenery(map, options = {}) {
 
   const lampProps = props.filter(p => p.kind === 'lamp');
   const lampTips = lampProps.map(p => {
-    const [x, z] = transformPoint(p.x, p.z, p.yaw, 0.48, 0);
-    return { x, y: 3.85, z };
+    const [x, z] = transformPoint(p.x, p.z, p.yaw, 2.2, 0);
+    return { x, y: 3.75, z };
   });
-  const pointLights = Array.from({ length: 5 }, (_, idx) => {
-    const light = new THREE.PointLight(0xffc978, 0, 26, 1.7);
+  const pointLights = Array.from({ length: 10 }, (_, idx) => {
+    const light = new THREE.PointLight(0xffcf82, 0, 38, 1.45);
     light.name = `scenery-lamp-point-${idx}`;
     if (lampTips[idx]) light.position.set(lampTips[idx].x, lampTips[idx].y, lampTips[idx].z);
     lightGroup.add(light);
@@ -572,7 +572,7 @@ export function buildScenery(map, options = {}) {
   let activeLightCount = Math.min(pointLights.length, lampTips.length);
 
   if (lampProps.length) {
-    bulbGeometry = new THREE.BoxGeometry(0.32, 0.025, 0.18).translate(0.48, 3.92, 0);
+    bulbGeometry = new THREE.BoxGeometry(0.36, 0.03, 0.20).translate(1.05, 3.92, 0);
     bulbMaterial = new THREE.MeshStandardMaterial({
       color: 0xfff0c8,
       emissive: 0xffc864,
@@ -587,7 +587,7 @@ export function buildScenery(map, options = {}) {
     bulbMesh.userData.nearVisible = true;
 
     poolTexture = createLampPoolTexture();
-    poolGeometry = new THREE.PlaneGeometry(9.5, 9.5).rotateX(-Math.PI / 2).translate(0.48, 0.06, 0);
+    poolGeometry = new THREE.PlaneGeometry(15.0, 13.0).rotateX(-Math.PI / 2).translate(3.2, 0.145, 0);
     poolMaterial = new THREE.MeshBasicMaterial({
       color: 0xffd28a,
       map: poolTexture,
@@ -595,10 +595,13 @@ export function buildScenery(map, options = {}) {
       depthWrite: false,
       transparent: true,
       opacity: 0,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     });
     poolMesh = new THREE.InstancedMesh(poolGeometry, poolMaterial, lampProps.length);
     poolMesh.name = 'scenery-lamp-pools';
-    poolMesh.renderOrder = 2;
+    poolMesh.renderOrder = 5;
     poolMesh.visible = false;
     poolMesh.userData.kind = 'lamp';
     poolMesh.userData.isLampPool = true;
@@ -620,10 +623,10 @@ export function buildScenery(map, options = {}) {
   }
 
   function applyNightState() {
-    if (bulbMaterial) bulbMaterial.emissiveIntensity = nightBoost * 2.6;
-    if (poolMaterial) poolMaterial.opacity = nightBoost * 0.42;
+    if (bulbMaterial) bulbMaterial.emissiveIntensity = nightBoost * 3.0;
+    if (poolMaterial) poolMaterial.opacity = nightBoost * 0.72;
     if (poolMesh) poolMesh.visible = poolMesh.userData.nearVisible && nightBoost > 0.01;
-    const lightIntensity = nightBoost * 9.0;
+    const lightIntensity = nightBoost * 62.0;
     for (let i = 0; i < pointLights.length; i++) {
       pointLights[i].intensity = i < activeLightCount ? lightIntensity : 0;
     }
@@ -670,7 +673,7 @@ export function buildScenery(map, options = {}) {
           if (i < activeLightCount) {
             const tip = lampTips[nearest[i].idx];
             pointLights[i].position.set(tip.x, tip.y, tip.z);
-            pointLights[i].intensity = nightBoost * 9.0;
+            pointLights[i].intensity = nightBoost * 62.0;
           } else {
             pointLights[i].intensity = 0;
           }

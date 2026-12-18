@@ -75,7 +75,7 @@ test('scenery remains a separate solid collider layer and nearby furniture uses 
   assert.ok(poolMesh?.isInstancedMesh, 'lamp ground pools rendered as InstancedMesh');
   assert.ok(scenery.lightGroup?.isGroup && scenery.lightGroup.name === 'scenery-lamp-lights');
   const pointLights = scenery.lightGroup.children.filter(c => c.isPointLight);
-  assert.equal(pointLights.length, 5, '5 pooled PointLights');
+  assert.equal(pointLights.length, 10, '10 pooled PointLights');
   scenery.setNightLighting(0);
   assert.equal(bulbMesh.material.emissiveIntensity, 0);
   assert.equal(poolMesh.visible, false);
@@ -83,12 +83,13 @@ test('scenery remains a separate solid collider layer and nearby furniture uses 
   const lampTarget = scenery.obstacles.find(o => o.kind === 'lamp');
   scenery.setNightLighting(1);
   scenery.update(lampTarget);
-  assert.equal(bulbMesh.material.emissiveIntensity, 2.6);
-  assert.equal(poolMesh.material.opacity, 0.42);
+  assert.equal(bulbMesh.material.emissiveIntensity, 3.0);
+  assert.equal(poolMesh.material.opacity, 0.72);
+  assert.equal(poolMesh.material.polygonOffset, true);
   assert.equal(poolMesh.visible, true);
-  assert.ok(pointLights.every(l => l.intensity === 9.0 && Math.abs(l.position.y - 3.85) < 1e-6));
-  const expectedTipX = lampTarget.x + Math.cos(lampTarget.yaw) * 0.48;
-  const expectedTipZ = lampTarget.z - Math.sin(lampTarget.yaw) * 0.48;
+  assert.ok(pointLights.every(l => l.intensity === 62.0 && Math.abs(l.position.y - 3.75) < 1e-6));
+  const expectedTipX = lampTarget.x + Math.cos(lampTarget.yaw) * 2.2;
+  const expectedTipZ = lampTarget.z - Math.sin(lampTarget.yaw) * 2.2;
   assert.ok(pointLights.some(l => Math.hypot(l.position.x - expectedTipX, l.position.z - expectedTipZ) < 1e-4), 'nearest PointLight snaps to lamp arm tip');
   scenery.update({ x: 10000, z: 10000 }); assert.ok(scenery.meshes.every(m => !m.visible));
   const p = scenery.obstacles[0]; scenery.update(p); assert.ok(scenery.meshes.some(m => m.visible));
