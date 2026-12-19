@@ -149,16 +149,10 @@ test('applyWaveAPhotoEnhancements applies Wave A without mutating colliders/coor
   const waveA = await applyWaveAPhotoEnhancements(world, assetLoader, { mapData });
   assert.ok(waveA, 'waveA resources returned');
 
-  // 1. Main Gate decals & height budget
+  // 1. Main Gate v4 GLB slot & height budget (legacy procedural decals replaced by GLB)
   const gateRig = world.mainGate.group.getObjectByName('main-gate-rig');
-  const graffitiMesh = gateRig.getObjectByName('graffiti-decal');
-  const kalimaMesh = gateRig.getObjectByName('rooftop-kalima-calligraphy');
-  const signMesh = gateRig.getObjectByName('central-signboard');
-  assert.equal(graffitiMesh.visible, true);
-  assert.ok(graffitiMesh.material.map);
-  assert.ok(kalimaMesh.material.map);
-  assert.ok(signMesh.material.map);
-  assert.equal(signMesh.material.color.getHex(), 0xffffff);
+  assert.equal(gateRig.userData.usesGlbModel, true);
+  assert.ok(gateRig.getObjectByName('main-gate-glb-slot'));
 
   world.mainGate.group.updateMatrixWorld(true);
   const gateBox = new THREE.Box3().setFromObject(world.mainGate.group);

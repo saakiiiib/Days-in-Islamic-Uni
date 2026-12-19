@@ -253,20 +253,11 @@ function applyLighting() {
     world.materials.windows.emissiveIntensity = config.timeOfDay === 'night' ? 0.45 : emissiveBoost * 0.28;
   }
   world?.scenery?.setNightLighting?.(emissiveBoost);
+  if (world?.mainGate?.applyTimeOfDay) {
+    world.mainGate.applyTimeOfDay(config);
+  }
   const gateGroup = world?.mainGate?.group;
   if (gateGroup) {
-    const uplights = gateGroup.getObjectByName('warm-uplights');
-    if (uplights?.material) uplights.material.emissiveIntensity = 1.2 + emissiveBoost * 2.4;
-    const kalima = gateGroup.getObjectByName('rooftop-kalima-calligraphy');
-    if (kalima?.material) kalima.material.emissiveIntensity = 0.25 + emissiveBoost * 1.1;
-    for (const lightName of ['gate-arch-light-left', 'gate-arch-light-right', 'gate-interior-arch-light-left', 'gate-interior-arch-light-right']) {
-      const archLight = gateGroup.getObjectByName(lightName);
-      if (archLight) archLight.intensity = 1.2 + emissiveBoost * 52.0;
-    }
-    for (const lightName of ['gate-pavilion-light', 'gate-interior-pavilion-light']) {
-      const pavilionLight = gateGroup.getObjectByName(lightName);
-      if (pavilionLight) pavilionLight.intensity = 1.0 + emissiveBoost * 42.0;
-    }
     for (const lightName of [
       'gate-approach-ext-near',
       'gate-approach-ext-left',
@@ -509,6 +500,20 @@ async function initialize() {
     startupStage = 'materials';
     progress('Finishing opening-view materials…', latestAssetProgress);
     const iuAssetLoader = new IUCampusAssetLoader({ renderer });
+    if (typeof world.mainGate?.loadExternalModel === 'function') {
+      canvas.dataset.gateSource = 'loading';
+      world.mainGate.loadExternalModel({
+        baseURL: import.meta.env.BASE_URL,
+        onLoad: () => {
+          canvas.dataset.gateSource = 'glb-v4';
+          gateFrameDirty = true;
+          if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
+        },
+        onError: () => {
+          canvas.dataset.gateSource = 'fallback';
+        },
+      });
+    }
     const centralMosqueModel = world.landmarkModels?.find(m => m.diagnostics?.osmId === '1317423259' && typeof m.loadExternalModel === 'function');
     if (centralMosqueModel) {
       canvas.dataset.buildMarker = 'mosque-v6';

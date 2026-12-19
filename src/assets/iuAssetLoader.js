@@ -19,7 +19,7 @@ export class IUCampusAssetLoader {
   constructor(options = {}) {
     this.baseUrl = (options.baseUrl ?? defaultTexturesBaseUrl()).replace(/\/+$/, '');
     this.renderer = options.renderer;
-    this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
+    this.fetchImpl = options.fetchImpl ?? (typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : undefined);
     this.textureLoader = options.textureLoader ?? new THREE.TextureLoader();
     this.textureCache = new Map();
 

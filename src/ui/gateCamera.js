@@ -1,9 +1,9 @@
 import { MathUtils, PerspectiveCamera, Vector3 } from 'three';
 import { MAIN_GATE_CONFIG } from '../world/mainGate.js';
 
-// Includes the full 20.4 m cornice, 10.725 m crown, pillar feet and crest island.
+// Includes the full 27.6 m v4 cornice/pedestrian wings, 8.35 m crown, piers and planter rail.
 // These are architecture bounds, independent of the student spawn or road boundary.
-const GATE_BOUNDS = { minX: -10.3, maxX: 10.3, minY: -.1, maxY: 10.85, minZ: -1.2, maxZ: 3.4 };
+const GATE_BOUNDS = { minX: -13.9, maxX: 13.9, minY: -.1, maxY: 8.55, minZ: -2.8, maxZ: 5.0 };
 const SAFE_FRAME = .84;
 const UP = new Vector3(0, 1, 0);
 
@@ -12,7 +12,7 @@ export class GateMenuCamera {
   constructor(config = MAIN_GATE_CONFIG) {
     this.camera = new PerspectiveCamera(45, 1, .08, 2200);
     this.camera.name = 'main-gate-menu-camera';
-    this.target = new Vector3(0, 5.1, .4);
+    this.target = new Vector3(0, 4.1, 1.0);
     this.outward = new Vector3(0, .11, 1).normalize();
     this.offsets = [];
     const vertical = new Vector3().crossVectors(this.outward, new Vector3(1, 0, 0));

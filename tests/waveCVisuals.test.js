@@ -218,9 +218,9 @@ test('applyWaveCPhotoEnhancements attaches transit props, skybox, dusk/night mod
   assert.ok(resources.overlayGroup.getObjectByName('electric-campus-shuttle-1'));
   assert.ok(resources.overlayGroup.getObjectByName('bangladeshi-cycle-van-1'));
 
-  // Verify skybox & daytime mode
+  // Verify skybox & daytime mode (Main Gate v4 GLB drives its own night glow via mainGate.applyTimeOfDay)
   assert.ok(scene.background?.isTexture, 'Daytime mode binds equirectangular 360 skybox');
-  assert.ok(loader.nightMaterials.length >= 3, 'Main Gate, Library & Auditorium night materials registered');
+  assert.ok(loader.nightMaterials.length >= 2, 'Library & Auditorium night materials registered');
   assert.ok(loader.nightMaterials.every((m) => m.emissiveIntensity === 0.0));
 
   // Switch to Dusk -> lake dusk calibration & 0.55 emissive

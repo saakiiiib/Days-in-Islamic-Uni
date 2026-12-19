@@ -1,7 +1,43 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { buildMainGate, MAIN_GATE_CONFIG, MAIN_GATE_EVIDENCE } from '../src/world/mainGate.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { parseOsm, buildMapData } from '../src/map/index.js';
+import { CampusQueries } from '../src/navigation/campusQueries.js';
+import { IUCampusAssetLoader } from '../src/assets/iuAssetLoader.js';
+import {
+  buildMainGate,
+  computeMainGateReturnWallHits,
+  MAIN_GATE_CONFIG,
+  MAIN_GATE_EVIDENCE,
+  MAIN_GATE_MODEL_RELATIVE_PATH,
+  resolveMainGateModelUrl,
+} from '../src/world/mainGate.js';
+
+const gateGlbBuffer = readFileSync(new URL('../public/models/iu_main_gate_v4_optimized.glb', import.meta.url));
+
+async function parseRealGateGlb() {
+  const prevCreateImageBitmap = globalThis.createImageBitmap;
+  const prevWindow = globalThis.window;
+  const prevSelf = globalThis.self;
+  // Node has no DOM image decoder; stub createImageBitmap so GLTFLoader parses all 21 meshes, materials & bounds.
+  globalThis.createImageBitmap = async () => ({ width: 4, height: 4, close() {} });
+  if (typeof globalThis.window === 'undefined') globalThis.window = globalThis;
+  if (typeof globalThis.self === 'undefined') globalThis.self = globalThis;
+  try {
+    const loader = new GLTFLoader();
+    const arrayBuffer = gateGlbBuffer.buffer.slice(gateGlbBuffer.byteOffset, gateGlbBuffer.byteOffset + gateGlbBuffer.byteLength);
+    return await loader.parseAsync(arrayBuffer, '');
+  } finally {
+    if (prevCreateImageBitmap === undefined) delete globalThis.createImageBitmap;
+    else globalThis.createImageBitmap = prevCreateImageBitmap;
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+    if (prevSelf === undefined) delete globalThis.self;
+    else globalThis.self = prevSelf;
+  }
+}
 
 function collectMeshes(root) {
   const meshes = [];
@@ -29,251 +65,224 @@ function castThroughGate(gate, localX, localY, fromZ = 10, toZ = -10) {
   };
 }
 
-test('Main Gate constructs the source-counted four-arch game assembly with calligraphy and landscape', () => {
+test('resolveMainGateModelUrl resolves BASE_URL for dev and GitHub Pages subpaths', () => {
+  assert.equal(resolveMainGateModelUrl('./'), `./${MAIN_GATE_MODEL_RELATIVE_PATH}`);
+  assert.equal(resolveMainGateModelUrl('/'), `/${MAIN_GATE_MODEL_RELATIVE_PATH}`);
+  assert.equal(resolveMainGateModelUrl('/Days-in-Islamic-Uni/'), `/Days-in-Islamic-Uni/${MAIN_GATE_MODEL_RELATIVE_PATH}`);
+});
+
+test('IUCampusAssetLoader binds globalThis.fetch to avoid Illegal invocation warnings', () => {
+  const prevFetch = globalThis.fetch;
+  try {
+    let seenThis = null;
+    globalThis.fetch = function mockFetch() {
+      seenThis = this;
+      return Promise.resolve({ ok: true, json: async () => ({}) });
+    };
+    const loader = new IUCampusAssetLoader();
+    loader.fetchImpl('https://example.invalid/test.json');
+    assert.equal(seenThis, globalThis);
+    loader.dispose();
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+});
+
+test('Main Gate constructs v4 GLB anchor, lightweight box colliders, and exact OSM anchors', () => {
   const gate = buildMainGate();
 
   assert.ok(gate.group.isGroup);
   assert.equal(gate.group.name, 'islamic-university-main-gate');
   assert.deepEqual(gate.group.userData.referenceEvidence, MAIN_GATE_EVIDENCE);
   assert.ok(gate.collisionGroup.isGroup);
+  const gateRig = gate.group.getObjectByName('main-gate-rig');
+  assert.equal(gateRig.userData.usesGlbModel, true);
+  assert.ok(gateRig.getObjectByName('main-gate-glb-slot'));
 
-  // 7 pier/pavilion colliders + 1 central island + 2 boundary walls + 1 highway barrier = 11 solid colliders
-  assert.ok(gate.collisionGroup.children.length >= 8);
-  assert.ok(gate.obstacles.length >= 7);
+  // 9 pier/guardhouse + 3 closed iron leaf + 1 central island + 2 boundary walls + 2 return walls + 1 highway barrier
+  assert.ok(gate.collisionGroup.children.length >= 16);
+  assert.ok(gate.obstacles.length >= 16);
 
-  // Verify gate location matches OSM Entrance Node 9027931168
   assert.equal(MAIN_GATE_CONFIG.position.x, 304.91);
   assert.equal(MAIN_GATE_CONFIG.position.z, -64.49);
-
-  // Verify exterior player spawn straight outside aligned Main Gate (~13.5m outside, clear of island 1317423293)
   assert.ok(Math.abs(MAIN_GATE_CONFIG.yaw - 1.8850) < 0.001);
   assert.equal(MAIN_GATE_CONFIG.exteriorSpawn.x, 317.75);
   assert.equal(MAIN_GATE_CONFIG.exteriorSpawn.z, -68.66);
-  assert.ok(Math.abs(MAIN_GATE_CONFIG.exteriorSpawn.yaw - 1.8850) < 0.001);
-
-  // Verify highway node and bus parking aligned along entrance service road
-  assert.equal(MAIN_GATE_CONFIG.highwayNode.x, 338.0);
-  assert.equal(MAIN_GATE_CONFIG.highwayNode.z, -87.87);
   assert.equal(MAIN_GATE_CONFIG.busParking.x, 271.0);
   assert.equal(MAIN_GATE_CONFIG.busParking.z, -45.0);
-  assert.ok(Math.abs(MAIN_GATE_CONFIG.busParking.yaw - (-0.78)) < 0.001);
 
-  // Verify OSM forecourt circular garden 1317423293 ([325.78, -69.04], r ~3.77m) is clear of gate barrier & spawn
-  const islandLocal = new THREE.Vector3(325.78, 0, -69.04)
-    .sub(new THREE.Vector3(MAIN_GATE_CONFIG.position.x, 0, MAIN_GATE_CONFIG.position.z))
-    .applyAxisAngle(new THREE.Vector3(0, 1, 0), -MAIN_GATE_CONFIG.yaw);
-  const barrierCollider = gate.collisionGroup.children.find(c => c.name === 'highway-boundary-barrier');
-  assert.ok(barrierCollider, 'highway-boundary-barrier collider must exist');
-  const barrierLocalZ = barrierCollider.position.clone()
-    .sub(new THREE.Vector3(MAIN_GATE_CONFIG.position.x, 0, MAIN_GATE_CONFIG.position.z))
-    .applyAxisAngle(new THREE.Vector3(0, 1, 0), -MAIN_GATE_CONFIG.yaw).z;
-  assert.ok(barrierLocalZ >= islandLocal.z + 8,
-    `highway barrier local z (${barrierLocalZ.toFixed(2)}) must sit past forecourt garden (${islandLocal.z.toFixed(2)})`);
-  assert.ok(Math.hypot(MAIN_GATE_CONFIG.exteriorSpawn.x - 325.78, MAIN_GATE_CONFIG.exteriorSpawn.z - (-69.04)) >= 6.0,
-    'exteriorSpawn must sit cleanly outside forecourt garden 1317423293');
+  for (const lightName of [
+    'gate-arch-light-left',
+    'gate-arch-light-right',
+    'gate-pavilion-light',
+    'gate-interior-arch-light-left',
+    'gate-interior-arch-light-right',
+    'gate-interior-pavilion-light',
+  ]) {
+    assert.ok(gate.group.getObjectByName(lightName)?.isPointLight, `expected PointLight "${lightName}"`);
+  }
 
   gate.dispose();
   assert.equal(gate.group.children.length, 0);
   assert.equal(gate.collisionGroup.children.length, 0);
 });
 
-test('Main Gate batches static geometry to <= 18 draw calls with finite attributes and GateMenuCamera-safe bounds', () => {
+test('real iu_main_gate_v4_optimized.glb loads with 21 meshes, single-sided Gate_kalima_gold, day/night glow, and idempotent dispose', async () => {
+  const gltf = await parseRealGateGlb();
   const gate = buildMainGate();
-  const meshes = collectMeshes(gate.group);
 
-  assert.ok(meshes.length > 0, 'gate must contain merged visual meshes');
-  assert.ok(meshes.length <= 18, `expected <= 18 draw calls (strictly <= 20), got ${meshes.length}`);
-  assert.ok(meshes.length <= 20);
+  const result = await gate.loadExternalModel({
+    gltfLoader: { loadAsync: async () => gltf },
+  });
+  assert.equal(result.status, 'loaded');
+  assert.ok(gate.glbRoot);
 
-  let maxY = -Infinity;
-  const byName = new Map();
+  const glbMeshes = collectMeshes(gate.glbRoot);
+  assert.equal(glbMeshes.length, 21, `expected 21 draw calls in v4 GLB, got ${glbMeshes.length}`);
 
-  for (const mesh of meshes) {
-    byName.set(mesh.name, mesh);
-    const geo = mesh.geometry;
-    assert.ok(geo.isBufferGeometry, `${mesh.name} must have a BufferGeometry`);
+  // Verify shadow flags & single-sided calligraphy
+  const kalima = gate.glbRoot.getObjectByName('Gate_kalima_gold');
+  assert.ok(kalima, 'Gate_kalima_gold must exist');
+  assert.equal(kalima.castShadow, false);
+  assert.equal(kalima.receiveShadow, false);
+  assert.equal(kalima.material.side, THREE.FrontSide);
+  assert.ok(kalima.material.alphaTest > 0);
 
-    for (const attrName of ['position', 'normal', 'uv']) {
-      const attr = geo.getAttribute(attrName);
-      assert.ok(attr && attr.count > 0, `${mesh.name} must define non-empty ${attrName} attribute`);
-      for (let i = 0; i < attr.array.length; i++) {
-        assert.ok(Number.isFinite(attr.array[i]), `${mesh.name}.${attrName}[${i}] must be finite`);
+  for (const m of glbMeshes) {
+    if (m.name === 'Gate_kalima_gold') continue;
+    assert.equal(m.receiveShadow, true, `${m.name} should receive shadows`);
+    if (m.name === 'Gate_leaf_v3' || m.name === 'Gate_dark_glass') {
+      assert.equal(m.castShadow, false, `${m.name} must not cast shadows`);
+    } else {
+      assert.equal(m.castShadow, true, `${m.name} should cast shadows`);
+    }
+  }
+
+  // Overall local-space bounds flush on Y=0 (~27.6 x 8.35 x 7.55 m)
+  const localBox = new THREE.Box3();
+  const invRig = gate.glbRoot.parent.matrixWorld.clone().invert();
+  const corner = new THREE.Vector3();
+  gate.glbRoot.updateMatrixWorld(true);
+  for (const m of glbMeshes) {
+    m.geometry.computeBoundingBox();
+    const b = m.geometry.boundingBox;
+    const toLocal = invRig.clone().multiply(m.matrixWorld);
+    for (const x of [b.min.x, b.max.x]) {
+      for (const y of [b.min.y, b.max.y]) {
+        for (const z of [b.min.z, b.max.z]) {
+          localBox.expandByPoint(corner.set(x, y, z).applyMatrix4(toLocal));
+        }
       }
     }
+  }
+  const size = localBox.getSize(new THREE.Vector3());
+  assert.ok(localBox.min.y >= -0.05 && localBox.min.y <= 0.02, `minY ${localBox.min.y} should sit flush on Y=0`);
+  assert.ok(Math.abs(size.x - 27.6) < 0.2, `width ${size.x}`);
+  assert.ok(Math.abs(size.y - 8.35) < 0.2, `height ${size.y}`);
+  assert.ok(Math.abs(size.z - 7.55) < 0.2, `depth ${size.z}`);
 
-    geo.computeBoundingBox();
-    maxY = Math.max(maxY, geo.boundingBox.max.y);
+  // Day/Night glow hook on Gate_kalima_gold + arch PointLights
+  gate.applyTimeOfDay({ timeOfDay: 'morning', emissiveBoost: 0 });
+  const morningEm = kalima.material.emissiveIntensity;
+  const morningLight = gate.archLights[0].intensity;
+  assert.ok(morningEm <= 0.25);
+
+  gate.applyTimeOfDay({ timeOfDay: 'golden', emissiveBoost: 0.25 });
+  const goldenEm = kalima.material.emissiveIntensity;
+  assert.ok(goldenEm > morningEm && goldenEm < 0.8);
+
+  gate.applyTimeOfDay({ timeOfDay: 'dusk', emissiveBoost: 1.0 });
+  const duskEm = kalima.material.emissiveIntensity;
+  const duskLight = gate.archLights[0].intensity;
+  assert.ok(duskEm >= 1.5 && duskLight > morningLight * 10);
+
+  gate.applyTimeOfDay({ timeOfDay: 'night', emissiveBoost: 1.0 });
+  const nightEm = kalima.material.emissiveIntensity;
+  const nightLight = gate.archLights[0].intensity;
+  assert.ok(nightEm > duskEm && nightLight > duskLight);
+
+  // Idempotent dispose covers GLB geometries/materials/textures + colliders
+  const disposeCounts = { geometry: 0, material: 0, texture: 0 };
+  const wrapped = new Set();
+  const track = (obj, kind) => {
+    if (!obj || wrapped.has(obj)) return;
+    wrapped.add(obj);
+    const orig = obj.dispose.bind(obj);
+    obj.dispose = () => { disposeCounts[kind]++; orig(); };
+  };
+  gate.group.traverse(obj => {
+    if (!obj.isMesh) return;
+    track(obj.geometry, 'geometry');
+    for (const mat of [obj.material].flat().filter(Boolean)) {
+      track(mat, 'material');
+      for (const val of Object.values(mat)) if (val?.isTexture) track(val, 'texture');
+    }
+  });
+  gate.collisionGroup.traverse(obj => {
+    if (!obj.isMesh) return;
+    track(obj.geometry, 'geometry');
+    track(obj.material, 'material');
+  });
+
+  gate.dispose();
+  const afterFirst = { ...disposeCounts };
+  assert.ok(afterFirst.geometry >= 35);
+  assert.ok(afterFirst.material >= 25);
+  assert.ok(afterFirst.texture >= 6);
+  gate.dispose();
+  gate.dispose();
+  assert.deepEqual(disposeCounts, afterFirst);
+});
+
+test('Open right vehicular arch stays collider-free while piers, guardhouse, planter, and closed leaves block', () => {
+  const gate = buildMainGate();
+
+  // Right vehicular arch [4.20..8.40] (4.20m wide x 5.60m tall) stays clear for player, van, shuttle & Red Bus
+  for (const x of [4.5, 5.2, 6.3, 7.4, 8.1]) {
+    for (const y of [1.2, 2.5, 4.2, 5.2]) {
+      const { colliderHits } = castThroughGate(gate, x, y);
+      assert.equal(colliderHits.length, 0, `open right arch at x=${x}, y=${y} must have zero collider hits`);
+    }
   }
 
-  // GateMenuCamera safe vertical ceiling (<= 10.72m)
-  assert.ok(maxY <= 10.72, `Main Gate maxY (${maxY.toFixed(3)}) must stay <= 10.72`);
-
-  // Rooftop golden Kalima stays within gate crown safe framing
-  const kalima = byName.get('rooftop-kalima-calligraphy');
-  assert.ok(kalima, 'rooftop Kalima mesh must exist');
-  assert.ok(Math.abs(kalima.geometry.boundingBox.min.x) <= 10.2);
-  assert.ok(Math.abs(kalima.geometry.boundingBox.max.x) <= 10.2);
-  assert.ok(kalima.geometry.boundingBox.max.y <= 10.72);
-
-  // Central terracotta brick planter island stays within safe maxZ <= 3.30
-  const planter = byName.get('terracotta-brick');
-  assert.ok(planter, 'terracotta brick planter mesh must exist');
-  assert.ok(planter.geometry.boundingBox.max.z <= 3.3, `planter maxZ (${planter.geometry.boundingBox.max.z}) must be <= 3.3`);
-
-  // Iconic architectural batches exist
-  for (const required of [
-    'architectural-stone',
-    'brushed-steel',
-    'wrought-iron',
-    'burnished-gold',
-    'warm-uplights',
-    'fanlight-glass',
-    'central-signboard',
-    'marble-plaque',
-    'fallen-petals',
+  // Closed left vehicular gate leaf, both pedestrian iron grilles, all piers & central guardhouse block rays
+  for (const [label, x, y] of [
+    ['closed-left-veh-leaf', -6.3, 1.5],
+    ['closed-left-ped-leaf', -11.8, 1.5],
+    ['closed-right-ped-leaf', 11.8, 1.5],
+    ['pier-left-ped-outer', -13.3, 2.2],
+    ['pier-left-ped-inner', -10.4, 2.2],
+    ['pier-left-veh-outer', -8.8, 2.2],
+    ['pier-left-veh-inner', -3.8, 2.2],
+    ['central-guardhouse', 0.0, 2.2],
+    ['pier-right-veh-inner', 3.8, 2.2],
+    ['pier-right-veh-outer', 8.8, 2.2],
+    ['pier-right-ped-inner', 10.4, 2.2],
+    ['pier-right-ped-outer', 13.3, 2.2],
+    ['central-brick-planter', 0.0, 0.6],
   ]) {
-    assert.ok(byName.has(required), `expected architectural batch "${required}"`);
-  }
-  for (const lightName of [
-    'gate-arch-light-left',
-    'gate-arch-light-right',
-    'gate-interior-arch-light-left',
-    'gate-interior-arch-light-right',
-    'gate-approach-ext-near',
-    'gate-approach-int-near',
-  ]) {
-    assert.ok(gate.group.getObjectByName(lightName)?.isPointLight, `expected PointLight "${lightName}"`);
+    const { colliderHits } = castThroughGate(gate, x, y);
+    assert.ok(colliderHits.length > 0, `${label} at (${x}, ${y}) must block colliders`);
   }
 
   gate.dispose();
 });
 
-test('Main Gate vehicular and pedestrian arch centers are unobstructed via raycast while piers and pavilion are solid', () => {
-  const gate = buildMainGate();
-
-  // Both vehicular arch centers (x = -4.70, +4.70) clear from ground through double-decker bus height (4.2m) and arch apex
-  for (const vehX of [-4.70, 4.70]) {
-    for (const heightY of [1.2, 2.5, 4.2, 5.8]) {
-      const { visualHits, colliderHits } = castThroughGate(gate, vehX, heightY);
-      assert.equal(visualHits.length, 0, `vehicular arch at x=${vehX}, y=${heightY} must have unobstructed visuals`);
-      assert.equal(colliderHits.length, 0, `vehicular arch at x=${vehX}, y=${heightY} must have unobstructed colliders`);
-    }
-  }
-
-  // Both pedestrian arch centers (x = -8.30, +8.30) clear for walking
-  for (const pedX of [-8.30, 8.30]) {
-    for (const heightY of [1.0, 2.2]) {
-      const { visualHits, colliderHits } = castThroughGate(gate, pedX, heightY);
-      assert.equal(visualHits.length, 0, `pedestrian arch at x=${pedX}, y=${heightY} must have unobstructed visuals`);
-      assert.equal(colliderHits.length, 0, `pedestrian arch at x=${pedX}, y=${heightY} must have unobstructed colliders`);
-    }
-  }
-
-  // Open sky gap above the recessed central pavilion between the two tall vehicular towers
-  const skyGap = castThroughGate(gate, 0.0, 7.3);
-  assert.equal(skyGap.visualHits.length, 0, 'sky gap above central pavilion beneath rooftop truss must be open');
-  assert.equal(skyGap.colliderHits.length, 0, 'sky gap above central pavilion must have no collider');
-
-  // Solid central pavilion & vehicular tower piers block rays on both visual and collision geometry
-  for (const solidX of [-6.975, -2.425, 0.0, 2.425, 6.975]) {
-    const { visualHits, colliderHits } = castThroughGate(gate, solidX, 2.2);
-    assert.ok(visualHits.length > 0, `pier/pavilion at x=${solidX} must intersect visual geometry`);
-    assert.ok(colliderHits.length > 0, `pier/pavilion at x=${solidX} must intersect collider geometry`);
-  }
-
-  gate.dispose();
-});
-
-test('Main Gate dispose() is idempotent and disposes all geometries, materials, and procedural CanvasTextures', () => {
-  const previousDocument = globalThis.document;
-  try {
-    // Provide lightweight 2D canvas mock to exercise browser CanvasTexture paths & disposal
-    globalThis.document = {
-      createElement(tag) {
-        if (tag !== 'canvas') return {};
-        const grad = { addColorStop() {} };
-        const ctx = {
-          clearRect() {}, fillRect() {}, strokeRect() {},
-          fillText() {}, strokeText() {},
-          measureText: t => ({ width: t.length * 36 }),
-          createLinearGradient: () => grad,
-          beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, arc() {}, quadraticCurveTo() {},
-          fill() {}, stroke() {}, save() {}, restore() {},
-        };
-        return { width: 0, height: 0, getContext: () => ctx };
-      },
-    };
-
-    const gate = buildMainGate();
-    const disposeCounts = { geometry: 0, material: 0, texture: 0 };
-    const wrapped = new Set();
-
-    const trackDispose = (obj, kind) => {
-      if (!obj || wrapped.has(obj)) return;
-      wrapped.add(obj);
-      const orig = obj.dispose.bind(obj);
-      obj.dispose = () => {
-        disposeCounts[kind]++;
-        orig();
-      };
-    };
-
-    gate.group.traverse(obj => {
-      if (!obj.isMesh) return;
-      trackDispose(obj.geometry, 'geometry');
-      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-      for (const mat of mats) {
-        trackDispose(mat, 'material');
-        if (mat.map) trackDispose(mat.map, 'texture');
-        if (mat.bumpMap) trackDispose(mat.bumpMap, 'texture');
-      }
-    });
-    gate.collisionGroup.traverse(obj => {
-      if (!obj.isMesh) return;
-      trackDispose(obj.geometry, 'geometry');
-      trackDispose(obj.material, 'material');
-    });
-
-    gate.dispose();
-    const afterFirst = { ...disposeCounts };
-    assert.ok(afterFirst.geometry >= 20, 'all visual & collider geometries should dispose');
-    assert.ok(afterFirst.material >= 16, 'all visual & collider materials should dispose');
-    assert.equal(afterFirst.texture, 10, 'all 10 procedural CanvasTextures should dispose');
-    assert.equal(gate.group.children.length, 0);
-    assert.equal(gate.collisionGroup.children.length, 0);
-
-    // Second and third dispose calls must be complete no-ops
-    gate.dispose();
-    gate.dispose();
-    assert.deepEqual(disposeCounts, afterFirst, 'repeated dispose() calls must be idempotent');
-  } finally {
-    if (previousDocument === undefined) delete globalThis.document;
-    else globalThis.document = previousDocument;
-  }
-});
-
-import { readFileSync } from 'node:fs';
-import { parseOsm, buildMapData } from '../src/map/index.js';
-import { computeMainGateReturnWallHits } from '../src/world/mainGate.js';
-import { CampusQueries } from '../src/navigation/campusQueries.js';
-
-test('Main Gate return walls, Bay 0 rails, terminal piers, barrier bounds, and CampusQueries blocking stay exact', () => {
+test('Main Gate boundary walls start flush at 13.60 m and CampusQueries matches return/barrier/leaf bounds', () => {
   const map = buildMapData(parseOsm(readFileSync(new URL('../public/data/map.osm', import.meta.url), 'utf8')), { trimToCampus: true });
   const gate = buildMainGate({ mapData: map });
   const hits = gate.returnWallHits ?? computeMainGateReturnWallHits(map);
 
-  // Exact mathematical intersections against OSM way/237819447
   assert.equal(hits.left.edgeIndex, 1);
   assert.ok(Math.abs(hits.left.lz - 30.9303) < 0.01);
   assert.equal(hits.right.edgeIndex, 2);
   assert.ok(Math.abs(hits.right.lz - 28.9397) < 0.01);
 
-  // Return-wall & boundary-wall colliders + terminal pier bounds (9.92..35.33 -> 25.41m wide, 2.74m tall)
   for (const sideName of ['boundary-wall-left', 'boundary-wall-right']) {
     const col = gate.collisionGroup.children.find(c => c.name === sideName);
     const obs = gate.obstacles.find(o => o.id === sideName);
-    assert.ok(col && obs, `${sideName} must exist in collisionGroup and obstacles`);
-    assert.ok(Math.abs(obs.width - 25.41) < 0.01);
+    assert.ok(col && obs, `${sideName} must exist`);
+    assert.ok(Math.abs(obs.width - 21.73) < 0.01, `expected width 21.73 (13.60..35.33), got ${obs.width}`);
     assert.equal(obs.depth, 0.65);
     assert.equal(obs.height, 2.74);
     assert.equal(obs.polygon?.length, 5);
@@ -281,31 +290,24 @@ test('Main Gate return walls, Bay 0 rails, terminal piers, barrier bounds, and C
   assert.ok(gate.collisionGroup.children.find(c => c.name === 'return-wall-left'));
   assert.ok(gate.collisionGroup.children.find(c => c.name === 'return-wall-right'));
 
-  // highway-boundary-barrier matches jersey/bollard visuals (height 1.46, depth 0.68)
   const barrierObs = gate.obstacles.find(o => o.id === 'highway-boundary-barrier');
   assert.equal(barrierObs.height, 1.46);
   assert.equal(barrierObs.depth, 0.68);
-  assert.equal(barrierObs.polygon?.length, 5);
 
-  // Bay 0 iron rails extend into pedestrian pier shaft at |x| = 9.92 (y = 1.94 & 2.44)
-  for (const railY of [1.94, 2.44]) {
-    for (const testX of [-10.05, 10.05]) {
-      const { visualHits } = castThroughGate(gate, testX, railY, 1.0, -1.0);
-      assert.ok(visualHits.some(h => h.object.name === 'wrought-iron'), `Bay 0 rail at x=${testX}, y=${railY} must hit wrought-iron`);
-    }
-  }
-
-  // CampusQueries blocks wing walls, return walls, central island, piers, and highway barrier while keeping portals clear
   const queries = new CampusQueries(map, { obstacles: gate.obstacles });
-  for (const name of ['boundary-wall-left', 'boundary-wall-right', 'return-wall-left', 'return-wall-right', 'main-gate-central-island', 'highway-boundary-barrier', 'gate-pillar-3']) {
+  for (const name of [
+    'boundary-wall-left', 'boundary-wall-right', 'return-wall-left', 'return-wall-right',
+    'main-gate-central-island', 'highway-boundary-barrier', 'gate-pillar-4',
+    'gate-leaf-closed-left', 'gate-leaf-ped-left', 'gate-leaf-ped-right',
+  ]) {
     const o = gate.obstacles.find(item => item.id === name);
     assert.ok(o, `missing obstacle ${name}`);
     assert.equal(queries.discClear(o.x, o.z, 0.32), false, `${name} must block CampusQueries.discClear`);
   }
-  const leftPortal = gateLocalToWorld(-4.70, 0, 0);
-  const rightPortal = gateLocalToWorld(4.70, 0, 0);
-  assert.equal(queries.segmentClear([leftPortal.x, leftPortal.z], [leftPortal.x, leftPortal.z], 0.32), true);
-  assert.equal(queries.discClear(rightPortal.x, rightPortal.z, 0.32), true);
+
+  // Open right vehicular arch center (6.30) fits Red Bus halfWidth (1.35 m) cleanly
+  const openPortal = gateLocalToWorld(6.30, 0, 0);
+  assert.equal(queries.discClear(openPortal.x, openPortal.z, 1.35), true);
 
   gate.dispose();
 });

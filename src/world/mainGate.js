@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { pointInRing, pointToSegmentDistance } from '../map/geometry.js';
 import { segmentsIntersect } from '../navigation/campusQueries.js';
 
@@ -41,6 +42,17 @@ export const MAIN_GATE_EVIDENCE = Object.freeze({
   newerAdditionStatus: 'reported-steel-calligraphy-layout-unverified',
   note: 'Front view confirms two large and two side arches; exact dimensions, upper beam/crown and current signs require dated elevation verification.',
 });
+
+export const MAIN_GATE_MODEL_RELATIVE_PATH = 'models/iu_main_gate_v4_optimized.glb';
+
+export function resolveMainGateModelUrl(baseURL) {
+  const envBase =
+    baseURL ??
+    (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL
+      ? import.meta.env.BASE_URL
+      : './');
+  return `${envBase.replace(/\/?$/, '/')}${MAIN_GATE_MODEL_RELATIVE_PATH}`;
+}
 
 export const MAIN_GATE_CONFIG = Object.freeze({
   position: { x: 304.91, y: 0.0, z: -64.49 }, // OSM Entrance Node 9027931168
@@ -1723,658 +1735,21 @@ export function buildMainGate(options = {}) {
   };
 
   // ==========================================================================
-  // 1. TWO TALL INDEPENDENT VEHICULAR ARCH TOWERS (Left: x = -4.70, Right: +4.70)
-  // Clear vehicular portal opening per tower: 3.70m wide (|x| = 2.85..6.55),
-  // springY = 5.05m, semicircular radius = 1.85m (crown apex = 6.90m).
-  // Double-decker bus (2.70m W x 4.20m H) drives through with ample clearance!
+  // 1-6. BLENDER MAIN GATE v4 GLB SLOT (replaces procedural arches/kalima/planter)
+  // iu_main_gate_v4_optimized.glb: 21 meshes, 42,658 tris, bounds [-13.8..13.8, -0.015..8.34, -2.70..4.85]
   // ==========================================================================
-  const vehSpringY = 5.05;
-  const vehArchR = 1.85;
-  const vehSpandrelH = 3.17; // rises cleanly from y = 5.05 to y = 8.22
-  const vehTowerDepth = 1.44;
-  const vehSpandrelDepth = 1.36;
-
-  for (const side of [-1, 1]) {
-    const towerCx = side * 4.70;
-    const innerPierX = side * 2.425; // |x| = 2.00..2.85 (width 0.85m)
-    const outerPierX = side * 6.975; // |x| = 6.55..7.40 (width 0.85m)
-
-    addSculptedPier(batcher, {
-      x: innerPierX, width: 0.85, depth: vehTowerDepth,
-      springY: vehSpringY, topY: 8.22,
-    });
-    addSculptedPier(batcher, {
-      x: outerPierX, width: 0.85, depth: vehTowerDepth,
-      springY: vehSpringY, topY: 8.22,
-    });
-
-    // Semicircular spandrel header spanning full tower width (5.40m)
-    batcher.add('architectural-stone', createArchSpandrelGeometry(2.70, vehSpandrelH, vehArchR, vehSpandrelDepth, 20), {
-      color: PALETTE.stoneMain,
-      metricUV: true,
-      matrix: makeTransform(towerCx, vehSpringY, 0),
-    });
-
-    // Molded double-stepped semicircular archivolt trim on front (+Z) & back (-Z)
-    for (const faceSign of [-1, 1]) {
-      batcher.add('architectural-stone', createArchivoltRingGeometry(vehArchR - 0.01, vehArchR + 0.17, 0.09, true, 20), {
-        color: PALETTE.stoneTrim,
-        metricUV: true,
-        matrix: makeTransform(towerCx, vehSpringY, faceSign * (vehSpandrelDepth / 2 + 0.03)),
-      });
-      batcher.add('architectural-stone', createArchivoltRingGeometry(vehArchR + 0.17, vehArchR + 0.27, 0.06, true, 20), {
-        color: PALETTE.stonePanel,
-        metricUV: true,
-        matrix: makeTransform(towerCx, vehSpringY, faceSign * (vehSpandrelDepth / 2 + 0.015)),
-      });
-    }
-
-    // Sculpted tapered apex keystone + crowning cap fillet
-    const apexY = vehSpringY + vehArchR + 0.10;
-    batcher.add('architectural-stone', createKeystoneGeometry(0.34, 0.50, 0.56, vehSpandrelDepth + 0.24), {
-      color: PALETTE.stoneKeystone,
-      metricUV: true,
-      matrix: makeTransform(towerCx, apexY, 0),
-    });
-    batcher.addBox('architectural-stone', 0.56, 0.08, vehSpandrelDepth + 0.30, towerCx, apexY + 0.31, 0, {
-      color: PALETTE.stoneTrim, metricUV: true,
-    });
-
-    // Post-2024 wall graffiti decal slot (hidden until photographic cutout loads in browser)
-    batcher.add('graffiti-decal', new THREE.PlaneGeometry(4.30, 0.56), {
-      matrix: makeTransform(towerCx, 7.86, vehSpandrelDepth / 2 + 0.03),
-    });
-
-    // Multi-tier overhanging classical cornice atop each tall vehicular tower (y = 8.22..8.82)
-    batcher.addBox('architectural-stone', 5.56, 0.14, 1.56, towerCx, 8.29, 0, {
-      color: PALETTE.stoneTrim, metricUV: true,
-    });
-    batcher.addBox('architectural-stone', 5.46, 0.10, 1.46, towerCx, 8.41, 0, {
-      color: PALETTE.stonePanel, metricUV: true,
-    });
-    batcher.addBox('architectural-stone', 5.78, 0.12, 1.74, towerCx, 8.52, 0, {
-      color: PALETTE.stoneTrim, metricUV: true,
-    });
-    batcher.addBox('architectural-stone', 6.04, 0.15, 1.96, towerCx, 8.655, 0, {
-      color: PALETTE.stoneTrim, metricUV: true,
-    });
-    batcher.addBox('architectural-stone', 5.54, 0.09, 1.54, towerCx, 8.775, 0, {
-      color: PALETTE.stoneMain, metricUV: true,
-    });
-
-    // Warm architectural brass sconces tucked inside both inner reveals of each vehicular arch
-    addWallSconce(batcher, side * 2.85, 4.38, 0.24, side, 0, 1.0);
-    addWallSconce(batcher, side * 2.85, 4.38, -0.24, side, 0, 0.9);
-    addWallSconce(batcher, side * 6.55, 4.38, 0.24, -side, 0, 1.0);
-    addWallSconce(batcher, side * 6.55, 4.38, -0.24, -side, 0, 0.9);
-  }
-
-  // ==========================================================================
-  // 2. TWO SHORTER FLANKING PEDESTRIAN ARCH WINGS (Left: x = -8.30, Right: +8.30)
-  // Clear pedestrian opening: 1.80m wide (|x| = 7.40..9.20), springY = 3.45m,
-  // semicircular radius = 0.90m (crown apex = 4.35m), cornice top = 5.70m,
-  // cornice outer edge |x| = 10.16 <= 10.20 safe bound!
-  // ==========================================================================
-  const pedSpringY = 3.45;
-  const pedArchR = 0.90;
-  const pedSpandrelH = 1.80; // rises from y = 3.45 to y = 5.25
-  const pedDepth = 1.12;
-
-  for (const side of [-1, 1]) {
-    const pedCx = side * 8.30;
-    const farPierX = side * 9.56; // |x| = 9.20..9.92 (width 0.72m)
-
-    addSculptedPier(batcher, {
-      x: farPierX, width: 0.72, depth: pedDepth,
-      baseH: 0.50, springY: pedSpringY, topY: 5.25, panelBotY: 0.84,
-    });
-
-    // Matching inner pedestrian impost bracket abutting the tall vehicular tower
-    batcher.addBox('architectural-stone', 0.16, 0.24, pedDepth + 0.14, side * 7.42, pedSpringY - 0.06, 0, {
-      color: PALETTE.stoneTrim, metricUV: true,
-    });
-
-    // Pedestrian arch spandrel spanning cleanly between outer vehicular pier and far pier
-    // Covers x from |7.40| to |9.92| -> width 2.52m, centered around pedCx = ±8.30
-    // Built explicitly with asymmetric outer pier width so zero gap exists at |x|=7.40 or |x|=9.92
-    const wingShape = new THREE.Shape();
-    if (side === 1) {
-      wingShape.moveTo(1.62, 0);        // +9.92
-      wingShape.lineTo(1.62, pedSpandrelH);
-      wingShape.lineTo(-0.90, pedSpandrelH); // +7.40
-      wingShape.lineTo(-0.90, 0);
-      wingShape.absarc(0, 0, pedArchR, Math.PI, 0, true);
-      wingShape.closePath();
-    } else {
-      wingShape.moveTo(0.90, 0);        // -7.40
-      wingShape.lineTo(0.90, pedSpandrelH);
-      wingShape.lineTo(-1.62, pedSpandrelH); // -9.92
-      wingShape.lineTo(-1.62, 0);
-      wingShape.lineTo(-0.90, 0);
-      wingShape.absarc(0, 0, pedArchR, Math.PI, 0, true);
-      wingShape.closePath();
-    }
-    const pedSpandrelGeo = new THREE.ExtrudeGeometry(wingShape, {
-      steps: 1, depth: pedDepth - 0.06, bevelEnabled: true,
-      bevelThickness: 0.018, bevelSize: 0.014, bevelSegments: 1, curveSegments: 18,
-    });
-    pedSpandrelGeo.translate(0, 0, -(pedDepth - 0.06) / 2);
-    batcher.add('architectural-stone', pedSpandrelGeo, {
-      color: PALETTE.stoneMain,
-      metricUV: true,
-      matrix: makeTransform(pedCx, pedSpringY, 0),
-    });
-
-    // Molded pedestrian archivolt trim & mini keystone on front & back
-    for (const faceSign of [-1, 1]) {
-      batcher.add('architectural-stone', createArchivoltRingGeometry(pedArchR - 0.01, pedArchR + 0.14, 0.07, true, 18), {
-        color: PALETTE.stoneTrim,
-        metricUV: true,
-        matrix: makeTransform(pedCx, pedSpringY, faceSign * (pedDepth / 2)),
-      });
-    }
-    batcher.add('architectural-stone', createKeystoneGeometry(0.24, 0.34, 0.38, pedDepth + 0.18), {
-      color: PALETTE.stoneKeystone,
-      metricUV: true,
-      matrix: makeTransform(pedCx, pedSpringY + pedArchR + 0.06, 0),
-    });
-
-    // Multi-tier overhanging pedestrian wing cornice (top y = 5.70, outer |x| = 10.16 <= 10.20)
-    const wingMidX = side * 8.68; // spans |x| = 7.40..9.96
-    batcher.addBox('architectural-stone', 2.60, 0.12, 1.24, wingMidX, 5.31, 0, {
-      color: PALETTE.stoneTrim, metricUV: true,
-    });
-    batcher.addBox('architectural-stone', 2.54, 0.08, 1.18, wingMidX, 5.41, 0, {
-      color: PALETTE.stonePanel, metricUV: true,
-    });
-    const coronaMidX = side * 8.78; // 8.78 + 1.38 = 10.16 <= 10.20!
-    batcher.addBox('architectural-stone', 2.76, 0.16, 1.46, coronaMidX, 5.53, 0, {
-      color: PALETTE.stoneTrim, metricUV: true,
-    });
-    batcher.addBox('architectural-stone', 2.58, 0.09, 1.26, wingMidX, 5.655, 0, {
-      color: PALETTE.stoneMain, metricUV: true,
-    });
-
-    // Warm architectural sconces inside pedestrian archway reveals
-    addWallSconce(batcher, side * 7.40, 3.00, 0.16, side, 0, 0.85);
-    addWallSconce(batcher, side * 9.20, 3.00, 0.16, -side, 0, 0.85);
-  }
-
-  // ==========================================================================
-  // 3. CENTRAL ENTRANCE PAVILION (x = -2.00..+2.00, recessed z = -0.56..+0.56)
-  // Lower monumental pavilion crowned by semicircular decorative glass-and-iron
-  // fanlight lunette (top y = 5.88), leaving open sky beneath the rooftop truss!
-  // ==========================================================================
-  const pavWidth = 4.04;
-  const pavDepth = 1.12;
-  const pavHalfD = pavDepth / 2;
-
-  // Dark granite base & recessed ivory central stone monument block
-  batcher.addBox('granite-curb-dark', pavWidth + 0.08, 0.52, pavDepth + 0.12, 0, 0.26, 0, {
-    color: PALETTE.graniteBase, metricUV: true,
-  });
-  batcher.addBox('architectural-stone', pavWidth, 4.14, pavDepth, 0, 0.52 + 2.07, 0, {
-    color: PALETTE.stoneMain, metricUV: true,
-  });
-
-  // Mid horizontal belt course separating lower plaque/niche zone & trilingual signboard
-  batcher.addBox('architectural-stone', pavWidth + 0.16, 0.14, pavDepth + 0.16, 0, 3.04, 0, {
-    color: PALETTE.stoneTrim, metricUV: true,
-  });
-
-  // Stepped overhanging cornice crowning the central pavilion (y = 4.66..4.92)
-  batcher.addBox('architectural-stone', pavWidth + 0.12, 0.10, pavDepth + 0.18, 0, 4.71, 0, {
-    color: PALETTE.stonePanel, metricUV: true,
-  });
-  batcher.addBox('architectural-stone', pavWidth + 0.26, 0.16, pavDepth + 0.30, 0, 4.84, 0, {
-    color: PALETTE.stoneTrim, metricUV: true,
-  });
-
-  // Semicircular Decorative Glass-and-Iron Sunburst Fanlight Lunette (y = 4.92..5.88)
-  const lunetteY = 4.92;
-  const lunetteInR = 0.78;
-  const lunetteOutR = 0.96;
-
-  // Molded ivory stone arch surround & base sill
-  batcher.add('architectural-stone', createArchivoltRingGeometry(lunetteInR, lunetteOutR, 0.50, true, 18), {
-    color: PALETTE.stoneTrim,
-    metricUV: true,
-    matrix: makeTransform(0, lunetteY, 0),
-  });
-  batcher.addBox('architectural-stone', lunetteOutR * 2 + 0.14, 0.10, 0.58, 0, lunetteY + 0.04, 0, {
-    color: PALETTE.stoneTrim, metricUV: true,
-  });
-  // Small sculpted finial capstone at top of lunette
-  batcher.add('architectural-stone', createKeystoneGeometry(0.18, 0.26, 0.24, 0.56), {
-    color: PALETTE.stoneKeystone,
-    metricUV: true,
-    matrix: makeTransform(0, lunetteY + lunetteOutR - 0.05, 0),
-  });
-
-  // Tinted dark emerald-teal semicircular fanlight glass pane
-  const glassShape = new THREE.Shape();
-  glassShape.absarc(0, 0, lunetteInR + 0.02, 0, Math.PI, false);
-  glassShape.closePath();
-  const glassGeo = new THREE.ExtrudeGeometry(glassShape, { steps: 1, depth: 0.10, bevelEnabled: false, curveSegments: 18 });
-  glassGeo.translate(0, 0, -0.05);
-  batcher.add('fanlight-glass', glassGeo, { matrix: makeTransform(0, lunetteY, 0) });
-
-  // Intricate radial wrought-iron sunburst fanlight mullions (front & back faces)
-  for (const faceSign of [-1, 1]) {
-    const fz = faceSign * 0.075;
-    // Two concentric iron semi-rings
-    batcher.add('wrought-iron', createArchivoltRingGeometry(0.28, 0.315, 0.03, false, 16), {
-      matrix: makeTransform(0, lunetteY, fz),
-    });
-    batcher.add('wrought-iron', createArchivoltRingGeometry(0.54, 0.575, 0.03, false, 18), {
-      matrix: makeTransform(0, lunetteY, fz),
-    });
-    // Horizontal base bar
-    batcher.addBox('wrought-iron', lunetteInR * 2, 0.04, 0.04, 0, lunetteY + 0.06, fz);
-    // 9 radial sunburst spokes
-    for (let s = 1; s <= 9; s++) {
-      const a = (s / 10) * Math.PI;
-      const p0 = new THREE.Vector3(0, lunetteY + 0.04, fz);
-      const p1 = new THREE.Vector3(Math.cos(a) * lunetteInR, lunetteY + Math.sin(a) * lunetteInR, fz);
-      batcher.addTubeBetween('wrought-iron', p0, p1, 0.014, 0.014, 4);
-    }
-    // Golden center sunburst rosette
-    batcher.add('burnished-gold', new THREE.SphereGeometry(0.065, 8, 6), {
-      matrix: makeTransform(0, lunetteY + 0.07, fz + faceSign * 0.02),
-    });
-  }
-
-  // Front (+Z) & Back (-Z) Signboards, Framed White Marble Plaques, and Flanked Arched Lamp Niches
-  for (const faceSign of [-1, 1]) {
-    const rotY = faceSign === 1 ? 0 : Math.PI;
-
-    // Trilingual Signboard Stone & Gold Molded Frame (y = 3.16..4.56)
-    const signY = 3.86;
-    batcher.addBox('architectural-stone', 3.84, 1.44, 0.06, 0, signY, faceSign * (pavHalfD + 0.03), {
-      color: PALETTE.stoneTrim, metricUV: true,
-    });
-    batcher.addBox('burnished-gold', 3.74, 1.36, 0.036, 0, signY, faceSign * (pavHalfD + 0.056));
-    batcher.add('central-signboard', new THREE.PlaneGeometry(3.66, 1.30), {
-      matrix: makeTransform(0, signY, faceSign * (pavHalfD + 0.092), 0, rotY, 0),
-    });
-
-    // Framed White Marble Commemorative Plaque below signboard (y = 1.15..2.65)
-    const plaqueY = 1.90;
-    batcher.addBox('architectural-stone', 1.44, 1.54, 0.055, 0, plaqueY, faceSign * (pavHalfD + 0.028), {
-      color: PALETTE.stoneTrim, metricUV: true,
-    });
-    batcher.addBox('granite-curb-dark', 1.34, 1.44, 0.032, 0, plaqueY, faceSign * (pavHalfD + 0.052), {
-      color: PALETTE.darkRecess,
-    });
-    batcher.add('marble-plaque', new THREE.PlaneGeometry(1.26, 1.36), {
-      matrix: makeTransform(0, plaqueY, faceSign * (pavHalfD + 0.088), 0, rotY, 0),
-    });
-
-    // Two Flanked Small Arched Lamp Niches with Glowing Brass Wall Sconces (x = ±1.32)
-    for (const nicheSide of [-1, 1]) {
-      const nx = nicheSide * 1.32;
-      const nicheBotY = 1.24;
-      const nicheSpringY = 2.22;
-      const nicheR = 0.22;
-
-      // Dark recessed arched niche shadow cavity
-      const cavityShape = new THREE.Shape();
-      cavityShape.moveTo(-nicheR, 0);
-      cavityShape.lineTo(nicheR, 0);
-      cavityShape.lineTo(nicheR, nicheSpringY - nicheBotY);
-      cavityShape.absarc(0, nicheSpringY - nicheBotY, nicheR, 0, Math.PI, false);
-      cavityShape.closePath();
-      const cavityGeo = new THREE.ExtrudeGeometry(cavityShape, { steps: 1, depth: 0.03, bevelEnabled: false, curveSegments: 12 });
-      cavityGeo.translate(0, 0, -0.015);
-      batcher.add('granite-curb-dark', cavityGeo, {
-        color: PALETTE.darkRecess,
-        matrix: makeTransform(nx, nicheBotY, faceSign * (pavHalfD + 0.022)),
-      });
-
-      // Ornate wrought-iron arched niche frame & sill
-      batcher.addBox('wrought-iron', 0.05, nicheSpringY - nicheBotY, 0.075, nx - nicheR - 0.02, (nicheBotY + nicheSpringY) / 2, faceSign * (pavHalfD + 0.04));
-      batcher.addBox('wrought-iron', 0.05, nicheSpringY - nicheBotY, 0.075, nx + nicheR + 0.02, (nicheBotY + nicheSpringY) / 2, faceSign * (pavHalfD + 0.04));
-      batcher.addBox('architectural-stone', nicheR * 2 + 0.16, 0.07, 0.12, nx, nicheBotY - 0.02, faceSign * (pavHalfD + 0.055), {
-        color: PALETTE.stoneTrim, metricUV: true,
-      });
-      batcher.add('wrought-iron', createArchivoltRingGeometry(nicheR, nicheR + 0.055, 0.075, false, 12), {
-        matrix: makeTransform(nx, nicheSpringY, faceSign * (pavHalfD + 0.04)),
-      });
-
-      // Glowing sculpted brass wall sconce centered inside each arched niche
-      addWallSconce(batcher, nx, 1.78, faceSign * (pavHalfD + 0.036), 0, faceSign, 1.05);
-    }
-  }
-
-  // ==========================================================================
-  // 4. ICONIC ROOFTOP OPEN STEEL LATTICE TRUSS & FREESTANDING GOLDEN KALIMA
-  // Spans continuously across both tall vehicular towers (x = -7.30..+7.30),
-  // y = 8.82..10.64 (maxY = 10.665 <= 10.72 GateMenuCamera safe framing!).
-  // Real sky shines right through the steel grid and behind the golden letters!
-  // ==========================================================================
-  const trussHalfW = 7.30;
-  const trussBotY = 8.84;
-  const trussTopY = 10.62;
-  const trussHalfD = 0.14;
-
-  // 5 Horizontal brushed-steel chord rails on front (+Z) & rear (-Z) planes
-  const railLevels = [
-    { y: trussBotY, r: 0.028 },
-    { y: 9.285, r: 0.018 },
-    { y: 9.73, r: 0.018 },
-    { y: 10.175, r: 0.018 },
-    { y: trussTopY, r: 0.028 },
-  ];
-  for (const level of railLevels) {
-    for (const tz of [-trussHalfD, trussHalfD]) {
-      batcher.addTubeBetween(
-        'brushed-steel',
-        new THREE.Vector3(-trussHalfW, level.y, tz),
-        new THREE.Vector3(trussHalfW, level.y, tz),
-        level.r, level.r, 5,
-        { color: PALETTE.steelTruss },
-      );
-    }
-  }
-
-  // 25 Rhythmic vertical steel lattice struts + bolted roof anchor flanges
-  const strutCount = 24;
-  for (let i = 0; i <= strutCount; i++) {
-    const sx = -trussHalfW + (i / strutCount) * (trussHalfW * 2);
-    const isMajor = i === 0 || i === strutCount || i === 4 || i === 8 || i === 16 || i === 20;
-    const rad = isMajor ? 0.028 : 0.016;
-    const onTowerRoof = Math.abs(sx) >= 2.0;
-    const baseFootY = onTowerRoof ? 8.78 : trussBotY;
-
-    for (const tz of [-trussHalfD, trussHalfD]) {
-      batcher.addTubeBetween(
-        'brushed-steel',
-        new THREE.Vector3(sx, baseFootY, tz),
-        new THREE.Vector3(sx, trussTopY, tz),
-        rad, rad, 5,
-        { color: PALETTE.steelTruss },
-      );
-    }
-
-    // Engineered steel base mounting plate bolted to the vehicular tower roofs
-    if (isMajor && onTowerRoof) {
-      batcher.addBox('brushed-steel', 0.22, 0.05, 0.42, sx, 8.83, 0, {
-        color: PALETTE.steelTruss,
-      });
-    }
-
-    // Cross-depth structural tie bars giving authentic 3D steel space-frame thickness
-    if (i % 2 === 0) {
-      for (const ty of [trussBotY, trussTopY]) {
-        batcher.addTubeBetween(
-          'brushed-steel',
-          new THREE.Vector3(sx, ty, -trussHalfD),
-          new THREE.Vector3(sx, ty, trussHalfD),
-          0.016, 0.016, 4,
-          { color: PALETTE.steelTruss },
-        );
-      }
-    }
-  }
-
-  // Subtle diagonal structural end braces in outer left & right truss bays
-  const bayW = (trussHalfW * 2) / strutCount;
-  for (const side of [-1, 1]) {
-    const xOuter = side * trussHalfW;
-    const xInner = side * (trussHalfW - bayW);
-    for (const tz of [-trussHalfD, trussHalfD]) {
-      batcher.addTubeBetween(
-        'brushed-steel',
-        new THREE.Vector3(xOuter, trussBotY, tz),
-        new THREE.Vector3(xInner, trussTopY, tz),
-        0.014, 0.014, 4,
-        { color: PALETTE.steelTruss },
-      );
-    }
-  }
-
-  // Freestanding Gleaming Golden Arabic Kalima Calligraphy (front +Z & back -Z)
-  // Separate front & rotated back faces ensure Arabic reads naturally from BOTH highway & campus!
-  const kalimaWidth = 13.70;
-  const kalimaHeight = 1.66;
-  const kalimaY = 9.74;
-  batcher.add('rooftop-kalima-calligraphy', new THREE.PlaneGeometry(kalimaWidth, kalimaHeight), {
-    matrix: makeTransform(0, kalimaY, trussHalfD + 0.055, 0, 0, 0),
-  });
-  batcher.add('rooftop-kalima-calligraphy', new THREE.PlaneGeometry(kalimaWidth, kalimaHeight), {
-    matrix: makeTransform(0, kalimaY, -(trussHalfD + 0.055), 0, Math.PI, 0),
-  });
-
-  // ==========================================================================
-  // 5. CENTRAL SEMICIRCULAR/CIRCULAR BRICK PLANTER ISLAND
-  // Centered at (0, 0, 1.2), outer radius <= 2.08 -> maxZ = 3.28 <= 3.30!
-  // Cleanly clears BOTH vehicular driving lanes (|x| = 2.85..6.55)!
-  // ==========================================================================
-  const islandZ = 1.20;
-  const planterR = 2.00;
-  const planterH = 0.56;
-
-  // Checkered black-and-white low outer stone toe curb hugging the brick base
-  const toeSegments = 20;
-  for (let i = 0; i < toeSegments; i++) {
-    const a = (i / toeSegments) * Math.PI * 2;
-    const midR = planterR + 0.06;
-    const bx = Math.cos(a) * midR;
-    const bz = islandZ + Math.sin(a) * midR;
-    // Skip blocks buried inside central pavilion masonry
-    if (bz < 0.45 && Math.abs(bx) < 1.95) continue;
-    const segLen = (2 * Math.PI * midR) / toeSegments * 0.94;
-    batcher.addBox('granite-curb-dark', segLen, 0.14, 0.12, bx, 0.07, bz, {
-      ry: -a + Math.PI / 2,
-      color: i % 2 === 0 ? PALETTE.curbWhite : PALETTE.curbBlack,
-    });
-  }
-
-  // Terracotta red brick circular planter body (preserves cylindrical wrap UVs!)
-  const brickWallGeo = new THREE.CylinderGeometry(planterR, planterR + 0.04, planterH, 32, 1, false);
-  batcher.add('terracotta-brick', brickWallGeo, {
-    matrix: makeTransform(0, planterH / 2, islandZ),
-  });
-
-  // White stone overhanging coping rim
-  const copingRimGeo = new THREE.TorusGeometry(planterR, 0.085, 8, 32);
-  batcher.add('architectural-stone', copingRimGeo, {
-    color: PALETTE.stoneCoping,
-    metricUV: true,
-    matrix: makeTransform(0, planterH + 0.045, islandZ, Math.PI / 2, 0, 0),
-  });
-
-  // Rich soil bed inside planter
-  batcher.addCylinder('foliage-canopy', planterR - 0.10, planterR - 0.10, 0.08, 24, 0, planterH - 0.01, islandZ, {
-    color: PALETTE.soilBed,
-  });
-
-  // 3-Tier Brushed Stainless-Steel Tubular Perimeter Railing & Vertical Posts
-  // Curves smoothly around the entire exterior arc in front of the central pavilion
-  const railR = planterR - 0.08;
-  const railSegs = 18;
-  const arcStart = -0.22; // radians from +X, curving over +Z to +PI + 0.22
-  const arcEnd = Math.PI + 0.22;
-  const railHeights = [0.78, 0.96, 1.14];
-
-  for (let i = 0; i <= railSegs; i++) {
-    const a = arcStart + (i / railSegs) * (arcEnd - arcStart);
-    const px = Math.cos(a) * railR;
-    const pz = islandZ + Math.sin(a) * railR;
-
-    // Vertical stainless steel posts every 2 segments
-    if (i % 2 === 0) {
-      batcher.addCylinder('brushed-steel', 0.022, 0.024, 0.64, 8, px, planterH + 0.34, pz, {
-        color: PALETTE.steelRail,
-      });
-      // Brushed steel spherical post finial cap
-      batcher.add('brushed-steel', new THREE.SphereGeometry(0.030, 8, 6), {
-        color: PALETTE.steelRail,
-        matrix: makeTransform(px, planterH + 0.67, pz),
-      });
-    }
-
-    if (i < railSegs) {
-      const aNext = arcStart + ((i + 1) / railSegs) * (arcEnd - arcStart);
-      const nx = Math.cos(aNext) * railR;
-      const nz = islandZ + Math.sin(aNext) * railR;
-      for (const ry of railHeights) {
-        batcher.addTubeBetween(
-          'brushed-steel',
-          new THREE.Vector3(px, ry, pz),
-          new THREE.Vector3(nx, ry, nz),
-          0.016, 0.016, 6,
-          { color: PALETTE.steelRail },
-        );
-      }
-    }
-  }
-
-  // Tight, Dense, Manicured Dark-Emerald Boxwood Hedge Ring tucked neatly inside the 3-tier steel rail
-  // (~45 small overlapping organically-jittered leaf tufts + 18 vibrant red/gold flower buds)
-  const hedgeRng = createRng(62481);
-  const hedgeColors = [PALETTE.hedgeShadow, PALETTE.hedgeDeep, PALETTE.hedgeMid, PALETTE.hedgeTip];
-  const flowerBudColors = [PALETTE.flowerRed, PALETTE.flowerRed, PALETTE.flowerGold];
-  const budAnchors = [];
-
-  const addBoxwoodTuft = (hx, hy, hz, r, sy, colorIdx) => {
-    const tuftGeo = createOrganicLeafTuft(r, 1, hedgeRng, 0.14);
-    const sx = 0.98 + hedgeRng() * 0.10;
-    const sz = 0.98 + hedgeRng() * 0.10;
-    batcher.add('foliage-canopy', tuftGeo, {
-      color: hedgeColors[colorIdx % hedgeColors.length],
-      matrix: makeTransform(
-        hx,
-        hy,
-        hz,
-        (hedgeRng() - 0.5) * 0.25,
-        hedgeRng() * Math.PI * 2,
-        (hedgeRng() - 0.5) * 0.25,
-        sx,
-        sy,
-        sz,
-      ),
-    });
-    if (hz >= 0.88) {
-      budAnchors.push({ x: hx, y: hy + r * sy * 0.96, z: hz });
-    }
-  };
-
-  // Tier 1: Outer manicured boxwood rim (22 tufts tucked strictly inside railR = 1.92)
-  for (let i = 0; i < 22; i++) {
-    const a = -0.14 + (i / 21) * (Math.PI + 0.28);
-    const rad = 1.44 + (hedgeRng() - 0.5) * 0.10;
-    const hx = Math.cos(a) * rad;
-    const hz = islandZ + Math.sin(a) * rad;
-    if (hz < 0.78) continue;
-    const hr = 0.24 + hedgeRng() * 0.05;
-    const sy = 0.82 + hedgeRng() * 0.12;
-    addBoxwoodTuft(hx, planterH + 0.24 + hedgeRng() * 0.04, hz, hr, sy, i + Math.floor(hedgeRng() * 2));
-  }
-
-  // Tier 2: Middle dense fill ring (15 tufts)
-  for (let i = 0; i < 15; i++) {
-    const a = 0.04 + (i / 14) * (Math.PI - 0.08);
-    const rad = 1.00 + (hedgeRng() - 0.5) * 0.14;
-    const hx = Math.cos(a) * rad;
-    const hz = islandZ + Math.sin(a) * rad;
-    if (hz < 0.80) continue;
-    const hr = 0.26 + hedgeRng() * 0.06;
-    const sy = 0.84 + hedgeRng() * 0.10;
-    addBoxwoodTuft(hx, planterH + 0.28 + hedgeRng() * 0.05, hz, hr, sy, (i + 1) + Math.floor(hedgeRng() * 2));
-  }
-
-  // Tier 3: Inner lush boxwood dome crown (9 tufts)
-  for (let i = 0; i < 6; i++) {
-    const a = 0.22 + (i / 5) * (Math.PI - 0.44);
-    const rad = 0.54 + (hedgeRng() - 0.5) * 0.12;
-    const hx = Math.cos(a) * rad;
-    const hz = islandZ + Math.sin(a) * rad;
-    if (hz < 0.84) continue;
-    const hr = 0.27 + hedgeRng() * 0.06;
-    const sy = 0.82 + hedgeRng() * 0.10;
-    addBoxwoodTuft(hx, planterH + 0.31 + hedgeRng() * 0.04, hz, hr, sy, i + 2);
-  }
-  const crownCenters = [
-    { x: -0.26, z: islandZ + 0.14 },
-    { x: 0.0, z: islandZ + 0.22 },
-    { x: 0.26, z: islandZ + 0.14 },
-  ];
-  for (let i = 0; i < crownCenters.length; i++) {
-    const c = crownCenters[i];
-    const hr = 0.28 + hedgeRng() * 0.06;
-    addBoxwoodTuft(c.x, planterH + 0.33 + hedgeRng() * 0.03, c.z, hr, 0.84 + hedgeRng() * 0.08, i + 1);
-  }
-
-  // 18 tiny scattered vibrant red/gold flower buds perched cleanly across the boxwood canopy
-  const budCount = 18;
-  for (let i = 0; i < budCount && budAnchors.length > 0; i++) {
-    const anchor = budAnchors[Math.floor((i * budAnchors.length) / budCount) % budAnchors.length];
-    const bx = anchor.x + (hedgeRng() - 0.5) * 0.18;
-    const bz = anchor.z + (hedgeRng() - 0.5) * 0.18;
-    if (Math.hypot(bx, bz - islandZ) > railR - 0.18) continue;
-    const budGeo = createOrganicLeafTuft(0.055 + hedgeRng() * 0.030, 0, hedgeRng, 0.16);
-    batcher.add('krishnachura-blossoms', budGeo, {
-      color: flowerBudColors[i % flowerBudColors.length],
-      matrix: makeTransform(
-        bx,
-        Math.min(planterH + 0.64, anchor.y + 0.02),
-        bz,
-        hedgeRng() * Math.PI,
-        hedgeRng() * Math.PI,
-        hedgeRng() * Math.PI,
-        1.1,
-        0.75,
-        1.1,
-      ),
-    });
-  }
-
-  // ==========================================================================
-  // 6. ORNATE OPEN WROUGHT-IRON GATE LEAVES (Swung cleanly open inside campus)
-  // Driving lanes (|x| = 2.85..6.55) & walking lanes (|x| = 7.40..9.20) remain
-  // 100% UNOBSTRUCTED for players, buses, and raycasts!
-  // ==========================================================================
-  for (const side of [-1, 1]) {
-    // Vehicular outer open gate leaf (hinged at |x| = 6.50, z = -0.68, folded into -Z)
-    addOrnateGateLeaf(batcher, {
-      hingeX: side * 6.50,
-      hingeZ: -0.68,
-      width: 1.76,
-      baseHeight: 3.35,
-      archRise: 0.48,
-      rotY: Math.PI / 2 - side * 0.06,
-      hasMedallion: true,
-    });
-    // Vehicular inner open gate leaf (hinged at |x| = 2.90, z = -0.68, folded into -Z)
-    addOrnateGateLeaf(batcher, {
-      hingeX: side * 2.90,
-      hingeZ: -0.68,
-      width: 1.76,
-      baseHeight: 3.35,
-      archRise: 0.48,
-      rotY: Math.PI / 2 + side * 0.06,
-      hasMedallion: true,
-    });
-    // Pedestrian open gate leaf (hinged at far outer pier |x| = 9.16, z = -0.56, folded into -Z)
-    addOrnateGateLeaf(batcher, {
-      hingeX: side * 9.16,
-      hingeZ: -0.56,
-      width: 1.42,
-      baseHeight: 2.55,
-      archRise: 0.28,
-      rotY: Math.PI / 2 - side * 0.05,
-      hasMedallion: false,
-    });
-  }
+  gateRig.userData.usesGlbModel = true;
+  const glbSlot = new THREE.Group();
+  glbSlot.name = 'main-gate-glb-slot';
+  gateRig.add(glbSlot);
 
   // ==========================================================================
   // 7. PANELED PERIMETER BOUNDARY WALLS WITH RHYTHMIC PIERS & WROUGHT-IRON FENCE
   // Extending Left (x = -9.92..-35.0) & Right (x = +9.92..+35.0) + Return Walls
   // ==========================================================================
-  const wallStart = 9.92;
+  const wallStart = 13.60;
   const wallEnd = 35.0;
-  const bayCount = 7;
+  const bayCount = 6;
   const baySpan = (wallEnd - wallStart) / bayCount;
 
   const addSquarePier = (px, pz) => {
@@ -2400,12 +1775,12 @@ export function buildMainGate(options = {}) {
       const absOuter = wallStart + (b + 1) * baySpan;
       const clearW = baySpan - 0.50;
 
-      // Bay 0 inner edge abuts pedestrian pier kickplate (9.99), collar (9.96), and shaft (9.92)
-      const plinthIn = b === 0 ? 9.99 : absInner;
-      const wallIn = b === 0 ? 9.96 : absInner;
-      const copingIn = b === 0 ? 9.92 : absInner - 0.02;
+      // Bay 0 inner edge abuts v4 outer pedestrian pier face at |x| = 13.60
+      const plinthIn = b === 0 ? 13.56 : absInner;
+      const wallIn = b === 0 ? 13.56 : absInner;
+      const copingIn = b === 0 ? 13.54 : absInner - 0.02;
       const copingOut = absOuter + 0.02;
-      const railIn = b === 0 ? 9.92 : absInner + 0.25;
+      const railIn = b === 0 ? 13.56 : absInner + 0.25;
       const railOut = absOuter - 0.25;
 
       const plinthW = absOuter - plinthIn;
@@ -2586,22 +1961,22 @@ export function buildMainGate(options = {}) {
   for (const side of [-1, 1]) {
     // Low striped curb border framing the corner garden bed
     for (let k = 0; k < 5; k++) {
-      const bx = side * (9.2 + k * 0.95);
+      const bx = side * (14.15 + k * 0.95);
       batcher.add('granite-curb-dark', createChamferedPrism(0.30, 0.22, 0.18, 0.92), {
         color: k % 2 === 0 ? PALETTE.curbWhite : PALETTE.curbBlack,
         matrix: makeTransform(bx, 0.0, 2.55, 0, Math.PI / 2, 0),
       });
     }
 
-    // Rich dark garden soil bed tucked behind the striped curb & outside the pedestrian wing
-    batcher.addBox('foliage-canopy', 4.5, 0.12, 1.80, side * 11.85, 0.06, 1.48, {
+    // Rich dark garden soil bed tucked behind the striped curb & outside the v4 pedestrian wing
+    batcher.addBox('foliage-canopy', 4.5, 0.12, 1.80, side * 16.45, 0.06, 1.48, {
       color: PALETTE.soilBed,
     });
 
     const bloomAnchors = [];
     // Back taller dark-emerald hedge row hugging the perimeter boundary wall
     for (let s = 0; s < 11; s++) {
-      const sx = side * (9.80 + s * 0.42 + (cornerRng() - 0.5) * 0.14);
+      const sx = side * (14.35 + s * 0.42 + (cornerRng() - 0.5) * 0.14);
       const sz = 0.95 + (cornerRng() - 0.5) * 0.34;
       const sr = 0.28 + cornerRng() * 0.10;
       const sy = 0.92 + cornerRng() * 0.24;
@@ -2621,7 +1996,7 @@ export function buildMainGate(options = {}) {
 
     // Front cascading dark-emerald shrub tier tucked cleanly behind the curb (z = 1.48..2.14)
     for (let s = 0; s < 13; s++) {
-      const sx = side * (9.72 + s * 0.36 + (cornerRng() - 0.5) * 0.14);
+      const sx = side * (14.30 + s * 0.36 + (cornerRng() - 0.5) * 0.14);
       const sz = 1.72 + (cornerRng() - 0.5) * 0.44;
       const sr = 0.24 + cornerRng() * 0.09;
       const sy = 0.80 + cornerRng() * 0.18;
@@ -2674,7 +2049,7 @@ export function buildMainGate(options = {}) {
     }
     const pz = 2.6 + petalRng() * 11.0;
     // Avoid overlapping the central planter footprint
-    if (Math.hypot(px, pz - islandZ) < planterR + 0.22) continue;
+    if (Math.abs(px) < 4.5 && pz < 5.1) continue;
 
     const size = 0.075 + petalRng() * 0.095;
     const petalGeo = new THREE.CircleGeometry(size, 5);
@@ -2702,15 +2077,15 @@ export function buildMainGate(options = {}) {
   // obstructing any archway or the rooftop golden Kalima (maxY <= 10.68)!
   // ==========================================================================
   addHeroKrishnachura(batcher, {
-    x: -13.6, z: -2.0, scale: 1.06, leanX: 0.45, leanZ: 0.30, seed: 1101,
+    x: -17.4, z: -2.0, scale: 1.06, leanX: 0.45, leanZ: 0.30, seed: 1101,
   });
   addHeroKrishnachura(batcher, {
-    x: 13.4, z: 1.5, scale: 1.12, leanX: -0.60, leanZ: 0.20, seed: 2202,
+    x: 17.2, z: 1.5, scale: 1.12, leanX: -0.60, leanZ: 0.20, seed: 2202,
   });
 
   const palmSpecs = [
-    { x: -10.8, z: -2.6, trunkHeight: 7.9, leanX: -0.28, leanZ: 0.14, seed: 301 },
-    { x: 10.8,  z: -2.6, trunkHeight: 8.1, leanX: 0.26,  leanZ: 0.12, seed: 302 },
+    { x: -15.2, z: -2.6, trunkHeight: 7.9, leanX: -0.28, leanZ: 0.14, seed: 301 },
+    { x: 15.2,  z: -2.6, trunkHeight: 8.1, leanX: 0.26,  leanZ: 0.12, seed: 302 },
     { x: -11.4, z: 8.4,  trunkHeight: 8.0, leanX: -0.32, leanZ: -0.18, seed: 303 },
     { x: -16.8, z: 16.0, trunkHeight: 7.8, leanX: 0.22,  leanZ: -0.20, seed: 304 },
     { x: 11.4,  z: 8.4,  trunkHeight: 8.2, leanX: 0.30,  leanZ: -0.16, seed: 305 },
@@ -2763,8 +2138,8 @@ export function buildMainGate(options = {}) {
   // Flush all batched geometries into <= 18 draw-call meshes under gateRig
   // Boulevard lamp posts flanking Main Gate both outside (+Z) and inside (-Z)
   const gateApproachLamps = [
-    { x: -10.2, z: 2.8, armYaw: 0 },
-    { x: 10.2, z: 2.8, armYaw: Math.PI },
+    { x: -14.8, z: 2.8, armYaw: 0 },
+    { x: 14.8, z: 2.8, armYaw: Math.PI },
     { x: -12.5, z: 14.0, armYaw: 0 },
     { x: 9.2, z: 13.0, armYaw: Math.PI },
     { x: -10.5, z: 25.0, armYaw: 0 },
@@ -2810,12 +2185,14 @@ export function buildMainGate(options = {}) {
     trackedLights.push(light);
     return light;
   };
-  addGatePointLight('gate-arch-light-left', 0xffc670, 1.4, 38, 1.45, -4.7, 5.4, 2.6);
-  addGatePointLight('gate-arch-light-right', 0xffc670, 1.4, 38, 1.45, 4.7, 5.4, 2.6);
-  addGatePointLight('gate-pavilion-light', 0xffcf7e, 1.2, 30, 1.45, 0, 4.6, 3.0);
-  addGatePointLight('gate-interior-arch-light-left', 0xffc670, 1.2, 38, 1.45, -4.7, 5.4, -2.6);
-  addGatePointLight('gate-interior-arch-light-right', 0xffc670, 1.2, 38, 1.45, 4.7, 5.4, -2.6);
-  addGatePointLight('gate-interior-pavilion-light', 0xffcf7e, 1.0, 30, 1.45, 0, 4.6, -3.0);
+  const archLights = [
+    addGatePointLight('gate-arch-light-left', 0xffc670, 0.8, 38, 1.45, -6.3, 4.9, 2.2),
+    addGatePointLight('gate-arch-light-right', 0xffc670, 0.8, 38, 1.45, 6.3, 4.9, 2.2),
+    addGatePointLight('gate-pavilion-light', 0xffcf7e, 0.8, 30, 1.45, 0, 4.2, 2.2),
+    addGatePointLight('gate-interior-arch-light-left', 0xffc670, 0.7, 38, 1.45, -6.3, 4.9, -2.2),
+    addGatePointLight('gate-interior-arch-light-right', 0xffc670, 0.7, 38, 1.45, 6.3, 4.9, -2.2),
+    addGatePointLight('gate-interior-pavilion-light', 0xffcf7e, 0.7, 30, 1.45, 0, 4.2, -2.2),
+  ];
   addGatePointLight('gate-approach-ext-near', 0xffcf82, 0, 40, 1.45, 0, 4.0, 8.5);
   addGatePointLight('gate-approach-ext-left', 0xffcf82, 0, 40, 1.45, -9.0, 3.75, 16.5);
   addGatePointLight('gate-approach-ext-right', 0xffcf82, 0, 40, 1.45, 6.5, 3.75, 16.5);
@@ -2824,62 +2201,45 @@ export function buildMainGate(options = {}) {
   addGatePointLight('gate-approach-int-mid', 0xffcf82, 0, 42, 1.45, 0, 4.0, -18.5);
 
   // ==========================================================================
-  // 11. SOLID WORLD-SPACE COLLIDERS & OBSTACLES
-  // 7 Gate Pier/Pavilion Colliders + 1 Central Island + 2 Boundary Walls +
-  // 1 Highway Barrier = 11 Colliders (>= 8) and 9 Obstacles (>= 7).
-  // All 4 arch portals remain 100% open & unobstructed!
+  // 11. LIGHTWEIGHT WORLD-SPACE BOX COLLIDERS & OBSTACLES (never collide vs GLB tris)
+  // Open right vehicular arch [4.20..8.40] (4.20 m x 5.60 m) stays 100% clear for
+  // players, electric vans, 4-wheel shuttle, and Red Bus (2.70 m wide).
   // ==========================================================================
   const pierColliders = [
-    { x: -9.56,  w: 0.74, h: 5.60, d: 1.16 }, // 0: Far-left pedestrian pier
-    { x: -6.975, w: 0.85, h: 8.60, d: 1.48 }, // 1: Left vehicular outer pier
-    { x: -2.425, w: 0.85, h: 8.60, d: 1.48 }, // 2: Left vehicular inner pier
-    { x:  0.00,  w: 4.00, h: 5.60, d: 1.20 }, // 3: Central entrance pavilion
-    { x:  2.425, w: 0.85, h: 8.60, d: 1.48 }, // 4: Right vehicular inner pier
-    { x:  6.975, w: 0.85, h: 8.60, d: 1.48 }, // 5: Right vehicular outer pier
-    { x:  9.56,  w: 0.74, h: 5.60, d: 1.16 }, // 6: Far-right pedestrian pier
+    { x: -13.30, z: -0.42, w: 0.66, h: 5.60, d: 3.92 }, // 0: Far-left pedestrian outer pier
+    { x: -10.40, z: -0.42, w: 0.48, h: 5.60, d: 3.92 }, // 1: Left pedestrian inner pier
+    { x:  -8.80, z:  0.00, w: 0.84, h: 6.90, d: 5.20 }, // 2: Left vehicular outer pier
+    { x:  -3.80, z:  0.00, w: 0.84, h: 6.90, d: 5.20 }, // 3: Left vehicular inner pier
+    { x:   0.00, z: -0.09, w: 5.24, h: 4.55, d: 2.00 }, // 4: Central guardhouse / pavilion
+    { x:   3.80, z:  0.00, w: 0.84, h: 6.90, d: 5.20 }, // 5: Right vehicular inner pier
+    { x:   8.80, z:  0.00, w: 0.84, h: 6.90, d: 5.20 }, // 6: Right vehicular outer pier
+    { x:  10.40, z: -0.42, w: 0.48, h: 5.60, d: 3.92 }, // 7: Right pedestrian inner pier
+    { x:  13.30, z: -0.42, w: 0.66, h: 5.60, d: 3.92 }, // 8: Far-right pedestrian outer pier
   ];
   for (let i = 0; i < pierColliders.length; i++) {
     const p = pierColliders[i];
-    addBoxCollider(`gate-pillar-${i}`, 'gate-pillar', p.x, p.h / 2, 0, p.w, p.h, p.d, true);
+    addBoxCollider(`gate-pillar-${i}`, 'gate-pillar', p.x, p.h * 0.5, p.z, p.w, p.h, p.d, true);
   }
 
-  // Central planter island collider & circular obstacle
-  const islandWorldP = new THREE.Vector3(0, 0.72, islandZ).applyAxisAngle(upAxis, gateYaw).add(gateCenter);
-  const islandR = planterR + 0.08;
-  const islandColliderGeo = new THREE.CylinderGeometry(islandR, islandR, 1.44, 14);
-  trackedGeometries.add(islandColliderGeo);
-  const islandCollider = new THREE.Mesh(islandColliderGeo, colliderMat);
-  islandCollider.position.copy(islandWorldP);
-  islandCollider.name = 'main-gate-central-island';
-  collisionGroup.add(islandCollider);
+  // Closed iron gate leaves: left vehicular arch + both side pedestrian arches
+  // (Right vehicular arch [4.20..8.40] intentionally has NO gate-leaf collider.)
+  addBoxCollider('gate-leaf-closed-left', 'gate-leaf', -6.30, 1.61, 1.50, 4.20, 3.22, 0.24, true);
+  addBoxCollider('gate-leaf-ped-left', 'gate-leaf', -11.80, 1.61, 1.20, 2.40, 3.22, 0.24, true);
+  addBoxCollider('gate-leaf-ped-right', 'gate-leaf', 11.80, 1.61, 1.20, 2.40, 3.22, 0.24, true);
 
-  const islandPoly = [];
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * Math.PI * 2;
-    islandPoly.push([islandWorldP.x + Math.cos(a) * islandR, islandWorldP.z + Math.sin(a) * islandR]);
-  }
-  islandPoly.push([...islandPoly[0]]);
+  // Central terracotta brick planter box collider (clamped inside |x| <= 4.00 so open arch [4.20..8.40] is clear)
+  addBoxCollider('main-gate-central-island', 'gate-island', 0.00, 0.525, 2.55, 8.00, 1.05, 4.20, true);
 
-  obstacles.push({
-    id: 'main-gate-central-island',
-    kind: 'gate-island',
-    x: islandWorldP.x,
-    z: islandWorldP.z,
-    radius: islandR,
-    height: 1.44,
-    polygon: islandPoly,
-  });
-
-  // Left & Right perimeter boundary wall colliders covering terminal piers (|x| = 9.92..35.33, h = 2.74)
+  // Left & Right perimeter boundary wall colliders flush with v4 outer piers (|x| = 13.60..35.33)
   const wallOuterEnd = wallEnd + 0.33;
   const wallLen = wallOuterEnd - wallStart;
-  const wallMidAbsX = (wallStart + wallOuterEnd) / 2;
+  const wallMidAbsX = (wallStart + wallOuterEnd) * 0.5;
   addBoxCollider('boundary-wall-left', 'boundary-wall', -wallMidAbsX, 1.37, 0, wallLen, 2.74, 0.65, true);
   addBoxCollider('boundary-wall-right', 'boundary-wall', wallMidAbsX, 1.37, 0, wallLen, 2.74, 0.65, true);
 
   // Return wall colliders connecting Main Gate terminal piers to OSM way/237819447
   for (const rw of returnWallColliders) {
-    addBoxCollider(rw.name, 'boundary-wall', rw.lx, 1.37, (rw.z0 + rw.z1) / 2, 0.66, 2.74, rw.z1 - rw.z0, true);
+    addBoxCollider(rw.name, 'boundary-wall', rw.lx, 1.37, (rw.z0 + rw.z1) * 0.5, 0.66, 2.74, rw.z1 - rw.z0, true);
   }
 
   // Highway boundary limit barrier collider & obstacle matching concrete Jersey base + guardrail height
@@ -2889,6 +2249,139 @@ export function buildMainGate(options = {}) {
   collisionGroup.updateMatrixWorld(true);
 
   let disposed = false;
+  let glbRoot = null;
+  let kalimaMesh = null;
+  let kalimaMaterial = null;
+  let loadPromise = null;
+  let lastLightingConfig = { timeOfDay: 'golden', emissiveBoost: 0.25 };
+
+  const glbGeometries = new Set();
+  const glbMaterials = new Set();
+  const glbTextures = new Set();
+
+  function trackGlbResources(root) {
+    root.traverse(obj => {
+      if (!obj.isMesh) return;
+      if (obj.geometry) glbGeometries.add(obj.geometry);
+      for (const mat of [obj.material].flat().filter(Boolean)) {
+        glbMaterials.add(mat);
+        for (const value of Object.values(mat)) {
+          if (value?.isTexture) glbTextures.add(value);
+        }
+      }
+    });
+  }
+
+  function disposeGlbResources() {
+    if (glbRoot) {
+      glbRoot.removeFromParent();
+      glbRoot = null;
+    }
+    kalimaMesh = null;
+    kalimaMaterial = null;
+    for (const tex of glbTextures) {
+      tex.dispose?.();
+      tex.image?.close?.();
+    }
+    for (const mat of glbMaterials) mat.dispose?.();
+    for (const geo of glbGeometries) geo.dispose?.();
+    glbTextures.clear();
+    glbMaterials.clear();
+    glbGeometries.clear();
+  }
+
+  function applyTimeOfDay(config = {}) {
+    lastLightingConfig = { ...lastLightingConfig, ...config };
+    const tod = lastLightingConfig.timeOfDay ?? 'golden';
+    const emissiveBoost = Number.isFinite(lastLightingConfig.emissiveBoost) ? lastLightingConfig.emissiveBoost : 0;
+    const isNight = tod === 'night';
+    const isDusk = tod === 'dusk';
+
+    const kalimaIntensity = isNight ? 2.6 : isDusk ? 1.85 : emissiveBoost > 0 ? 0.45 : 0.18;
+    if (kalimaMaterial) {
+      kalimaMaterial.emissiveIntensity = kalimaIntensity;
+    }
+
+    const uplights = gateRig.getObjectByName('warm-uplights');
+    if (uplights?.material) {
+      uplights.material.emissiveIntensity = isNight ? 3.6 : isDusk ? 3.0 : 1.0 + emissiveBoost * 1.4;
+    }
+
+    const archIntensity = isNight ? 46.0 : isDusk ? 28.0 : emissiveBoost > 0 ? 4.0 : 0.8;
+    for (const light of archLights) {
+      light.intensity = light.name.includes('interior') ? archIntensity * 0.88 : archIntensity;
+    }
+  }
+
+  function configureLoadedGlb(sceneRoot) {
+    sceneRoot.name = 'iu-main-gate-v4-glb';
+    sceneRoot.position.set(0, 0, 0);
+    sceneRoot.rotation.set(0, 0, 0);
+    sceneRoot.scale.set(1, 1, 1);
+
+    disposeGlbResources();
+    kalimaMesh = null;
+    kalimaMaterial = null;
+    sceneRoot.traverse(obj => {
+      if (!obj.isMesh) return;
+      const isKalima = obj.name === 'Gate_kalima_gold';
+      const isAlphaOrGlass = obj.name === 'Gate_leaf_v3' || obj.name === 'Gate_dark_glass';
+      if (isKalima) {
+        obj.castShadow = false;
+        obj.receiveShadow = false;
+        const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+        if (mat) {
+          mat.side = THREE.FrontSide;
+          if (!mat.alphaTest) mat.alphaTest = 0.35;
+          mat.transparent = false;
+          if (!mat.emissive) mat.emissive = new THREE.Color(0xffffff);
+          mat.needsUpdate = true;
+          kalimaMaterial = mat;
+        }
+        kalimaMesh = obj;
+      } else if (isAlphaOrGlass) {
+        obj.castShadow = false;
+        obj.receiveShadow = true;
+      } else {
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+      }
+    });
+
+    trackGlbResources(sceneRoot);
+    glbRoot = sceneRoot;
+    glbSlot.add(sceneRoot);
+    group.updateMatrixWorld(true);
+    applyTimeOfDay(lastLightingConfig);
+  }
+
+  function loadExternalModel({ url, baseURL, gltfLoader, onLoad, onError } = {}) {
+    if (loadPromise) return loadPromise;
+    const resolvedUrl = url ?? resolveMainGateModelUrl(baseURL);
+    const loader = gltfLoader ?? new GLTFLoader();
+    loadPromise = Promise.resolve()
+      .then(() => loader.loadAsync(resolvedUrl))
+      .then(gltf => {
+        if (disposed) {
+          trackGlbResources(gltf?.scene ?? new THREE.Group());
+          disposeGlbResources();
+          return { status: 'disposed' };
+        }
+        const sceneRoot = gltf?.scene;
+        if (!sceneRoot) throw new Error('Loaded iu_main_gate_v4_optimized.glb contains no scene');
+        configureLoadedGlb(sceneRoot);
+        onLoad?.({ root: sceneRoot, kalimaMesh, kalimaMaterial });
+        return { status: 'loaded', root: sceneRoot };
+      })
+      .catch(error => {
+        console.warn('Main Gate v4 GLB failed to load:', error);
+        onError?.(error);
+        return { status: 'fallback', error };
+      });
+    return loadPromise;
+  }
+
+  applyTimeOfDay(lastLightingConfig);
 
   return {
     group,
@@ -2896,9 +2389,17 @@ export function buildMainGate(options = {}) {
     obstacles,
     returnWallHits,
     config: MAIN_GATE_CONFIG,
+    archLights,
+    get glbRoot() { return glbRoot; },
+    get kalimaMesh() { return kalimaMesh; },
+    get kalimaMaterial() { return kalimaMaterial; },
+    configureLoadedGlb,
+    loadExternalModel,
+    applyTimeOfDay,
     dispose() {
       if (disposed) return;
       disposed = true;
+      disposeGlbResources();
       for (const light of trackedLights) {
         light.removeFromParent();
         light.dispose?.();
@@ -2910,6 +2411,7 @@ export function buildMainGate(options = {}) {
       trackedGeometries.clear();
       trackedMaterials.clear();
       trackedTextures.clear();
+      glbSlot.clear();
       gateRig.clear();
       group.clear();
       collisionGroup.clear();

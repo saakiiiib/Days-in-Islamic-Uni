@@ -6,10 +6,10 @@ import { MAIN_GATE_CONFIG } from '../src/world/mainGate.js';
 
 const up = new Vector3(0, 1, 0);
 const gatePoints = [];
-// Actual outer cornice/crown/feet and upper sign coordinates from mainGate.js.
-for (const x of [-10.2, 10.2]) for (const y of [0, 10.725]) for (const z of [-1.1, 1.1]) gatePoints.push(new Vector3(x, y, z));
-for (const x of [-6.4, 6.4]) for (const y of [7.925, 9.275]) gatePoints.push(new Vector3(x, y, .82));
-gatePoints.push(new Vector3(-2.1, 0, 3.3), new Vector3(2.1, 0, 3.3));
+// Actual outer cornice/pedestrian wings, crown, piers and planter rail coordinates from iu_main_gate_v4_optimized.glb.
+for (const x of [-13.8, 13.8]) for (const y of [0, 8.34]) for (const z of [-2.7, 2.7]) gatePoints.push(new Vector3(x, y, z));
+for (const x of [-9.15, 9.15]) for (const y of [7.06, 8.34]) gatePoints.push(new Vector3(x, y, 2.11));
+gatePoints.push(new Vector3(-4.25, 0, 4.85), new Vector3(4.25, 0, 4.85));
 
 function snapshot(camera) {
   return { position: camera.position.toArray(), quaternion: camera.quaternion.toArray(), fov: camera.fov,

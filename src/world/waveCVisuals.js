@@ -502,7 +502,7 @@ export async function applyWaveCPhotoEnhancements(world, assetLoader, options = 
 
     // Main Gate Night Illuminations (`night-exteriors__night-emissive__03`)
     const gateRig = world.mainGate?.group?.getObjectByName('main-gate-rig') ?? world.mainGate?.group;
-    if (gateRig && gateNightTex) {
+    if (gateRig && gateNightTex && !gateRig.userData?.usesGlbModel) {
       const signMesh = gateRig.getObjectByName('central-signboard');
       if (signMesh?.material) {
         signMesh.material.emissiveMap = gateNightTex;
