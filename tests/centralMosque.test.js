@@ -5,7 +5,15 @@ import * as THREE from 'three';
 import { parseOsm, buildMapData } from '../src/map/osm.js';
 import { pointInPolygon, pointToSegmentDistance } from '../src/map/geometry.js';
 import { wallEdges } from '../src/world/facades.js';
-import { buildCentralMosque } from '../src/world/landmarks/centralMosque.js';
+import {
+  buildCentralMosque,
+  CENTRAL_MOSQUE_GLB_NAME,
+  CENTRAL_MOSQUE_MODEL_RELATIVE_PATH,
+  resolveCentralMosqueModelUrl,
+  computeCentralMosqueModelTransform,
+} from '../src/world/landmarks/centralMosque.js';
+import { chooseEntries } from '../src/world/facades.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const building = buildMapData(parseOsm(readFileSync(new URL('../public/data/map.osm', import.meta.url), 'utf8')))
   .buildings.find(b => b.id === '1317423259');
@@ -97,4 +105,107 @@ test('world integrates one mosque model and owns its lifetime without adding col
   const model = world.landmarkModels.find(m => m.diagnostics.osmId === '1317423259'), mesh = model.group.children[0];
   let disposals = 0; mesh.geometry.addEventListener('dispose', () => disposals++);
   world.dispose(); assert.equal(disposals, 1); assert.equal(model.group.parent, null);
+});
+
+test('resolveCentralMosqueModelUrl handles root, relative, and Pages subpath base URLs', () => {
+  assert.equal(resolveCentralMosqueModelUrl('./'), `./${CENTRAL_MOSQUE_MODEL_RELATIVE_PATH}`);
+  assert.equal(resolveCentralMosqueModelUrl('/'), `/${CENTRAL_MOSQUE_MODEL_RELATIVE_PATH}`);
+  assert.equal(
+    resolveCentralMosqueModelUrl('/Days-in-Islamic-Uni/'),
+    `/Days-in-Islamic-Uni/${CENTRAL_MOSQUE_MODEL_RELATIVE_PATH}`
+  );
+  assert.equal(
+    resolveCentralMosqueModelUrl('/Days-in-Islamic-Uni'),
+    `/Days-in-Islamic-Uni/${CENTRAL_MOSQUE_MODEL_RELATIVE_PATH}`
+  );
+});
+
+test('real GLB parses cleanly and transforms uniformly to OSM footprint at ground y=0 facing approach road', async () => {
+  const glbBytes = readFileSync(new URL(`../public/${CENTRAL_MOSQUE_MODEL_RELATIVE_PATH}`, import.meta.url));
+  const arrayBuffer = glbBytes.buffer.slice(glbBytes.byteOffset, glbBytes.byteOffset + glbBytes.byteLength);
+  const gltf = await new GLTFLoader().parseAsync(arrayBuffer, '');
+  const map = buildMapData(parseOsm(readFileSync(new URL('../public/data/map.osm', import.meta.url), 'utf8')), { trimToCampus: true });
+  const entries = chooseEntries(building, map.roads, map.entrances);
+  const transform = computeCentralMosqueModelTransform(building, gltf.scene, entries);
+
+  assert.ok(Math.abs(transform.size.x - 56.94) < 0.05, `unexpected GLB width ${transform.size.x}`);
+  assert.ok(Math.abs(transform.size.y - 26.33) < 0.05, `unexpected GLB height ${transform.size.y}`);
+  assert.ok(Math.abs(transform.size.z - 47.40) < 0.05, `unexpected GLB depth ${transform.size.z}`);
+  assert.ok(Math.abs(transform.scaledSize.x - transform.footprint.width) < 1e-4, 'fits OSM width uniformly');
+  assert.ok(Math.abs(transform.scale - 56.20 / 56.94) < 0.002, `unexpected scale ${transform.scale}`);
+  assert.ok(transform.scaledSize.y > 25.5 && transform.scaledSize.y < 26.5, `height not stretched: ${transform.scaledSize.y}`);
+  assert.ok(Math.abs(transform.position.y) < 1e-4, 'grounded at y=0');
+  // Entrance/stairs (+Z in GLB) should rotate to face North (-Z) toward the approach road.
+  const fwdX = Math.sin(transform.rotationY), fwdZ = Math.cos(transform.rotationY);
+  assert.ok(fwdZ < -0.99, `front should face North (-Z), got (${fwdX.toFixed(3)}, ${fwdZ.toFixed(3)})`);
+});
+
+test('loadExternalModel swaps GLB in with shadows, hides procedural fallback and overlays, and disposes cleanly', async () => {
+  const parent = new THREE.Group();
+  const proceduralBody = new THREE.Group();
+  proceduralBody.name = 'central-mosque-procedural-body';
+  const overlay = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial());
+  overlay.name = 'central-mosque-prayer-carpet';
+  parent.add(proceduralBody, overlay);
+
+  const model = buildCentralMosque(building, { proceduralBodyGroup: proceduralBody });
+  parent.add(model.group);
+  const procMesh = model.group.children[0];
+  assert.equal(procMesh.visible, true);
+  assert.equal(proceduralBody.visible, true);
+
+  const mockScene = new THREE.Group();
+  const mockGeo = new THREE.BoxGeometry(56.94, 26.33, 47.4);
+  mockGeo.translate(0, 26.33 / 2, 3.7);
+  const mockMat = new THREE.MeshStandardMaterial();
+  const mockMesh = new THREE.Mesh(mockGeo, mockMat);
+  mockScene.add(mockMesh);
+
+  let geoDisposals = 0, matDisposals = 0;
+  mockGeo.addEventListener('dispose', () => geoDisposals++);
+  mockMat.addEventListener('dispose', () => matDisposals++);
+
+  const result = await model.loadExternalModel({
+    url: './fake-mosque.glb',
+    gltfLoader: { loadAsync: async () => ({ scene: mockScene }) },
+  });
+  assert.equal(result.status, 'loaded');
+  assert.equal(model.diagnostics.modelSource, 'glb-v2');
+  assert.equal(model.diagnostics.externalModelLoaded, true);
+  assert.equal(procMesh.visible, false, 'procedural domes/arches hidden after GLB load');
+  assert.equal(proceduralBody.visible, false, 'procedural OSM body hidden after GLB load');
+  assert.equal(overlay.visible, false, 'Wave A interior overlay hidden after GLB load');
+  const glbRoot = model.group.getObjectByName(CENTRAL_MOSQUE_GLB_NAME);
+  assert.ok(glbRoot, 'GLB root attached');
+  assert.equal(mockMesh.castShadow, true);
+  assert.equal(mockMesh.receiveShadow, true);
+
+  model.dispose();
+  assert.equal(geoDisposals, 1);
+  assert.equal(matDisposals, 1);
+  overlay.geometry.dispose();
+  overlay.material.dispose();
+});
+
+test('loadExternalModel keeps procedural mosque visible when GLB load fails', async () => {
+  const proceduralBody = new THREE.Group();
+  const model = buildCentralMosque(building, { proceduralBodyGroup: proceduralBody });
+  const procMesh = model.group.children[0];
+  const origWarn = console.warn;
+  console.warn = () => {};
+  try {
+    const result = await model.loadExternalModel({
+      url: './missing.glb',
+      gltfLoader: { loadAsync: async () => { throw new Error('404 Not Found'); } },
+    });
+    assert.equal(result.status, 'fallback');
+    assert.equal(model.diagnostics.modelSource, 'procedural-fallback');
+    assert.equal(model.diagnostics.externalModelLoaded, false);
+    assert.match(model.diagnostics.externalModelError, /404/);
+    assert.equal(procMesh.visible, true);
+    assert.equal(proceduralBody.visible, true);
+  } finally {
+    console.warn = origWarn;
+    model.dispose();
+  }
 });

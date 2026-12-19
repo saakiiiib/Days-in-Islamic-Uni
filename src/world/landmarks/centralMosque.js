@@ -1,9 +1,93 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { pointInPolygon, pointToSegmentDistance } from '../../map/geometry.js';
 import { wallEdges, tintGeometry } from '../facades.js';
 
 export const CENTRAL_MOSQUE_ID = '1317423259';
+export const CENTRAL_MOSQUE_MODEL_RELATIVE_PATH = 'assets/models/blender/iu-central-mosque/iu_central_mosque_game.glb';
+export const CENTRAL_MOSQUE_GLB_NAME = 'central-mosque-glb-v2';
+const WAVE_A_OVERLAY_NAMES = Object.freeze([
+  'central-mosque-prayer-carpet',
+  'central-mosque-qibla-calligraphy',
+  'central-mosque-dome-medallion',
+]);
+
+/** Resolve the canonical GLB URL relative to Vite's BASE_URL (safe for GitHub Pages subpaths). */
+export function resolveCentralMosqueModelUrl(baseURL) {
+  const envBase =
+    baseURL ??
+    (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL
+      ? import.meta.env.BASE_URL
+      : './');
+  return `${envBase.replace(/\/?$/, '/')}${CENTRAL_MOSQUE_MODEL_RELATIVE_PATH}`;
+}
+
+/**
+ * Compute placement, uniform scale, and yaw rotation for the Blender GLB (56.94 x 47.40 x 26.33 m).
+ * In exported glTF Y-up space the entrance/stairs face +Z and ground sits at min.y = 0.
+ * Scale uniformly to match the OSM footprint E-W width so height (~26 m) is never stretched.
+ * Orientation assumption: align GLB front (+Z) with the procedural mosque entrance edge normal
+ * (North / -Z toward approach road way/975575579); real-world stair side vs map is unverified.
+ */
+export function computeCentralMosqueModelTransform(building, modelRoot, entries = []) {
+  const ring = building?.polygons?.[0]?.[0];
+  if (!ring?.length) throw new TypeError('Central Mosque transform requires a building polygon');
+  const xs = ring.map(p => p[0]);
+  const zs = ring.map(p => p[1]);
+  const minX = Math.min(...xs), maxX = Math.max(...xs);
+  const minZ = Math.min(...zs), maxZ = Math.max(...zs);
+  const footprintWidth = maxX - minX;
+  const footprintDepth = maxZ - minZ;
+  const centerX = (minX + maxX) * 0.5;
+  const centerZ = (minZ + maxZ) * 0.5;
+
+  modelRoot.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(modelRoot);
+  const size = box.getSize(new THREE.Vector3());
+  if (!Number.isFinite(size.x) || size.x <= 0.1 || !Number.isFinite(size.y) || size.y <= 0.1 || !Number.isFinite(size.z) || size.z <= 0.1) {
+    throw new RangeError('Central Mosque GLB has invalid bounding box');
+  }
+
+  const scale = footprintWidth / size.x;
+  const primaryEntry = Array.isArray(entries) && entries.length ? entries[0] : null;
+  const edge = primaryEntry?.edge;
+  const hasNormal = edge && Number.isFinite(edge.nx) && Number.isFinite(edge.nz) && Math.hypot(edge.nx, edge.nz) > 0.1;
+  const rotationY = hasNormal ? Math.atan2(edge.nx, edge.nz) : Math.PI;
+  const positionY = -box.min.y * scale;
+
+  return {
+    position: { x: centerX, y: positionY, z: centerZ },
+    scale,
+    rotationY,
+    footprint: { width: footprintWidth, depth: footprintDepth, centerX, centerZ },
+    size: { x: size.x, y: size.y, z: size.z },
+    scaledSize: { x: size.x * scale, y: size.y * scale, z: size.z * scale },
+    minY: box.min.y,
+    orientationAssumption: hasNormal
+      ? 'Aligned GLB +Z entrance/stairs to procedural entry edge normal (North/-Z toward road); real-world stair side unverified'
+      : 'Defaulted GLB +Z entrance/stairs to North/-Z (rotationY = Math.PI) toward approach road; real-world stair side unverified',
+  };
+}
+
+function disposeObjectTree(root) {
+  if (!root) return;
+  const geometries = new Set();
+  const materials = new Set();
+  const textures = new Set();
+  root.traverse(obj => {
+    if (obj.geometry) geometries.add(obj.geometry);
+    for (const mat of [obj.material].flat().filter(Boolean)) {
+      materials.add(mat);
+      for (const value of Object.values(mat)) {
+        if (value?.isTexture) textures.add(value);
+      }
+    }
+  });
+  geometries.forEach(g => g.dispose());
+  materials.forEach(m => m.dispose());
+  textures.forEach(t => t.dispose());
+}
 const REFERENCES = Object.freeze([
   'https://commons.wikimedia.org/wiki/File:Central_Mosque_architectures_of_Islamic_University,_Bangladesh.jpg',
   'https://commons.wikimedia.org/wiki/File:Islamic_University_Central_Mosque_main_dome_and_others.jpg',
@@ -584,17 +668,99 @@ export function buildCentralMosque(building, options = {}) {
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = 'central-mosque-domes-and-arches'; mesh.castShadow = mesh.receiveShadow = true;
   const group = new THREE.Group(); group.name = 'central-mosque-landmark'; group.add(mesh);
+  const proceduralBodyGroup = options.proceduralBodyGroup ?? null;
+  const entries = options.entries ?? [];
   const diagnostics = {
     osmType: 'way', osmId: CENTRAL_MOSQUE_ID, baseHeight, mainDomeTopMeters,
     heightStatus: 'reported-ambiguous-datum', physicalDatum: 'provisional ground-to-finial interpretation',
     layoutStatus: requested ? 'caller-supplied-main-center' : 'illustrative-contained-roof-layout',
     components, archCount, drawCalls: 1, collisionObjects: 0, plannedMinarets: 0,
+    modelSource: 'procedural', externalModelLoaded: false, externalModel: null, externalModelError: null,
     sourceUrls: [...REFERENCES], observedAt: '2021-04',
   };
   group.userData.centralMosque = diagnostics;
   let disposed = false;
-  return { group, diagnostics, dispose() {
+  let externalRoot = null;
+  let externalLoadPromise = null;
+
+  const setProceduralVisible = visible => {
+    mesh.visible = visible;
+    if (proceduralBodyGroup) proceduralBodyGroup.visible = visible;
+    if (!visible && group.parent) {
+      for (const name of WAVE_A_OVERLAY_NAMES) {
+        const overlay = group.parent.getObjectByName(name);
+        if (overlay) overlay.visible = false;
+      }
+    }
+  };
+
+  const loadExternalModel = ({
+    url,
+    baseURL,
+    gltfLoader,
+    onLoad,
+    onError,
+  } = {}) => {
+    if (disposed) return Promise.resolve({ status: 'disposed' });
+    if (externalLoadPromise) return externalLoadPromise;
+    const resolvedUrl = url ?? resolveCentralMosqueModelUrl(baseURL);
+    const loader = gltfLoader ?? new GLTFLoader();
+    externalLoadPromise = Promise.resolve()
+      .then(() => loader.loadAsync(resolvedUrl))
+      .then(gltf => {
+        const sceneRoot = gltf?.scene;
+        if (!sceneRoot) throw new Error('Loaded GLB contains no scene');
+        if (disposed) {
+          disposeObjectTree(sceneRoot);
+          return { status: 'disposed', url: resolvedUrl };
+        }
+        const transform = computeCentralMosqueModelTransform(building, sceneRoot, entries);
+        sceneRoot.name = CENTRAL_MOSQUE_GLB_NAME;
+        sceneRoot.position.set(transform.position.x, transform.position.y, transform.position.z);
+        sceneRoot.scale.setScalar(transform.scale);
+        sceneRoot.rotation.set(0, transform.rotationY, 0);
+        sceneRoot.traverse(obj => {
+          if (obj.isMesh) {
+            obj.castShadow = true;
+            obj.receiveShadow = true;
+          }
+        });
+        externalRoot = sceneRoot;
+        group.add(sceneRoot);
+        setProceduralVisible(false);
+        diagnostics.modelSource = 'glb-v2';
+        diagnostics.externalModelLoaded = true;
+        diagnostics.externalModel = { url: resolvedUrl, ...transform };
+        diagnostics.externalModelError = null;
+        onLoad?.({ url: resolvedUrl, transform, scene: sceneRoot });
+        return { status: 'loaded', url: resolvedUrl, transform };
+      })
+      .catch(error => {
+        if (externalRoot) {
+          externalRoot.removeFromParent();
+          disposeObjectTree(externalRoot);
+          externalRoot = null;
+        }
+        if (!disposed) {
+          setProceduralVisible(true);
+          diagnostics.modelSource = 'procedural-fallback';
+          diagnostics.externalModelLoaded = false;
+          diagnostics.externalModelError = String(error?.message ?? error);
+          console.warn('Central Mosque GLB unavailable; keeping procedural fallback:', error);
+          onError?.(error);
+        }
+        return { status: 'fallback', url: resolvedUrl, error };
+      });
+    return externalLoadPromise;
+  };
+
+  return { group, diagnostics, loadExternalModel, setProceduralVisible, dispose() {
     if (disposed) return;
-    disposed = true; geometry.dispose(); material.dispose(); group.removeFromParent(); group.clear();
+    disposed = true;
+    if (externalRoot) {
+      disposeObjectTree(externalRoot);
+      externalRoot = null;
+    }
+    geometry.dispose(); material.dispose(); group.removeFromParent(); group.clear();
   } };
 }

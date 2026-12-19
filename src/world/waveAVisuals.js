@@ -394,6 +394,7 @@ export async function applyWaveAPhotoEnhancements(world, assetLoader, options = 
 
     const interior = computeMosqueInteriorRect(mosqueBuilding, mosqueModel);
     if (!interior) return;
+    const hideForGlb = Boolean(mosqueModel?.diagnostics?.externalModelLoaded);
 
     if (carpetMaps.albedo) {
       const geo = new THREE.PlaneGeometry(interior.halfW * 2, interior.halfD * 2);
@@ -412,6 +413,7 @@ export async function applyWaveAPhotoEnhancements(world, assetLoader, options = 
       carpetMesh.name = 'central-mosque-prayer-carpet';
       carpetMesh.position.set(interior.cx, 0.08, interior.cz);
       carpetMesh.receiveShadow = true;
+      carpetMesh.visible = !hideForGlb;
       overlayGroup.add(trackMesh(carpetMesh));
     }
 
@@ -432,6 +434,7 @@ export async function applyWaveAPhotoEnhancements(world, assetLoader, options = 
       qiblaMesh.name = 'central-mosque-qibla-calligraphy';
       qiblaMesh.position.set(interior.cx - interior.halfW + 0.35, 3.0, interior.cz);
       qiblaMesh.rotation.y = Math.PI / 2;
+      qiblaMesh.visible = !hideForGlb;
       overlayGroup.add(trackMesh(qiblaMesh));
     }
 
@@ -454,6 +457,7 @@ export async function applyWaveAPhotoEnhancements(world, assetLoader, options = 
         Math.max(4.5, interior.domeBottom - 0.14),
         interior.domeCenter[1]
       );
+      domeMesh.visible = !hideForGlb;
       overlayGroup.add(trackMesh(domeMesh));
     }
   };

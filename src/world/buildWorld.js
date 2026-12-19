@@ -34,7 +34,7 @@ class SpatialBatches {
     this.buildingMeshes = [];
     this.bridgeMeshes = [];
   }
-  add(geometry, material, x, z, { collision = false, kind = 'surface' } = {}) {
+  add(geometry, material, x, z, { collision = false, visual = true, kind = 'surface' } = {}) {
     if (!geometry.getAttribute('position')?.count) { geometry.dispose(); return; }
     // Preserve metre-scaled UVs while standardising independently generated
     // surfaces, facade quads and caps for the shared spatial batches.
@@ -44,24 +44,26 @@ class SpatialBatches {
       geometry.dispose();
       geometry = nonIndexed;
     }
-    const key = `${Math.floor(x / CHUNK_SIZE)},${Math.floor(z / CHUNK_SIZE)},${material.uuid},${collision},${kind}`;
-    if (!this.buckets.has(key)) this.buckets.set(key, { geometries: [], material, collision, kind });
+    const key = `${Math.floor(x / CHUNK_SIZE)},${Math.floor(z / CHUNK_SIZE)},${material.uuid},${collision},${visual},${kind}`;
+    if (!this.buckets.has(key)) this.buckets.set(key, { geometries: [], material, collision, visual, kind });
     this.buckets.get(key).geometries.push(geometry);
   }
   finish() {
-    for (const { geometries, material, collision, kind } of this.buckets.values()) {
+    for (const { geometries, material, collision, visual, kind } of this.buckets.values()) {
       const geometry = mergeGeometries(geometries, false);
       geometries.forEach(item => item.dispose());
       if (!geometry) throw new Error(`Could not merge ${kind} geometry`);
       geometry.computeBoundingSphere();
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.name = `${kind}-chunk`;
-      mesh.receiveShadow = true;
-      mesh.castShadow = kind === 'building' || kind === 'building-trim' || kind === 'bridge';
-      if (kind === 'road') mesh.renderOrder = 1;
-      this.group.add(mesh);
-      if (kind === 'building') this.buildingMeshes.push(mesh);
-      if (kind === 'bridge') this.bridgeMeshes.push(mesh);
+      if (visual) {
+        const mesh = new THREE.Mesh(geometry, material);
+        mesh.name = `${kind}-chunk`;
+        mesh.receiveShadow = true;
+        mesh.castShadow = kind === 'building' || kind === 'building-trim' || kind === 'bridge';
+        if (kind === 'road') mesh.renderOrder = 1;
+        this.group.add(mesh);
+        if (kind === 'building') this.buildingMeshes.push(mesh);
+        if (kind === 'bridge') this.bridgeMeshes.push(mesh);
+      }
       if (collision) {
         const collider = new THREE.Mesh(geometry, material);
         collider.name = `collision-${kind}`;
@@ -153,6 +155,7 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
   }
   onProgress('Extruding campus buildings');
   const entryTreatments = [], landmarkModels = [], academicFacadeProfiles = [];
+  let centralMosqueEntries = [], centralMosqueBodyGroup = null;
   for (const building of mapData.buildings ?? []) {
     const isCentralMosque = building.osmType === 'way' && building.id === CENTRAL_MOSQUE_ID;
     const isCentralLibrary = building.osmType === 'way' && building.id === CENTRAL_LIBRARY_ID;
@@ -160,6 +163,7 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
     const isAcademic = isAcademicLandmark(building);
     const isHall = isResidentialHallLandmark(building);
     const palette = buildingPalette(building), entries = chooseEntries(building, mapData.roads, mapData.entrances);
+    if (isCentralMosque) centralMosqueEntries = entries;
     const academicFacade = academicFacadeGeometry(building, palette, entries);
     entryTreatments.push(...entries.map(e => ({ buildingId: building.id, source: e.source, nodeId: e.nodeId, position: e.edge.at(e.distance, 0, 0) })));
     for (const polygon of building.polygons) {
@@ -169,8 +173,26 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
       const wallMaterial = palette.kind === 'residential' || palette.kind === 'construction' ? materials.brick : materials.building;
       // Only UV/material attributes change; the original collision positions and
       // triangle winding remain those of the unmodified OSM extrusion.
-      batches.add(tintGeometry(horizontalUVs(geometryMaterialPart(geometry, 0), 3), palette.roof), roofMaterial, x, z, { collision: true, kind: 'building' });
-      batches.add(tintGeometry(facadeUVs(geometryMaterialPart(geometry, 1), polygon, wallMaterial === materials.brick ? 2.5 : 3.5), palette.wall), wallMaterial, x, z, { collision: true, kind: 'building' });
+      const roofGeom = tintGeometry(horizontalUVs(geometryMaterialPart(geometry, 0), 3), palette.roof);
+      const wallGeom = tintGeometry(facadeUVs(geometryMaterialPart(geometry, 1), polygon, wallMaterial === materials.brick ? 2.5 : 3.5), palette.wall);
+      if (isCentralMosque) {
+        // Keep collision mesh unchanged while putting visual box in a toggleable
+        // fallback group so the Blender GLB swap leaves zero double mosque geometry.
+        batches.add(roofGeom.clone(), roofMaterial, x, z, { collision: true, visual: false, kind: 'building' });
+        batches.add(wallGeom.clone(), wallMaterial, x, z, { collision: true, visual: false, kind: 'building' });
+        centralMosqueBodyGroup ??= new THREE.Group();
+        centralMosqueBodyGroup.name = 'central-mosque-procedural-body';
+        const roofMesh = new THREE.Mesh(roofGeom, roofMaterial);
+        const wallMesh = new THREE.Mesh(wallGeom, wallMaterial);
+        roofMesh.name = 'central-mosque-procedural-roof';
+        wallMesh.name = 'central-mosque-procedural-wall';
+        roofMesh.castShadow = roofMesh.receiveShadow = true;
+        wallMesh.castShadow = wallMesh.receiveShadow = true;
+        centralMosqueBodyGroup.add(roofMesh, wallMesh);
+      } else {
+        batches.add(roofGeom, roofMaterial, x, z, { collision: true, kind: 'building' });
+        batches.add(wallGeom, wallMaterial, x, z, { collision: true, kind: 'building' });
+      }
       geometry.dispose();
       const facade = isCentralMosque || isCentralLibrary || isAuditorium || isAcademic || isHall || academicFacade ? null : facadeGeometry(polygon, building.height, palette, entries);
       if (facade) {
@@ -206,9 +228,11 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
       landmarkModels.push(model); group.add(model.group);
     }
   }
+  if (centralMosqueBodyGroup) group.add(centralMosqueBodyGroup);
   for (const building of mapData.buildings ?? []) {
     if (building.osmType === 'way' && building.id === CENTRAL_MOSQUE_ID) {
-      const model = buildCentralMosque(building); landmarkModels.push(model); group.add(model.group);
+      const model = buildCentralMosque(building, { entries: centralMosqueEntries, proceduralBodyGroup: centralMosqueBodyGroup });
+      landmarkModels.push(model); group.add(model.group);
     }
   }
   for (const bridge of mapData.bridges ?? []) {

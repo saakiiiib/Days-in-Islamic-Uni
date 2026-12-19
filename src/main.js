@@ -510,6 +510,16 @@ async function initialize() {
     startupStage = 'materials';
     progress('Finishing opening-view materials…', latestAssetProgress);
     const iuAssetLoader = new IUCampusAssetLoader({ renderer });
+    const centralMosqueModel = world.landmarkModels?.find(m => m.diagnostics?.osmId === '1317423259' && typeof m.loadExternalModel === 'function');
+    if (centralMosqueModel) {
+      centralMosqueModel.loadExternalModel({
+        baseURL: import.meta.env.BASE_URL,
+        onLoad: () => {
+          gateFrameDirty = true;
+          if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
+        },
+      });
+    }
     const waveATask = applyWaveAPhotoEnhancements(world, iuAssetLoader, { mapData, renderer })
       .then(() => {
         activePlaceThumbResolver = place => getPlaceThumbnailUrl(place, iuAssetLoader);
