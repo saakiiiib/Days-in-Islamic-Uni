@@ -1,0 +1,89 @@
+{
+ "units": "metres",
+ "origin": "base centre",
+ "front": "-Y",
+ "verified": {
+  "osm_way": "way/1317423259",
+  "footprint_bbox_m": [
+   56.2,
+   69.2
+  ],
+  "centroid": [
+   23.722732,
+   89.149358
+  ],
+  "storeys": 4,
+  "open_buildings_height_m": {
+   "median": 13.0,
+   "p90": 18.0,
+   "max": 25.5
+  }
+ },
+ "parts_estimated": [
+  {
+   "name": "main_body",
+   "size": [
+    52,
+    32,
+    11.9
+   ],
+   "top_z": 12.5
+  },
+  {
+   "name": "central_front_block",
+   "size": [
+    20,
+    2.2,
+    13.0
+   ],
+   "front_y": -16,
+   "top_z": 13.6
+  },
+  {
+   "name": "entrance_arch",
+   "width": 5.5,
+   "height": 8.55,
+   "note": "sharply pointed, dark interior, grille"
+  },
+  {
+   "name": "stairs",
+   "width": 27,
+   "steps": 15,
+   "rise_total": 2.2,
+   "run": 10.5,
+   "note": "marble, 2 railing lines, dark wall right"
+  },
+  {
+   "name": "wing_arch_pattern_each_side",
+   "upper": "2 pointed",
+   "lower": "3 tall narrow, 3 floor bands"
+  },
+  {
+   "name": "front_towers",
+   "count": 4,
+   "outer": "x=+-26.2 shaft 4.3 top 14.6 light grey dome r2.05",
+   "inner": "x=+-11.6 shaft 3.1 top 13.9 DARK dome r1.55"
+  },
+  {
+   "name": "central_dome",
+   "radius": 9.15,
+   "drum": "r9.0 z12.4-15.8, 20-arch band",
+   "apex_z": 24.6,
+   "centre_y": 7.5,
+   "profile": "slightly pointed/onion lathe"
+  },
+  {
+   "name": "small_shallow_dome",
+   "radius": 5.6,
+   "apex_z": 14.8,
+   "centre_y": -7.5
+  },
+  {
+   "name": "side_bays",
+   "count_per_side": 5,
+   "pattern": "upper+lower pointed arches"
+  }
+ ],
+ "version": "v2 2026-12-19, Boss reference photos (aerial/ground front/lawn side)",
+ "environment_render_only": "muted grade, Nishita sky aligned sun, patchy lawn+dirt edges, slab-jointed plaza, irregular dark trees spaced clear of plaza, background tree line; excluded from GLB"
+}
