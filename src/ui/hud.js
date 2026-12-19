@@ -1,14 +1,27 @@
-import { Minimap, nearestPlace } from './minimap.js';
+import { Minimap, nearestPlace, formatCompassHeading } from './minimap.js';
 const $ = id => document.getElementById(id);
 export class HUD {
   constructor(data, { touch = false } = {}) {
     this.touch = touch;
     this.data = data; this.map = new Minimap($('minimap'), data); this.accumulated = 1;
-    this.toastUntil = 0; this.debug = false;
+    this.toastUntil = 0; this.debug = false; this.lastCompassLabel = '';
     const countEl = $('building-count');
     if (countEl) countEl.textContent = data.buildings.length;
   }
-  update(dt, player, renderer, fps, { inspection = false, simulation, visibility = {} } = {}) {
+  updateCompass(yaw) {
+    const compass = formatCompassHeading(yaw);
+    const dial = $('compass-dial');
+    if (dial) dial.style.transform = `rotate(${compass.dialRotationDeg.toFixed(2)}deg)`;
+    if (compass.label !== this.lastCompassLabel) {
+      this.lastCompassLabel = compass.label;
+      const heading = $('compass-heading');
+      if (heading) heading.textContent = compass.label;
+      const widget = $('minimap-compass');
+      if (widget) widget.setAttribute('aria-label', `Compass showing camera heading: ${compass.label}`);
+    }
+  }
+  update(dt, player, renderer, fps, { inspection = false, simulation, visibility = {}, headingYaw } = {}) {
+    this.updateCompass(headingYaw ?? player.yaw);
     this.accumulated += dt;
     if (this.accumulated < .1) return;
     this.accumulated = 0;

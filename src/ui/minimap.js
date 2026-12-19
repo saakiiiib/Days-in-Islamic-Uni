@@ -1,6 +1,31 @@
 import { buildingPalette } from '../world/appearance.js';
 import { isWalking } from '../world/roads.js';
 const GREEN = { forest: '#587b58', wood: '#587b58', orchard: '#829c63', garden: '#74985f', park: '#87a777', pitch: '#b3bc88' };
+const CARDINALS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+
+/** Camera/player look direction is (-sin(yaw), -cos(yaw)); -Z is North (0°), +X is East (90°). */
+export function headingDegrees(yaw) {
+  if (!Number.isFinite(yaw)) return 0;
+  return (((-yaw * 180) / Math.PI) % 360 + 360) % 360;
+}
+
+export function cardinalDirection(degrees) {
+  if (!Number.isFinite(degrees)) return 'N';
+  const norm = ((degrees % 360) + 360) % 360;
+  return CARDINALS[Math.round(norm / 45) % 8];
+}
+
+export function formatCompassHeading(yaw) {
+  const exact = headingDegrees(yaw);
+  const degrees = Math.round(exact) % 360;
+  const cardinal = cardinalDirection(exact);
+  return {
+    degrees,
+    cardinal,
+    label: `${String(degrees).padStart(3, '0')}° ${cardinal}`,
+    dialRotationDeg: -exact,
+  };
+}
 
 export function mapToMinimap([x, z], center, span = 280, size = 256) {
   return { x: (x - center.x) / span * size + size / 2, y: (z - center.z) / span * size + size / 2 };

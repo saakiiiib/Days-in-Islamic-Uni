@@ -27,8 +27,8 @@ export function resolveCentralMosqueModelUrl(baseURL) {
  * Compute placement, uniform scale, and yaw rotation for the Blender GLB (56.94 x 47.40 x 26.33 m).
  * In exported glTF Y-up space the entrance/stairs face +Z and ground sits at min.y = 0.
  * Scale uniformly to match the OSM footprint E-W width so height (~26 m) is never stretched.
- * Orientation (Boss decision mosque-v4): rotated 90 deg clockwise from above relative to East (+X),
- * so rotationY = 0 and the GLB +Z entrance/stairs face +Z (compass south in OSM coords).
+ * Orientation (Boss decision mosque-v5, pinned on top-down map): rotationY = Math.PI / 2 so GLB +Z
+ * entrance/stairs face due East (+X) directly toward Diana Chattar (green area) and Main Gate.
  */
 export function computeCentralMosqueModelTransform(building, modelRoot, _entries = []) {
   const ring = building?.polygons?.[0]?.[0];
@@ -50,7 +50,7 @@ export function computeCentralMosqueModelTransform(building, modelRoot, _entries
   }
 
   const scale = footprintWidth / size.x;
-  const rotationY = 0;
+  const rotationY = Math.PI / 2;
   const positionY = -box.min.y * scale;
 
   return {
@@ -62,7 +62,7 @@ export function computeCentralMosqueModelTransform(building, modelRoot, _entries
     scaledSize: { x: size.x * scale, y: size.y * scale, z: size.z * scale },
     minY: box.min.y,
     orientationAssumption:
-      'mosque-v4: rotationY = 0 (90 deg clockwise from East/+X), GLB +Z entrance/stairs face +Z (compass south in OSM coords)',
+      'mosque-v5: rotationY = Math.PI / 2, GLB +Z entrance/stairs face East (+X) toward Diana Chattar and Main Gate per Boss pin',
   };
 }
 
