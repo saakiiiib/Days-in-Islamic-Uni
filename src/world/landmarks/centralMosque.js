@@ -27,10 +27,11 @@ export function resolveCentralMosqueModelUrl(baseURL) {
  * Compute placement, uniform scale, and yaw rotation for the Blender GLB (56.94 x 47.40 x 26.33 m).
  * In exported glTF Y-up space the entrance/stairs face +Z and ground sits at min.y = 0.
  * Scale uniformly to match the OSM footprint E-W width so height (~26 m) is never stretched.
- * Orientation assumption: align GLB front (+Z) with the procedural mosque entrance edge normal
- * (North / -Z toward approach road way/975575579); real-world stair side vs map is unverified.
+ * Orientation (Boss-confirmed): rotate GLB +Z entrance/stairs to face East (+X) toward Diana
+ * Chattar (rotationY = Math.PI / 2), regardless of the procedural nearest-road entry edge
+ * (Mir Mosharraf Hossain Academic Building is north/-Z, not the entrance side).
  */
-export function computeCentralMosqueModelTransform(building, modelRoot, entries = []) {
+export function computeCentralMosqueModelTransform(building, modelRoot, _entries = []) {
   const ring = building?.polygons?.[0]?.[0];
   if (!ring?.length) throw new TypeError('Central Mosque transform requires a building polygon');
   const xs = ring.map(p => p[0]);
@@ -50,10 +51,7 @@ export function computeCentralMosqueModelTransform(building, modelRoot, entries 
   }
 
   const scale = footprintWidth / size.x;
-  const primaryEntry = Array.isArray(entries) && entries.length ? entries[0] : null;
-  const edge = primaryEntry?.edge;
-  const hasNormal = edge && Number.isFinite(edge.nx) && Number.isFinite(edge.nz) && Math.hypot(edge.nx, edge.nz) > 0.1;
-  const rotationY = hasNormal ? Math.atan2(edge.nx, edge.nz) : Math.PI;
+  const rotationY = Math.PI / 2;
   const positionY = -box.min.y * scale;
 
   return {
@@ -64,9 +62,8 @@ export function computeCentralMosqueModelTransform(building, modelRoot, entries 
     size: { x: size.x, y: size.y, z: size.z },
     scaledSize: { x: size.x * scale, y: size.y * scale, z: size.z * scale },
     minY: box.min.y,
-    orientationAssumption: hasNormal
-      ? 'Aligned GLB +Z entrance/stairs to procedural entry edge normal (North/-Z toward road); real-world stair side unverified'
-      : 'Defaulted GLB +Z entrance/stairs to North/-Z (rotationY = Math.PI) toward approach road; real-world stair side unverified',
+    orientationAssumption:
+      'GLB +Z entrance/stairs face East (+X, rotationY = Math.PI / 2) toward Diana Chattar per Boss; Mir Mosharraf Hossain Academic Building is north (-Z)',
   };
 }
 

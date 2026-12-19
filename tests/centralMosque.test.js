@@ -120,7 +120,7 @@ test('resolveCentralMosqueModelUrl handles root, relative, and Pages subpath bas
   );
 });
 
-test('real GLB parses cleanly and transforms uniformly to OSM footprint at ground y=0 facing approach road', async () => {
+test('real GLB parses cleanly and transforms uniformly to OSM footprint at ground y=0 facing east toward Diana Chattar', async () => {
   const glbBytes = readFileSync(new URL(`../public/${CENTRAL_MOSQUE_MODEL_RELATIVE_PATH}`, import.meta.url));
   const arrayBuffer = glbBytes.buffer.slice(glbBytes.byteOffset, glbBytes.byteOffset + glbBytes.byteLength);
   const gltf = await new GLTFLoader().parseAsync(arrayBuffer, '');
@@ -135,9 +135,15 @@ test('real GLB parses cleanly and transforms uniformly to OSM footprint at groun
   assert.ok(Math.abs(transform.scale - 56.20 / 56.94) < 0.002, `unexpected scale ${transform.scale}`);
   assert.ok(transform.scaledSize.y > 25.5 && transform.scaledSize.y < 26.5, `height not stretched: ${transform.scaledSize.y}`);
   assert.ok(Math.abs(transform.position.y) < 1e-4, 'grounded at y=0');
-  // Entrance/stairs (+Z in GLB) should rotate to face North (-Z) toward the approach road.
+  // Entrance/stairs (+Z in GLB) must face East (+X) toward Diana Chattar, ignoring the north entry edge.
+  assert.equal(transform.rotationY, Math.PI / 2);
   const fwdX = Math.sin(transform.rotationY), fwdZ = Math.cos(transform.rotationY);
-  assert.ok(fwdZ < -0.99, `front should face North (-Z), got (${fwdX.toFixed(3)}, ${fwdZ.toFixed(3)})`);
+  assert.ok(Math.abs(fwdX - 1) < 1e-6 && Math.abs(fwdZ) < 1e-6, `front should face East (+X), got (${fwdX.toFixed(6)}, ${fwdZ.toFixed(6)})`);
+  // Rotated footprint fits comfortably inside the OSM bbox (56.2m E-W x 69.7m N-S).
+  assert.ok(transform.scaledSize.z <= transform.footprint.width, `rotated E-W depth ${transform.scaledSize.z} exceeds ${transform.footprint.width}`);
+  assert.ok(transform.scaledSize.x <= transform.footprint.depth, `rotated N-S width ${transform.scaledSize.x} exceeds ${transform.footprint.depth}`);
+  assert.match(transform.orientationAssumption, /Diana Chattar/);
+  assert.match(transform.orientationAssumption, /Mir Mosharraf/);
 });
 
 test('loadExternalModel swaps GLB in with shadows, hides procedural fallback and overlays, and disposes cleanly', async () => {
