@@ -51,7 +51,7 @@ let lightingConfig = campusTimeOfDayLighting({ season: 'march', timeOfDay: 'gold
 
 const LANDMARK_SPAWNS = Object.freeze({
   'main-gate': { ...MAIN_GATE_CONFIG.exteriorSpawn, label: 'Main Gate' },
-  'central-mosque': { x: -95.0, y: 0, z: -55.67, yaw: Math.PI / 2, pitch: 0.14, label: 'Central Mosque' },
+  'central-mosque': { x: -155.0, y: 0, z: 6.0, yaw: 0, pitch: 0.14, label: 'Central Mosque' },
   'central-library': { x: -8.5, y: 0, z: -204.5, yaw: 1.843, pitch: 0.14, label: 'Central Library' },
   'iu-lake': { x: -337.0, y: 0, z: -221.8, yaw: 1.422, pitch: 0.22, label: 'IU Lake' },
 });
@@ -512,6 +512,7 @@ async function initialize() {
     const iuAssetLoader = new IUCampusAssetLoader({ renderer });
     const centralMosqueModel = world.landmarkModels?.find(m => m.diagnostics?.osmId === '1317423259' && typeof m.loadExternalModel === 'function');
     if (centralMosqueModel) {
+      canvas.dataset.buildMarker = 'mosque-v4';
       canvas.dataset.mosqueSource = 'loading';
       centralMosqueModel.loadExternalModel({
         baseURL: import.meta.env.BASE_URL,
