@@ -59,7 +59,7 @@ test('HUD cleanup visibility rules match speed, van range, HP, foot strip, and p
   assert.equal(footKeyGroup('KeyE'), 'interact');
   assert.equal(footKeyGroup('KeyX'), null);
 });
-test('HUD cleanup markup removes clutter IDs/hints and adds View menu, Find key badge, and mosque-v6 marker', () => {
+test('HUD cleanup markup removes clutter IDs/hints and debug mosque-v6 text, and adds View menu and Find key badge', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   assert.doesNotMatch(html, /id="alignment-button"/);
   assert.doesNotMatch(html, /id="coordinates"/);
@@ -67,7 +67,7 @@ test('HUD cleanup markup removes clutter IDs/hints and adds View menu, Find key 
   assert.doesNotMatch(html, /G alignment|G map alignment/);
   assert.match(html, /id="view-menu"/);
   assert.match(html, /id="place-search-button"[^>]*><kbd>\/<\/kbd>/);
-  assert.match(html, /mosque-v6/);
+  assert.doesNotMatch(html, /mosque-v6/);
   assert.match(html, /class="location"><div id="location-banner"[\s\S]*id="player-health-card"/);
   assert.match(html, /id="speed-readout" hidden/);
 });

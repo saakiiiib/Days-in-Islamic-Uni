@@ -18,10 +18,6 @@ import { buildActivityHubs } from './activity/hubs.js';
 import { TouchControls } from './player/touch.js';
 import { deviceProfile, renderPixelRatio } from './platform/device.js';
 import { createWorldAssetPipeline } from './world/assets.js';
-import { IUCampusAssetLoader } from './assets/iuAssetLoader.js';
-import { applyWaveAPhotoEnhancements } from './world/waveAVisuals.js';
-import { applyWaveBPhotoEnhancements } from './world/waveBVisuals.js';
-import { applyWaveCPhotoEnhancements, getPlaceThumbnailUrl } from './world/waveCVisuals.js';
 import { loadCampusPreparation, requestCampusPreparation } from './world/prepared.js';
 import { CAMPUS_MAP_SHA256, CAMPUS_MAP_BYTES } from './generated/campus-source.js';
 import { MAIN_GATE_CONFIG } from './world/mainGate.js';
@@ -455,15 +451,12 @@ async function initialize() {
     inspectionSession = new InspectionSession(input, inspection, document);
     labels = new PlaceLabels($('place-labels'), world.labelAnchors, world.buildingMeshes);
     landmarkPhotoCard = mountLandmarkPhotoCard({ parent: $('app') });
-    let activePlaceThumbResolver = null;
     placeSearch = mountPlaceSearch({ places: mapData.places, parent: $('app'), onSelect: place => {
       input.clear(); inspection.clear();
       inspection.target.set(place.x, Math.max(0, place.y - 3.5), place.z);
       inspection.distance = 160; inspection.adjusted = true; inspection.apply();
       setPlaceSearchVisible(false); canvas.focus({ preventScroll: true }); labels.elapsed = 1;
-      const thumbUrl = activePlaceThumbResolver?.(place);
-      if (thumbUrl) landmarkPhotoCard?.show(place, thumbUrl);
-      else landmarkPhotoCard?.hide();
+      landmarkPhotoCard?.hide();
       hud.toast(place.displayName ?? place.name, 4000);
     } });
     placeSearch.input.addEventListener('focus', () => { input.clear(); inspection.clear(); });
@@ -499,7 +492,6 @@ async function initialize() {
     chase.reset(MAIN_GATE_CONFIG.exteriorSpawn);
     startupStage = 'materials';
     progress('Finishing opening-view materials…', latestAssetProgress);
-    const iuAssetLoader = new IUCampusAssetLoader({ renderer });
     if (typeof world.mainGate?.loadExternalModel === 'function') {
       canvas.dataset.gateSource = 'loading';
       world.mainGate.loadExternalModel({
@@ -543,17 +535,7 @@ async function initialize() {
         canvas.dataset.shuttleSource = 'placeholder-fallback';
       },
     });
-    const waveATask = applyWaveAPhotoEnhancements(world, iuAssetLoader, { mapData, renderer })
-      .then(() => {
-        activePlaceThumbResolver = place => getPlaceThumbnailUrl(place, iuAssetLoader);
-        placeSearch?.setThumbnailResolver(activePlaceThumbResolver);
-        gateFrameDirty = true;
-      })
-      .catch(error => console.warn('Optional Wave A textures:', error));
-    await Promise.all([
-      assetPipeline.applyEssential(world, { camera, renderer }),
-      Promise.race([waveATask, new Promise(resolve => setTimeout(resolve, 400))]),
-    ]);
+    await assetPipeline.applyEssential(world, { camera, renderer });
     startupStage = 'shaders';
     progress('Preparing the first playable frame…');
     do {
@@ -575,21 +557,6 @@ async function initialize() {
     $('announcer').textContent = 'Campus ready. Select Enter Campus to play.';
     startupStage = 'background';
     assetPipeline.startBackground(world, { renderer }).then(() => { gateFrameDirty = true; }).catch(error => console.warn('Optional campus detail:', error));
-    waveATask
-      .then(() => applyWaveBPhotoEnhancements(world, iuAssetLoader, { mapData, renderer }))
-      .then(() => applyWaveCPhotoEnhancements(world, iuAssetLoader, {
-        mapData,
-        renderer,
-        scene,
-        simulation,
-        atmosphere,
-        lightingConfig,
-      }))
-      .then(() => {
-        world.waveCResources?.applyTimeOfDay?.(lightingConfig);
-        gateFrameDirty = true;
-      })
-      .catch(error => console.warn('Optional Wave B/C textures:', error));
     console.info('Campus data loaded', mapData.diagnostics.counts);
     if (mapData.diagnostics.repairs.length) console.info('Documented source geometry repairs', mapData.diagnostics.repairs);
     // DOM diagnostics support QA without exposing or changing game controls.

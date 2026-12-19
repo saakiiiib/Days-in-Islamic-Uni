@@ -143,6 +143,26 @@ test('real GLB parses cleanly and transforms uniformly to OSM footprint at groun
   assert.ok(transform.scaledSize.x <= transform.footprint.depth, `rotated N-S width ${transform.scaledSize.x} exceeds ${transform.footprint.depth}`);
   assert.match(transform.orientationAssumption, /mosque-v6/);
   assert.match(transform.orientationAssumption, /Diana Chattar/);
+
+  // Verify loadExternalModel batches 399 GLB meshes down to <= 20 draw calls with shadows & unchanged bounds
+  const model = buildCentralMosque(building, { entries });
+  const loadRes = await model.loadExternalModel({
+    url: './real-mosque.glb',
+    gltfLoader: { loadAsync: async () => gltf },
+  });
+  assert.equal(loadRes.status, 'loaded');
+  assert.equal(model.diagnostics.externalModel.rawMeshCount, 399);
+  assert.ok(model.diagnostics.externalModel.drawCalls <= 20, `expected <= 20 batched meshes, got ${model.diagnostics.externalModel.drawCalls}`);
+  const glbRoot = model.group.getObjectByName(CENTRAL_MOSQUE_GLB_NAME);
+  let meshCount = 0;
+  glbRoot.traverse(obj => {
+    if (!obj.isMesh) return;
+    meshCount++;
+    assert.equal(obj.castShadow, true);
+    assert.equal(obj.receiveShadow, true);
+  });
+  assert.equal(meshCount, model.diagnostics.externalModel.drawCalls);
+  model.dispose();
 });
 
 test('loadExternalModel swaps GLB in with shadows, hides procedural fallback and overlays, and disposes cleanly', async () => {

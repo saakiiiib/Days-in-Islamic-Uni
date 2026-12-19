@@ -66,6 +66,77 @@ export function computeCentralMosqueModelTransform(building, modelRoot, _entries
   };
 }
 
+function batchGlbMeshesByMaterial(sceneRoot) {
+  sceneRoot.updateMatrixWorld(true);
+  const invRoot = sceneRoot.matrixWorld.clone().invert();
+  const buckets = new Map();
+  let rawMeshCount = 0;
+
+  sceneRoot.traverse(obj => {
+    if (!obj.isMesh || !obj.geometry || Array.isArray(obj.material) || !obj.material) return;
+    rawMeshCount++;
+    const attrSig = Object.keys(obj.geometry.attributes).sort().join(',');
+    const key = `${obj.material.uuid}|${attrSig}`;
+    if (!buckets.has(key)) buckets.set(key, { material: obj.material, meshes: [] });
+    buckets.get(key).meshes.push(obj);
+  });
+
+  const mergedMeshes = [];
+  const relativeMatrix = new THREE.Matrix4();
+  let batchIndex = 0;
+
+  for (const { material, meshes } of buckets.values()) {
+    if (meshes.length < 2) {
+      meshes[0].castShadow = true;
+      meshes[0].receiveShadow = true;
+      continue;
+    }
+
+    const parts = [];
+    for (const mesh of meshes) {
+      const sourceGeo = mesh.geometry;
+      const geo = sourceGeo.index ? sourceGeo.toNonIndexed() : sourceGeo.clone();
+      relativeMatrix.multiplyMatrices(invRoot, mesh.matrixWorld);
+      geo.applyMatrix4(relativeMatrix);
+      if (!geo.getAttribute('normal')) geo.computeVertexNormals();
+      parts.push(geo);
+    }
+
+    const merged = mergeGeometries(parts, false);
+    for (const part of parts) part.dispose();
+    if (!merged) {
+      for (const mesh of meshes) {
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+      }
+      continue;
+    }
+
+    merged.computeBoundingBox();
+    merged.computeBoundingSphere();
+
+    const oldGeos = new Set();
+    for (const mesh of meshes) {
+      oldGeos.add(mesh.geometry);
+      mesh.removeFromParent();
+    }
+    for (const oldGeo of oldGeos) oldGeo.dispose();
+
+    const batchMesh = new THREE.Mesh(merged, material);
+    batchMesh.name = `central-mosque-batch-${material.name || batchIndex}`;
+    batchMesh.castShadow = true;
+    batchMesh.receiveShadow = true;
+    mergedMeshes.push(batchMesh);
+    batchIndex++;
+  }
+
+  for (const batchMesh of mergedMeshes) sceneRoot.add(batchMesh);
+
+  let finalMeshCount = 0;
+  sceneRoot.traverse(obj => { if (obj.isMesh) finalMeshCount++; });
+  return { rawMeshCount, drawCalls: finalMeshCount };
+}
+
 function disposeObjectTree(root) {
   if (!root) return;
   const geometries = new Set();
@@ -711,6 +782,7 @@ export function buildCentralMosque(building, options = {}) {
           return { status: 'disposed', url: resolvedUrl };
         }
         const transform = computeCentralMosqueModelTransform(building, sceneRoot, entries);
+        const batchStats = batchGlbMeshesByMaterial(sceneRoot);
         sceneRoot.name = CENTRAL_MOSQUE_GLB_NAME;
         sceneRoot.position.set(transform.position.x, transform.position.y, transform.position.z);
         sceneRoot.scale.setScalar(transform.scale);
@@ -726,7 +798,7 @@ export function buildCentralMosque(building, options = {}) {
         setProceduralVisible(false);
         diagnostics.modelSource = 'glb-v2';
         diagnostics.externalModelLoaded = true;
-        diagnostics.externalModel = { url: resolvedUrl, ...transform };
+        diagnostics.externalModel = { url: resolvedUrl, ...transform, ...batchStats };
         diagnostics.externalModelError = null;
         onLoad?.({ url: resolvedUrl, transform, scene: sceneRoot });
         return { status: 'loaded', url: resolvedUrl, transform };
