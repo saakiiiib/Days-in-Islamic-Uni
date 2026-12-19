@@ -5,22 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#092e26">
   <meta name="description" content="Days in Islamic Uni — explore a living 3D campus of Islamic University, Kushtia, Bangladesh across 175 map-derived acres.">
-  <title>Days in Islamic Uni — Islamic University, Kushtia [mosque-v5]</title>
+  <title>Days in Islamic Uni — Islamic University, Kushtia [mosque-v6]</title>
   <link rel="icon" type="image/svg+xml" href="./favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500;1,600&family=Hind+Siliguri:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
-  <script type="module" crossorigin src="./assets/index-BltG1Hqe.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-9UM8A7Kc.css">
+  <script type="module" crossorigin src="./assets/index-2ml8-BgX.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-DA_uog3v.css">
 </head>
 <body>
   <main id="app">
-    <canvas id="game" tabindex="0" aria-label="3D campus game. On phones: left joystick moves or steers; swipe right to look. Touch buttons jump, sprint, enter or exit, drive and pause. On desktop: WASD moves, Shift sprints, Space jumps. E enters a stopped van or jumps off at any speed. W/S drive, A/D steer, Space brakes. Mouse or arrows look. M mutes, I inspects, L labels, G map alignment, Escape pauses."></canvas>
+    <canvas id="game" tabindex="0" aria-label="3D campus game. On phones: left joystick moves or steers; swipe right to look. Touch buttons jump, sprint, enter or exit, drive and pause. On desktop: WASD moves, Shift sprints, Space jumps. E enters a stopped van or jumps off at any speed. W/S drive, A/D steer, Space brakes. Mouse or arrows look. / finds a place, Tab hides HUD, M mutes, I inspects, L labels, Escape pauses."></canvas>
     <div class="vignette" aria-hidden="true"></div>
 
     <header class="game-header" hidden>
       <a class="wordmark" href="#" aria-label="Days in Islamic Uni home"><span class="brand-monogram">iu<span>↗</span></span><span>DAYS IN ISLAMIC UNI<small>175 ACRES · KUSHTIA</small></span></a>
-      <div class="header-right"><span class="live-dot"></span><span>KUSHTIA, BANGLADESH · mosque-v5</span><button id="pause-button" type="button" title="Pause game (Escape)" aria-label="Pause game" disabled>Ⅱ</button></div>
+      <div class="header-right"><span class="live-dot"></span><span>KUSHTIA, BANGLADESH · mosque-v6</span><button id="pause-button" type="button" title="Pause game (Escape)" aria-label="Pause game" disabled>Ⅱ</button></div>
     </header>
 
     <div class="page" id="landing">
@@ -33,7 +33,7 @@
         </header>
 
         <div class="menu-body">
-          <div class="menu-eyebrow"><span aria-hidden="true"></span>175 ACRES · LIVING 3D CAMPUS · mosque-v5</div>
+          <div class="menu-eyebrow"><span aria-hidden="true"></span>175 ACRES · LIVING 3D CAMPUS · mosque-v6</div>
           <h1 id="heroTitle">Days in<br><em>Islamic Uni.</em></h1>
           <div class="menu-rule" aria-hidden="true"></div>
 
@@ -149,8 +149,8 @@
             <div class="control-grid">
               <div><span class="keycaps"><kbd>I</kbd></span><span>Inspect Campus</span></div>
               <div><span class="keycaps"><kbd>L</kbd></span><span>Place Labels</span></div>
-              <div><span class="keycaps"><kbd>G</kbd><kbd>M</kbd></span><span>Map Overlay · Mute</span></div>
-              <div><span class="keycaps"><kbd>R</kbd><kbd>Esc</kbd></span><span>Reset · Pause</span></div>
+              <div><span class="keycaps"><kbd>/</kbd><kbd>M</kbd></span><span>Find Place · Mute</span></div>
+              <div><span class="keycaps"><kbd>R</kbd><kbd>Tab</kbd><kbd>Esc</kbd></span><span>Reset · HUD · Pause</span></div>
             </div>
           </section>
         </div>
@@ -168,14 +168,13 @@
     </div>
 
     <section id="pause-screen" class="screen pause-screen" hidden aria-labelledby="pause-title">
-      <div class="pause-card"><p class="eyebrow">TAKE A MOMENT.</p><h2 id="pause-title">Right where<br>you left off.</h2><p id="pause-reason">Your campus is waiting.</p><button class="primary-button" id="resume-button">BACK TO CAMPUS <span>↗</span></button><button class="text-button" id="reset-button">Return to Main Gate <span>↺</span></button><p class="pause-hint">WASD move · Shift sprint · Space jump<br>E enter / exit van · Driving: W/S drive / reverse<br>A/D steer · Space brake · R reset campus<br>Mouse / arrows look · I inspect · L labels · G alignment</p></div>
+      <div class="pause-card"><p class="eyebrow">TAKE A MOMENT.</p><h2 id="pause-title">Right where<br>you left off.</h2><p id="pause-reason">Your campus is waiting.</p><button class="primary-button" id="resume-button">BACK TO CAMPUS <span>↗</span></button><button class="text-button" id="reset-button">Return to Main Gate <span>↺</span></button><p class="pause-hint">WASD move · Shift sprint · Space jump<br>E enter / exit van · Driving: W/S drive / reverse<br>A/D steer · Space brake · R reset campus<br>Mouse / arrows look · / find · I inspect · L labels · Tab hide HUD</p></div>
     </section>
 
     <section id="play-hud" hidden aria-label="Game status">
-      <div class="location"><span class="eyebrow">YOU ARE HERE</span><h2 id="location-name">Main Gate</h2><span id="movement-state">ON FOOT</span><span id="vehicle-guide">⚡ ELECTRIC VAN NEARBY</span></div>
-      <div class="minimap-card"><div class="map-heading"><span>ISLAMIC UNIVERSITY</span><span id="compass-heading">000° N</span></div><div class="minimap-frame"><canvas id="minimap" width="256" height="256" aria-label="North-up minimap showing nearby campus routes, buildings, water, and your position"></canvas><div id="minimap-compass" class="map-compass" role="img" aria-label="Compass showing camera heading: 000° N"><span class="compass-lubber" aria-hidden="true"></span><svg id="compass-dial" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true"><circle cx="32" cy="32" r="29" fill="none" stroke="#e4e3c655" stroke-width="1.2"/><line x1="32" y1="3" x2="32" y2="7" stroke="#e06f4e" stroke-width="2"/><line x1="61" y1="32" x2="57" y2="32" stroke="#d8e1c799" stroke-width="1.3"/><line x1="32" y1="61" x2="32" y2="57" stroke="#d8e1c799" stroke-width="1.3"/><line x1="3" y1="32" x2="7" y2="32" stroke="#d8e1c799" stroke-width="1.3"/><line x1="52.5" y1="11.5" x2="49.7" y2="14.3" stroke="#d8e1c755" stroke-width="1"/><line x1="52.5" y1="52.5" x2="49.7" y2="49.7" stroke="#d8e1c755" stroke-width="1"/><line x1="11.5" y1="52.5" x2="14.3" y2="49.7" stroke="#d8e1c755" stroke-width="1"/><line x1="11.5" y1="11.5" x2="14.3" y2="14.3" stroke="#d8e1c755" stroke-width="1"/><polygon points="32,19.5 35.5,32 32,29.5 28.5,32" fill="#e06f4e"/><polygon points="32,44.5 35.5,32 32,34.5 28.5,32" fill="#d8e1c7cc"/><circle cx="32" cy="32" r="2.1" fill="#eab859"/><text x="32" y="16" text-anchor="middle" font-family="monospace" font-size="9.5" font-weight="700" fill="#ffd9a0">N</text><text x="50" y="35.2" text-anchor="middle" font-family="monospace" font-size="8.5" font-weight="700" fill="#d8e1c7">E</text><text x="32" y="54.5" text-anchor="middle" font-family="monospace" font-size="8.5" font-weight="700" fill="#d8e1c7">S</text><text x="14" y="35.2" text-anchor="middle" font-family="monospace" font-size="8.5" font-weight="700" fill="#d8e1c7">W</text></svg></div></div><div class="map-caption"><span id="coordinates">283.6 E · 61.4 N</span><span>↑N · 100 m <i></i></span></div></div>
-      <div class="speed-card"><span id="travel-mode">ON FOOT</span><strong id="speed">0.0</strong><span id="speed-unit">METRES / SECOND</span><div id="durability-card" hidden><span id="durability-label">VAN DURABILITY · 100%</span><progress id="durability" max="100" value="100" aria-label="Van durability"></progress></div></div>
-      <div id="player-health-card" class="player-health"><span id="player-health-label">YOU · 100 HP</span><progress id="player-health" max="100" value="100" aria-label="Your health"></progress></div>
+      <div class="location"><div id="location-banner" class="location-banner"><span class="eyebrow">YOU ARE HERE</span><h2 id="location-name">Main Gate</h2><span id="movement-state">ON FOOT</span></div><span id="vehicle-guide" hidden>⚡ ELECTRIC VAN NEARBY</span><div id="player-health-card" class="player-health" hidden><span id="player-health-label">YOU · 100 HP</span><progress id="player-health" max="100" value="100" aria-label="Your health"></progress></div></div>
+      <div class="minimap-card"><div class="map-heading"><span>ISLAMIC UNIVERSITY</span><span id="compass-heading">000° N</span></div><div class="minimap-frame"><canvas id="minimap" width="256" height="256" aria-label="North-up minimap showing nearby campus routes, buildings, water, and your position"></canvas><div id="minimap-compass" class="map-compass" role="img" aria-label="Compass showing camera heading: 000° N"><span class="compass-lubber" aria-hidden="true"></span><svg id="compass-dial" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true"><circle cx="32" cy="32" r="29" fill="none" stroke="#e4e3c655" stroke-width="1.2"/><line x1="32" y1="3" x2="32" y2="7" stroke="#e06f4e" stroke-width="2"/><line x1="61" y1="32" x2="57" y2="32" stroke="#d8e1c799" stroke-width="1.3"/><line x1="32" y1="61" x2="32" y2="57" stroke="#d8e1c799" stroke-width="1.3"/><line x1="3" y1="32" x2="7" y2="32" stroke="#d8e1c799" stroke-width="1.3"/><line x1="52.5" y1="11.5" x2="49.7" y2="14.3" stroke="#d8e1c755" stroke-width="1"/><line x1="52.5" y1="52.5" x2="49.7" y2="49.7" stroke="#d8e1c755" stroke-width="1"/><line x1="11.5" y1="52.5" x2="14.3" y2="49.7" stroke="#d8e1c755" stroke-width="1"/><line x1="11.5" y1="11.5" x2="14.3" y2="14.3" stroke="#d8e1c755" stroke-width="1"/><polygon points="32,19.5 35.5,32 32,29.5 28.5,32" fill="#e06f4e"/><polygon points="32,44.5 35.5,32 32,34.5 28.5,32" fill="#d8e1c7cc"/><circle cx="32" cy="32" r="2.1" fill="#eab859"/><text x="32" y="16" text-anchor="middle" font-family="monospace" font-size="9.5" font-weight="700" fill="#ffd9a0">N</text><text x="50" y="35.2" text-anchor="middle" font-family="monospace" font-size="8.5" font-weight="700" fill="#d8e1c7">E</text><text x="32" y="54.5" text-anchor="middle" font-family="monospace" font-size="8.5" font-weight="700" fill="#d8e1c7">S</text><text x="14" y="35.2" text-anchor="middle" font-family="monospace" font-size="8.5" font-weight="700" fill="#d8e1c7">W</text></svg></div></div><div class="map-caption"><span>↑N · 100 m <i></i></span></div></div>
+      <div class="speed-card"><div id="speed-readout" hidden><span id="travel-mode">ELECTRIC VAN</span><strong id="speed">0</strong><span id="speed-unit">KM / H</span></div><div id="durability-card" hidden><span id="durability-label">VAN DURABILITY · 100%</span><progress id="durability" max="100" value="100" aria-label="Van durability"></progress></div></div>
       <aside id="pedestrian-health" class="pedestrian-health" hidden><span id="pedestrian-status"></span><progress id="health" max="100" value="100" aria-label="Pedestrian health"></progress></aside>
       <div class="controls-strip" id="foot-controls"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> MOVE</span><span><kbd>SHIFT</kbd> SPRINT</span><span><kbd>SPACE</kbd> JUMP</span><span><kbd>E</kbd> VAN</span><span><kbd>ESC</kbd> PAUSE</span></div>
       <div class="controls-strip" id="van-controls" hidden><span><kbd>W</kbd><kbd>S</kbd> DRIVE / REVERSE</span><span><kbd>A</kbd><kbd>D</kbd> STEER</span><span><kbd>SPACE</kbd> BRAKE</span><span><kbd>H</kbd> HORN</span><span><kbd>E</kbd> EXIT</span><span><kbd>ESC</kbd> PAUSE</span></div>
@@ -202,17 +201,18 @@
     </section>
     <aside id="orientation-hint" hidden>Turn your phone sideways for a wider view</aside>
     <nav id="view-toolbar" class="view-toolbar" aria-label="Campus view options" hidden>
-      <button id="place-search-button" type="button" aria-expanded="false" title="Find a place in English or Bangla"><kbd>Find</kbd><span>Find a place</span></button>
-      <button id="labels-button" type="button" aria-pressed="true" title="Toggle nearby place labels (L)"><kbd>L</kbd><span>Place labels</span></button>
-      <button id="inspection-button" type="button" aria-pressed="false" title="Pause the student and inspect campus (I)"><kbd>I</kbd><span>Inspect campus</span></button>
-      <button id="alignment-button" type="button" aria-pressed="false" title="Toggle original OSM road and footprint outlines (G)"><kbd>G</kbd><span>Map alignment</span></button>
-      <details class="lighting-controls"><summary>Sky</summary><div class="lighting-options">
-        <label>Time<select id="lighting-time"><option value="morning">Morning</option><option value="midday">Midday</option><option value="golden" selected>Golden</option><option value="dusk">Dusk</option><option value="night">Night</option></select></label>
-        <label>Season<select id="lighting-season"><option value="march">March</option><option value="june">June</option><option value="december">December</option></select></label>
-        <label>Sky<select id="lighting-sky"><option value="clear" selected>Clear</option><option value="hazy">Hazy</option><option value="overcast">Overcast</option></select></label>
-        <small>Kushtia · NOAA solar angle</small>
+      <button id="place-search-button" type="button" aria-expanded="false" title="Find a place in English or Bangla (/)"><kbd>/</kbd><span>Find</span></button>
+      <details id="view-menu" class="view-menu"><summary>View ▾</summary><div class="view-menu-panel">
+        <button id="labels-button" type="button" aria-pressed="true" title="Toggle nearby place labels (L)"><kbd>L</kbd><span>Place labels</span></button>
+        <button id="inspection-button" type="button" aria-pressed="false" title="Pause the student and inspect campus (I)"><kbd>I</kbd><span>Inspect campus</span></button>
+        <details class="lighting-controls"><summary>Sky</summary><div class="lighting-options">
+          <label>Time<select id="lighting-time"><option value="morning">Morning</option><option value="midday">Midday</option><option value="golden" selected>Golden</option><option value="dusk">Dusk</option><option value="night">Night</option></select></label>
+          <label>Season<select id="lighting-season"><option value="march">March</option><option value="june">June</option><option value="december">December</option></select></label>
+          <label>Sky<select id="lighting-sky"><option value="clear" selected>Clear</option><option value="hazy">Hazy</option><option value="overcast">Overcast</option></select></label>
+          <small>Kushtia · NOAA solar angle</small>
+        </div></details>
       </div></details>
-      <div class="sound-controls"><button id="sound-button" type="button" aria-pressed="false" title="Mute or unmute reactions (M)"><kbd>M</kbd><span id="sound-label">Sound on</span></button><label for="sound-volume" class="sr-only">Reaction volume</label><input id="sound-volume" type="range" min="0" max="100" value="55" aria-label="Reaction volume"><small id="sound-status">Bangla reactions</small></div>
+      <div class="sound-controls"><button id="sound-button" type="button" aria-pressed="false" title="Mute or unmute reactions (M)"><kbd>M</kbd><span id="sound-label">Sound on</span></button><label for="sound-volume" class="sr-only">Reaction volume</label><input id="sound-volume" type="range" min="0" max="100" value="55" aria-label="Reaction volume"></div>
     </nav>
     <aside id="inspection-banner" class="inspection-banner" hidden><b>CAMPUS VIEW <span>SIMULATION PAUSED</span></b><p>Drag / arrows orbit · Right drag / WASD pan · Scroll zoom</p><span>Press <kbd>I</kbd> or <kbd>ESC</kbd> to return</span></aside>
 
