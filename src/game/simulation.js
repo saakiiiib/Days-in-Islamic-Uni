@@ -3,6 +3,7 @@ import { PlayerController } from '../player/controller.js';
 import { CampusQueries } from '../navigation/campusQueries.js';
 import { buildPedestrianGraph } from '../navigation/graph.js';
 import { createVanFleet } from '../vehicle/fleet.js';
+import { createShuttleFleet } from '../vehicle/shuttleFleet.js';
 import { VehicleSession } from '../vehicle/session.js';
 import { PedestrianSystem } from '../npc/pedestrians.js';
 import { VanOccupants } from '../vehicle/occupants.js';
@@ -24,33 +25,60 @@ export class CampusSimulation {
     this.vans = fleet.vans; this.fleetGroup = fleet.group;
     this.bus = new DoubleDeckerBus({ queries: this.queries, spawn: { ...MAIN_GATE_CONFIG.busParking, y: 0 } });
     this.busGroup = this.bus.group;
+    const shuttleFleet = createShuttleFleet(mapData, this.queries, [...this.vans, this.bus]);
+    this.shuttles = shuttleFleet.shuttles;
+    this.shuttleGroup = shuttleFleet.group;
+    this.shuttleServiceRoute = shuttleFleet.serviceRoute;
+    this._loadShuttleModels = shuttleFleet.loadModels;
     this.ambulance = new AmbulanceController(mapData, this.queries);
     this.ambulanceGroup = this.ambulance.group;
     this.sideCharacters = new CampusSideCharacters(this.queries);
     this.sideCharactersGroup = this.sideCharacters.group;
-    this.driverController = new DriverContinuation(mapData, this.queries, this.vans);
+    const activeTraffic = () => [
+      ...this.vans,
+      ...this.shuttles,
+      ...(this.bus && this.bus.occupied ? [this.bus] : []),
+    ];
+    this.driverController = new DriverContinuation(mapData, this.queries, this.vans, {
+      allVehicles: activeTraffic,
+    });
+    this.shuttleDriver = new DriverContinuation(mapData, this.queries, this.shuttles, {
+      customRoutes: this.shuttleServiceRoute ? [this.shuttleServiceRoute] : [],
+      allVehicles: activeTraffic,
+      hubPauseSeconds: 5.0,
+      hubPauseCooldown: 25.0,
+    });
     this.session = new VehicleSession(this.player, this.vans, this.queries, {
-      onDepart: van => this.driverController.depart(van),
+      onDepart: van => (van.isShuttle ? this.shuttleDriver : this.driverController).depart(van),
       bus: this.bus,
+      shuttles: this.shuttles,
     });
     this.player.update(1 / 60); this.player.rig.pose = null; this.player.animate(0);
     this.graph = buildPedestrianGraph(mapData, this.queries, preparedData?.pedestrianGraph);
-    const avoidList = [...this.vans.map(v => ({ ...v.position, radius: 5 })), { ...this.bus.position, radius: 7 }];
+    const avoidList = [
+      ...this.vans.map(v => ({ ...v.position, radius: 5 })),
+      ...this.shuttles.map(s => ({ ...s.position, radius: 4 })),
+      { ...this.bus.position, radius: 7 },
+    ];
     this.crowd = new PedestrianSystem(mapData, this.queries, this.graph, { count: 30, render: renderCrowd, avoid: avoidList });
     this.impacts = new ImpactSystem(this.crowd);
-    this.occupants = new VanOccupants(this.vans, this.player, { render: renderCrowd });
+    this.occupants = new VanOccupants(this.vans, this.player, { render: renderCrowd, shuttles: this.shuttles });
     this.driverController.startServices?.();
+    this.shuttleDriver.startServices?.();
+  }
+  loadShuttleModels(options = {}) {
+    return this._loadShuttleModels?.(options) ?? Promise.resolve({ status: 'skipped' });
   }
   setSuspended(suspended) { this.suspended = !!suspended; }
   get allVehicles() {
-    const list = [...this.vans];
+    const list = [...this.vans, ...this.shuttles];
     if (this.bus) list.push(this.bus);
     if (this.ambulance) list.push(this.ambulance);
     return list;
   }
   update(dt, input = {}, cameraYaw = 0) {
     if (this.suspended || !Number.isFinite(dt) || dt <= 0) return {};
-    if (input.reset) { this.reset(); return { reset: true, changed: true, message: 'Back at Main Gate. Campus traffic and red bus ready.' }; }
+    if (input.reset) { this.reset(); return { reset: true, changed: true, message: 'Back at Main Gate. Vans, 3 campus shuttles, and Red Bus ready.' }; }
     let event = {};
     if (input.interact) {
       event = this.session.interact(this.crowd.agents);
@@ -85,6 +113,7 @@ export class CampusSimulation {
         if (ambEvent) this.events.push(ambEvent);
       }
       this.driverController.update(step, { pedestrians: this.crowd.agents, onImpact: impact => this.impacts.handle(impact), player: this.session.driving ? null : this.player });
+      if (this.shuttleDriver) this.shuttleDriver.update(step, { pedestrians: this.crowd.agents, onImpact: impact => this.impacts.handle(impact), player: this.session.driving ? null : this.player });
       if (!this.session.driving) this.player.update(step, { ...input, jump: i === 0 && input.jump }, cameraYaw);
       const events = [...this.crowd.drainEvents(), ...this.impacts.drainEvents()];
       for (const reaction of events) {
@@ -107,12 +136,14 @@ export class CampusSimulation {
     if (this.suspended) return;
     if (!this.session.driving) this.player.animate(dt);
     for (const van of this.vans) van.syncVisuals(dt);
+    for (const shuttle of this.shuttles) shuttle.syncVisuals(dt);
     if (this.bus) this.bus.syncVisuals(dt);
     if (this.ambulance) this.ambulance.syncVisuals(dt);
     this.occupants.update(dt, this.session); this.crowd.animate(dt);
   }
   reset(spawn = this.map.spawn) {
     this.driverController.reset();
+    this.shuttleDriver?.reset();
     this.session.reset(spawn);
     if (this.bus) this.bus.reset();
     if (this.ambulance) this.ambulance.reset();
@@ -122,6 +153,7 @@ export class CampusSimulation {
     this.events.length = 0;
     this.lastCollision = null;
     this.driverController.startServices?.();
+    this.shuttleDriver?.startServices?.();
     this.occupants.update(0, this.session);
     this.yieldingForPedestrian = false;
   }
@@ -130,13 +162,16 @@ export class CampusSimulation {
   get entity() { return this.session.entity; }
   dispose() {
     this.driverController.dispose();
+    this.shuttleDriver?.dispose();
     this.occupants.dispose();
     this.player.dispose();
     for (const van of this.vans) van.dispose();
+    for (const shuttle of this.shuttles ?? []) shuttle.dispose();
     if (this.bus) this.bus.dispose();
     if (this.ambulance) this.ambulance.dispose();
     this.crowd.dispose();
     this.fleetGroup.clear();
+    if (this.shuttleGroup) this.shuttleGroup.clear();
     if (this.busGroup) this.busGroup.clear();
     if (this.ambulanceGroup) this.ambulanceGroup.clear();
     if (this.sideCharacters) this.sideCharacters.dispose();

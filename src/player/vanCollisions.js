@@ -19,7 +19,19 @@ for (const mesh of proxy.children) mesh.geometry.dispose();
 material.dispose();
 
 const busWorlds = new Map();
+const shuttleWorlds = new Map();
 function vehicleWorld(van) {
+  if (van.isShuttle) {
+    const { halfWidth, height = 2.05, front, rear } = van.config;
+    const key = `${halfWidth},${height},${front},${rear}`;
+    if (!shuttleWorlds.has(key)) {
+      const hull = new Mesh(new BoxGeometry(halfWidth * 2, height, front + rear), new MeshBasicMaterial());
+      hull.position.set(0, height * 0.5, (rear - front) / 2);
+      shuttleWorlds.set(key, new CollisionWorld(hull));
+      hull.geometry.dispose(); hull.material.dispose();
+    }
+    return shuttleWorlds.get(key);
+  }
   if (!van.isBus) return localWorld;
   const { halfWidth, front, rear } = van.config;
   const key = `${halfWidth},${front},${rear}`;

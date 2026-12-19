@@ -158,7 +158,7 @@ function resetPlayer() {
   simulation.reset(MAIN_GATE_CONFIG.exteriorSpawn); simulation.setSuspended(false); chase.setDriving(false); chase.reset(MAIN_GATE_CONFIG.exteriorSpawn); accumulator = 0;
   reactions?.reset();
   input.clear(); syncTouch();
-  hud.toast('Back at Main Gate. Eight vans repaired; campus traffic restored.');
+  hud.toast('Back at Main Gate. Vans, 3 campus shuttles, and traffic restored.');
 }
 
 function syncView() {
@@ -440,7 +440,7 @@ async function initialize() {
     renderer.shadowMap.autoUpdate = !device.touch; renderer.shadowMap.needsUpdate = true;
     scene = new THREE.Scene(); scene.background = new THREE.Color(lightingConfig.skyColor);
     gameplayFog = new THREE.Fog(lightingConfig.fog.color, lightingConfig.fog.near, lightingConfig.fog.far); scene.fog = gameplayFog;
-    scene.add(world.group, player.group, simulation.fleetGroup, simulation.busGroup, simulation.ambulanceGroup, simulation.occupants.group, simulation.crowd.group, simulation.sideCharactersGroup);
+    scene.add(world.group, player.group, simulation.fleetGroup, simulation.shuttleGroup, simulation.busGroup, simulation.ambulanceGroup, simulation.occupants.group, simulation.crowd.group, simulation.sideCharactersGroup);
     camera = new THREE.PerspectiveCamera(60, 1, .08, 3500);
     gateCamera = new GateMenuCamera();
     gateCamera.camera.far = 3500; gateCamera.camera.updateProjectionMatrix();
@@ -526,6 +526,18 @@ async function initialize() {
         },
       });
     }
+    canvas.dataset.shuttleSource = 'loading';
+    simulation.loadShuttleModels?.({
+      baseURL: import.meta.env.BASE_URL,
+      onLoad: ({ count }) => {
+        canvas.dataset.shuttleSource = `glb:${count}`;
+        gateFrameDirty = true;
+        if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
+      },
+      onError: () => {
+        canvas.dataset.shuttleSource = 'placeholder-fallback';
+      },
+    });
     const waveATask = applyWaveAPhotoEnhancements(world, iuAssetLoader, { mapData, renderer })
       .then(() => {
         activePlaceThumbResolver = place => getPlaceThumbnailUrl(place, iuAssetLoader);
@@ -583,7 +595,7 @@ async function initialize() {
       canvas.dataset.grounded = String(entity.grounded);
       canvas.dataset.cameraMode = inspectionSession.active ? 'inspection' : simulation.session.driving ? 'vehicle' : 'student';
       canvas.dataset.vehicleSpeed = simulation.van.speed.toFixed(2); canvas.dataset.pedestrians = simulation.crowd.agents.length;
-      canvas.dataset.vans = simulation.vans.length; canvas.dataset.durability = simulation.van.durability.toFixed(1);
+      canvas.dataset.vans = simulation.vans.length; canvas.dataset.shuttles = simulation.shuttles?.length ?? 0; canvas.dataset.durability = simulation.van.durability.toFixed(1);
       canvas.dataset.inputMode = device.touch ? 'touch' : 'desktop';
       canvas.dataset.pixelRatio = renderer.getPixelRatio().toFixed(2);
       canvas.dataset.cameraHeading = (inspectionSession.active ? inspection.yaw : chase.yaw).toFixed(3);

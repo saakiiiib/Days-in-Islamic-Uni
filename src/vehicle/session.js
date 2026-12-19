@@ -10,10 +10,11 @@ function disposeProxy(group) {
 }
 
 export class VehicleSession {
-  constructor(player, vanOrFleet, queries, { onDepart = () => {}, bus = null } = {}) {
+  constructor(player, vanOrFleet, queries, { onDepart = () => {}, bus = null, shuttles = [] } = {}) {
     this.player = player;
     this.vans = Array.isArray(vanOrFleet) ? vanOrFleet : [vanOrFleet];
     this.bus = bus;
+    this.shuttles = Array.isArray(shuttles) ? shuttles : [];
     this.van = this.vans[0];
     this.queries = queries;
     this.driving = false;
@@ -22,7 +23,9 @@ export class VehicleSession {
   }
 
   get allVehicles() {
-    return this.bus ? [...this.vans, this.bus] : this.vans;
+    const list = [...this.vans, ...this.shuttles];
+    if (this.bus) list.push(this.bus);
+    return list;
   }
 
   refreshParkedCollision() {
@@ -69,11 +72,12 @@ export class VehicleSession {
 
   canEnter(vehicle = this.nearestVehicle()) {
     if (!vehicle || vehicle.disabled || this.driving) return false;
-    const seatOffset = vehicle.isBus ? -1.8 : 0.30;
-    const seat = localToWorld(0, seatOffset, vehicle.position, vehicle.yaw);
-    const enterDist = vehicle.isBus ? 4.5 : 2.9;
-    const clearanceDist = vehicle.isBus ? 2.4 : 1.4;
-    const heightDiff = vehicle.isBus ? 1.6 : 0.65;
+    const seat = vehicle.isShuttle
+      ? localToWorld(-0.34, -1.12, vehicle.position, vehicle.yaw)
+      : localToWorld(0, vehicle.isBus ? -1.8 : 0.30, vehicle.position, vehicle.yaw);
+    const enterDist = vehicle.isBus ? 4.5 : vehicle.isShuttle ? 3.6 : 2.9;
+    const clearanceDist = vehicle.isBus ? 2.4 : vehicle.isShuttle ? 1.8 : 1.4;
+    const heightDiff = vehicle.isBus ? 1.6 : vehicle.isShuttle ? 0.9 : 0.65;
     return Math.abs(vehicle.speed) < STOP_SPEED && this.player.grounded
       && Math.abs(this.player.position.y - vehicle.position.y) < heightDiff
       && Math.hypot(this.player.position.x - vehicle.position.x, this.player.position.z - vehicle.position.z) < enterDist
@@ -102,40 +106,54 @@ export class VehicleSession {
       this.player.velocity.set(0, 0, 0); this.player.speed = 0; this.player.group.visible = true; this.refreshParkedCollision();
       const message = vehicle.isBus
         ? 'IU Red Bus (লাল বাস) · W/S drive · A/D steer · SPACE brake · E step off.'
-        : `Van ${(vehicle.id ?? 0) + 1} · Ride behind the driver. W/S drive · A/D steer · SPACE brake · E jump off at any speed.`;
+        : vehicle.isShuttle
+          ? `Electric Campus Shuttle ${(vehicle.id ?? 0) + 1} · RHD front-left seat. W/S drive · A/D steer · SPACE brake · E step off.`
+          : `Van ${(vehicle.id ?? 0) + 1} · Ride behind the driver. W/S drive · A/D steer · SPACE brake · E jump off at any speed.`;
       return { changed: true, message };
     }
     const van = this.van;
-    const position = van.isBus ? { x: van.position.x, y: van.position.y + 0.5, z: van.position.z } : passengerWorldPosition(van);
+    const position = van.isBus
+      ? { x: van.position.x, y: van.position.y + 0.5, z: van.position.z }
+      : van.isShuttle
+        ? (() => {
+          const [sx, sz] = localToWorld(-0.34, -1.12, van.position, van.yaw);
+          return { x: sx, y: van.position.y + 0.15, z: sz };
+        })()
+        : passengerWorldPosition(van);
     const speed = Math.abs(van.speed);
     this.player.beginDismount({ position, yaw: van.yaw, velocity: { x: -Math.sin(van.yaw) * van.speed, z: -Math.cos(van.yaw) * van.speed }, side: this.dismountSide(position), speed, van });
     this.driving = van.occupied = false;
     this.player.group.visible = true; this.refreshParkedCollision(); this.onDepart(van);
     const message = van.isBus
       ? (speed > 4 ? 'Jumped off the moving Red Bus! Watch your landing!' : 'Stepped off the IU Red Bus.')
-      : (speed > 3 ? 'Jumped off with the van’s momentum. Brace for the landing!' : 'Stepping off. The driver continues along the road.');
+      : van.isShuttle
+        ? (speed > 3 ? 'Jumped off the moving Electric Campus Shuttle! Watch your landing!' : 'Stepped off the Electric Campus Shuttle.')
+        : (speed > 3 ? 'Jumped off with the van’s momentum. Brace for the landing!' : 'Stepping off. The driver continues along the road.');
     return { changed: true, message };
   }
 
   reset(spawn) {
-    this.driving = false; for (const van of this.vans) van.reset();
+    this.driving = false;
+    for (const van of this.vans) van.reset();
+    for (const shuttle of this.shuttles) shuttle.reset();
     if (this.bus) this.bus.reset();
     this.van = this.vans[0];
     this.player.reset(spawn); this.player.group.visible = true; this.refreshParkedCollision();
   }
 
   get entity() {
-    return this.driving ? { position: this.van.position, yaw: this.van.yaw, speed: Math.abs(this.van.speed), grounded: true, driving: true, reversing: this.van.speed < -.05, durability: this.van.durability, disabled: this.van.disabled, vanId: this.van.id, isBus: !!this.van.isBus, name: this.van.name } : this.player;
+    return this.driving ? { position: this.van.position, yaw: this.van.yaw, speed: Math.abs(this.van.speed), grounded: true, driving: true, reversing: this.van.speed < -.05, durability: this.van.durability, disabled: this.van.disabled, vanId: this.van.id, isBus: !!this.van.isBus, isShuttle: !!this.van.isShuttle, name: this.van.name } : this.player;
   }
 
   get hint() {
     if (this.driving) {
       if (this.van.isBus) return this.van.disabled ? 'Bus disabled · E to step off' : 'Press E to step off IU Red Bus';
+      if (this.van.isShuttle) return this.van.disabled ? 'Shuttle disabled · E to step off · R resets fleet' : Math.abs(this.van.speed) > 3 ? 'Press E to jump off · A fast landing can hurt' : 'Press E to step off Electric Campus Shuttle';
       return this.van.disabled ? 'Van disabled · E to jump off · R repairs and returns to gate' : Math.abs(this.van.speed) > 3 ? 'Press E to jump off · A fast landing can hurt' : 'Press E to step off at any speed';
     }
     const near = this.nearestVehicle();
     if (this.canEnter(near)) {
-      return near.isBus ? 'Press E to drive IU Red Bus (লাল বাস)' : 'Press E to enter electric van';
+      return near.isBus ? 'Press E to drive IU Red Bus (লাল বাস)' : near.isShuttle ? 'Press E to board Electric Campus Shuttle' : 'Press E to enter electric van';
     }
     return '';
   }

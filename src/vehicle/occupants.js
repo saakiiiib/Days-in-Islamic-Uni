@@ -46,18 +46,22 @@ export function poseSeatedStudent(rig, { driver = false, steering = 0 } = {}) {
   }
 }
 
-/** Eight permanent visible drivers share only three draw calls. */
+/** Eight permanent visible drivers share only three draw calls; optional shuttles add RHD drivers at Seat_Driver_RHD. */
 export class VanOccupants {
-  constructor(vans, player, { render = true } = {}) {
+  constructor(vans, player, { render = true, shuttles = [] } = {}) {
     this.vans = Array.from(vans);
+    this.shuttles = Array.from(shuttles);
     this.player = player;
     this.group = new THREE.Group();
     this.group.name = 'van-occupants';
     this.drivers = [];
+    this.shuttleDrivers = [];
     this.batches = {};
     this.slots = { box: [], head: [], hair: [] };
     this.wasDriving = false;
     this.render = render;
+    this._seatPos = new THREE.Vector3();
+    this._seatQuat = new THREE.Quaternion();
 
     if (render) {
       this.material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .9 });
@@ -98,6 +102,21 @@ export class VanOccupants {
       });
       unusedGeometries.forEach(g => g.dispose());
       unusedMaterials.forEach(m => m.dispose());
+
+      // Visible RHD drivers for the Electric Campus Shuttles, synced to Seat_Driver_RHD.
+      for (let i = 0; i < this.shuttles.length; i++) {
+        const rig = createStudent({
+          palette: {
+            shirt: 0xf4f4ee,
+            skin: SKINS[(i + 1) % SKINS.length],
+            navy: 0x1d4e46,
+            bag: 0x2ec4b6,
+          },
+        });
+        rig.group.name = `shuttle-driver-${i + 1}`;
+        this.shuttleDrivers.push(rig);
+        this.group.add(rig.group);
+      }
     }
     this.update(0, { driving: false });
   }
@@ -121,15 +140,29 @@ export class VanOccupants {
         batch.instanceMatrix.needsUpdate = true;
         batch.computeBoundingSphere();
       }
+      for (let i = 0; i < this.shuttleDrivers.length; i++) {
+        const shuttle = this.shuttles[i];
+        const rig = this.shuttleDrivers[i];
+        shuttle.seatWorldTransform('Seat_Driver_RHD', this._seatPos, this._seatQuat);
+        rig.group.position.set(this._seatPos.x, this._seatPos.y - 0.62, this._seatPos.z);
+        rig.group.quaternion.copy(this._seatQuat);
+        poseSeatedStudent(rig, { driver: true, steering: shuttle.steering ?? 0 });
+      }
     }
 
     if (session?.driving && session.van) {
-      const body = session.van.model?.body ?? session.van.group;
-      body.updateWorldMatrix(true, false);
-      passengerWorldPosition(session.van, this.player.group.position);
-      body.getWorldQuaternion(this.player.group.quaternion);
-      if (!session.van.isBus) {
-        this.player.group.quaternion.multiply(PASSENGER_YAW);
+      if (session.van.isShuttle && session.van.seatWorldTransform) {
+        session.van.seatWorldTransform('Seat_Front_L', this._seatPos, this._seatQuat);
+        this.player.group.position.set(this._seatPos.x, this._seatPos.y - 0.62, this._seatPos.z);
+        this.player.group.quaternion.copy(this._seatQuat);
+      } else {
+        const body = session.van.model?.body ?? session.van.group;
+        body.updateWorldMatrix(true, false);
+        passengerWorldPosition(session.van, this.player.group.position);
+        body.getWorldQuaternion(this.player.group.quaternion);
+        if (!session.van.isBus) {
+          this.player.group.quaternion.multiply(PASSENGER_YAW);
+        }
       }
       this.player.group.visible = true;
       poseSeatedStudent(this.player.rig);
@@ -158,6 +191,14 @@ export class VanOccupants {
   dispose() {
     for (const batch of Object.values(this.batches)) batch.geometry.dispose();
     this.material?.dispose();
+    const g = new Set(), m = new Set();
+    for (const rig of this.shuttleDrivers) rig.group.traverse(o => {
+      if (o.geometry) g.add(o.geometry);
+      if (o.material) m.add(o.material);
+    });
+    g.forEach(item => item.dispose());
+    m.forEach(item => item.dispose());
+    this.shuttleDrivers.length = 0;
     this.group.clear();
   }
 }

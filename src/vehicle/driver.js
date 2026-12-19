@@ -14,8 +14,12 @@ const unit = (a, b) => { const length = distance(a, b); return length > 1e-6 ? [
 
 /** Continue an existing van along surveyed vehicle roads after its passenger steps off. */
 export class DriverContinuation {
-  constructor(map, queries, vans) {
+  constructor(map, queries, vans, { customRoutes = [], allVehicles = null, hubPauseSeconds = 5.0, hubPauseCooldown = 25.0 } = {}) {
     this.map = map; this.queries = queries; this.vans = Array.from(vans);
+    this.allVehicles = allVehicles;
+    this.customRoutes = customRoutes.filter(Boolean);
+    this.hubPauseSeconds = hubPauseSeconds;
+    this.hubPauseCooldown = hubPauseCooldown;
     this.active = new Map();
     this.network = getVehicleNetwork(map, queries); this.time = 0; this.reservations = new Map();
     this.pickups = findPickupCandidates(map, queries);
@@ -41,18 +45,26 @@ export class DriverContinuation {
 
   isActive(van) { return this.active.has(van); }
 
+  findRouteById(routeId) {
+    return this.customRoutes.find(r => r.id === routeId) ?? this.network.routes.find(r => r.id === routeId);
+  }
+
+  getTrafficVehicles() {
+    return this.allVehicles ? this.allVehicles() : this.vans;
+  }
+
   startServices() {
     for (const van of this.vans) {
       if (van.role !== 'service' || van.occupied || van.disabled) continue;
       const atOriginalStop = Math.hypot(van.position.x - van.spawn.x, van.position.z - van.spawn.z) < .1;
       const routeId = atOriginalStop ? van.spawn.routeId ?? van.serviceRouteId : van.serviceRouteId;
-      const circuit = this.network.routes.find(r => r.id === routeId);
+      const circuit = this.findRouteById(routeId);
       if (!circuit) continue;
       const closest = closestRoutePosition(circuit, van.position);
       van.autonomous = true;
       van.serviceRouteId = circuit.id;
       this.active.set(van, { circuit, index: closest.index, progress: closest.s, travelled: 0, laps: 0,
-        blockedTime: 0, retryAt: 8, status: 'driving', service: true });
+        blockedTime: 0, retryAt: 8, status: 'driving', service: true, hubDwell: 0, lastHubStopAt: new Map() });
     }
     return [...this.active.values()].filter(s => s.service).length;
   }
@@ -82,11 +94,11 @@ export class DriverContinuation {
     if (!this.vans.includes(van) || van.disabled) return false;
     van.occupied = false;
     van.autonomous = true;
-    const circuit = van.role === 'service' ? this.network.routes.find(r => r.id === van.serviceRouteId) : null;
+    const circuit = van.role === 'service' ? this.findRouteById(van.serviceRouteId) : null;
     const near = circuit ? closestRoutePosition(circuit, van.position) : null;
     const state = near && near.distance < 5 ? { circuit, index: near.index, progress: near.s,
-      travelled: 0, laps: 0, blockedTime: 0, retryAt: 8, status: 'driving', service: true }
-      : { route: this.nearestRoute(van), blockedTime: 0, retryAt: 8, status: 'driving', travelled: 0, service: van.role === 'service' };
+      travelled: 0, laps: 0, blockedTime: 0, retryAt: 8, status: 'driving', service: true, hubDwell: 0, lastHubStopAt: new Map() }
+      : { route: this.nearestRoute(van), blockedTime: 0, retryAt: 8, status: 'driving', travelled: 0, service: van.role === 'service', hubDwell: 0, lastHubStopAt: new Map() };
     if (van.role === 'pickup') this.planPickup(van, state);
     this.active.set(van, state);
     return true;
@@ -192,7 +204,8 @@ export class DriverContinuation {
   obstacleAhead(van, pedestrians, player, state) {
     const hx = -Math.sin(van.yaw), hz = -Math.cos(van.yaw);
     const stopping = Math.max(2.1, van.speed * van.speed / (2 * van.config.braking) + 1.1);
-    for (const obstacle of [...pedestrians, ...(player?.position ? [player] : []), ...this.vans.filter(v => v !== van)]) {
+    const others = this.getTrafficVehicles().filter(v => v !== van);
+    for (const obstacle of [...pedestrians, ...(player?.position ? [player] : []), ...others]) {
       const position = obstacle.position;
       if (!position || Math.abs((position.y ?? 0) - van.position.y) > 1.1) continue;
       const dx = position.x - van.position.x, dz = position.z - van.position.z, forward = dx * hx + dz * hz;
@@ -293,7 +306,28 @@ export class DriverContinuation {
       }
       const obstacle = this.obstacleAhead(van, pedestrians, player, state);
       if (obstacle) { brake = true; reason = obstacle.config?.halfWidth ? 'traffic' : 'pedestrian'; }
-      if (this.reserveIntersection(van, state)) { brake = true; reason = 'junction'; }
+      if (!brake && this.reserveIntersection(van, state)) { brake = true; reason = 'junction'; }
+      // Shuttle hub stop dwell: pause briefly near each hub so players can board.
+      if (van.isShuttle && state.service && state.circuit?.hubStops?.length) {
+        if ((state.hubDwell ?? 0) > 0) {
+          state.hubDwell = Math.max(0, state.hubDwell - duration);
+          brake = true;
+          reason = 'hub-stop';
+        } else if (state.lastHubStopAt) {
+          for (const stop of state.circuit.hubStops) {
+            const last = state.lastHubStopAt.get(stop.hubId) ?? -Infinity;
+            if (this.time - last < this.hubPauseCooldown) continue;
+            const dLoop = Math.abs(((state.progress - stop.s + state.circuit.length * 1.5) % state.circuit.length) - state.circuit.length * 0.5);
+            if (dLoop < 4.0) {
+              state.lastHubStopAt.set(stop.hubId, this.time);
+              state.hubDwell = this.hubPauseSeconds;
+              brake = true;
+              reason = 'hub-stop';
+              break;
+            }
+          }
+        }
+      }
       // Proactive pavement checks leave contacts/damage entirely with ElectricVan.
       const travel = Math.max(.5, Math.abs(van.speed) * duration + .25);
       for (let d = .25; d <= travel + 1e-6; d += .25) {
@@ -302,7 +336,7 @@ export class DriverContinuation {
         if (!this.roadFootprintClear(candidate, yaw, van.config)) { brake = true; reason = 'pavement'; break; }
       }
       input.brake = brake;
-      van.update(duration, input, { pedestrians, vans: this.vans, onImpact });
+      van.update(duration, input, { pedestrians, vans: this.getTrafficVehicles(), onImpact });
       if (van.hitObstacle) state.blockedTime += duration;
       else if (brake && Math.abs(van.speed) < .08) state.blockedTime += duration;
       else if (!brake) state.blockedTime = 0;

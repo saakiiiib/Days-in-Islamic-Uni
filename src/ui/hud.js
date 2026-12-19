@@ -70,7 +70,7 @@ export class HUD {
     if (this.accumulated < .1) return;
     this.accumulated = 0;
     const p = player.position;
-    this.map.draw(p, player.yaw, { vans: simulation?.session?.allVehicles ?? simulation?.vans, van: simulation?.van, ambulance: simulation?.ambulance, pedestrians: simulation?.crowd.agents, driving });
+    this.map.draw(p, player.yaw, { vans: simulation?.session?.allVehicles ?? simulation?.vans, shuttles: simulation?.shuttles, van: simulation?.van, ambulance: simulation?.ambulance, pedestrians: simulation?.crowd.agents, driving });
     const placeName = nearestPlace(p, this.data);
     if (placeName !== this.lastPlaceName) {
       this.lastPlaceName = placeName;
@@ -96,9 +96,12 @@ export class HUD {
     const speedReadout = $('speed-readout');
     if (speedReadout) speedReadout.hidden = !vis.showSpeed;
     $('speed').textContent = driving ? (player.speed * 3.6).toFixed(0) : '0';
-    $('travel-mode').textContent = driving ? 'ELECTRIC VAN' : 'ON FOOT';
+    const modeLabel = !driving ? 'ON FOOT' : player.isBus ? 'IU RED BUS' : player.isShuttle ? 'ELECTRIC SHUTTLE' : 'ELECTRIC VAN';
+    $('travel-mode').textContent = modeLabel;
     $('speed-unit').textContent = 'KM / H';
-    $('movement-state').textContent = inspection ? 'CAMPUS VIEW' : driving ? player.disabled ? 'VAN DISABLED · E TO STEP OFF' : player.reversing ? 'REVERSING · PASSENGER' : player.speed > .1 ? 'RIDING BEHIND THE DRIVER' : 'PARKED · PASSENGER' : !player.grounded ? 'IN THE AIR' : player.state?.motionState === 'land' ? 'LANDING' : player.speed > 4.5 ? 'SPRINTING' : player.speed > .2 ? 'EXPLORING' : 'TAKING IT IN';
+    const disabledLabel = `${player.isShuttle ? 'SHUTTLE' : player.isBus ? 'BUS' : 'VAN'} DISABLED · E TO STEP OFF`;
+    const drivingState = player.disabled ? disabledLabel : player.reversing ? (player.isShuttle ? 'REVERSING · FRONT-LEFT SEAT' : player.isBus ? 'REVERSING · DRIVER' : 'REVERSING · PASSENGER') : player.speed > .1 ? (player.isShuttle ? 'RIDING WITH THE DRIVER' : player.isBus ? 'DRIVING RED BUS' : 'RIDING BEHIND THE DRIVER') : (player.isShuttle ? 'PARKED · FRONT-LEFT SEAT' : player.isBus ? 'PARKED · DRIVER' : 'PARKED · PASSENGER');
+    $('movement-state').textContent = inspection ? 'CAMPUS VIEW' : driving ? drivingState : !player.grounded ? 'IN THE AIR' : player.state?.motionState === 'land' ? 'LANDING' : player.speed > 4.5 ? 'SPRINTING' : player.speed > .2 ? 'EXPLORING' : 'TAKING IT IN';
     $('foot-controls').hidden = vis.hideFootControls;
     $('van-controls').hidden = !driving;
     $('player-health-card').hidden = !vis.showPlayerHealth;
@@ -109,12 +112,13 @@ export class HUD {
     $('interaction-prompt').hidden = inspection || !hint;
     $('interaction-text').textContent = hint;
     $('vehicle-guide').hidden = !vis.showVanGuide;
-    if (van && vis.showVanGuide) $('vehicle-guide').textContent = `⚡ ELECTRIC VAN · ${Math.round(vanDist)} m`;
+    if (van && vis.showVanGuide) $('vehicle-guide').textContent = `⚡ ${van.isBus ? 'IU RED BUS' : van.isShuttle ? 'ELECTRIC SHUTTLE' : 'ELECTRIC VAN'} · ${Math.round(vanDist)} m`;
     const nearVan = van && vanDist < 7;
     $('durability-card').hidden = inspection || !(driving || nearVan);
     if (van) {
       $('durability').value = van.durability;
-      $('durability-label').textContent = `VAN ${(van.id ?? 0) + 1} · ${van.disabled ? 'DISABLED' : `${Math.round(van.durability)}% DURABILITY`}`;
+      const vehName = van.isBus ? 'RED BUS' : van.isShuttle ? `SHUTTLE ${(van.id ?? 0) + 1}` : `VAN ${(van.id ?? 0) + 1}`;
+      $('durability-label').textContent = `${vehName} · ${van.disabled ? 'DISABLED' : `${Math.round(van.durability)}% DURABILITY`}`;
       $('durability-card').classList.toggle('damaged', van.durability < 35);
     }
     const collision = simulation?.lastCollision;
@@ -127,14 +131,19 @@ export class HUD {
     const scale = document.querySelector('.map-caption i');
     scale.style.width = `${$('minimap').clientWidth * 100 / this.map.span}px`;
     if (this.toastUntil && performance.now() > this.toastUntil) { $('toast').hidden = true; this.toastUntil = 0; }
+    const shuttles = simulation?.shuttles ?? [];
+    const shActive = shuttles.filter(s => !s.disabled && Math.abs(s.speed) > 0.1).length;
+    const shDisabled = shuttles.filter(s => s.disabled).length;
+    const shParked = shuttles.length - shActive - shDisabled;
     if (this.debug) $('debug-text').textContent = [
-      `Days in Islamic Uni · LIVING CAMPUS · ${inspection ? 'INSPECTION' : driving ? 'ELECTRIC VAN' : 'STUDENT'}`,
+      `Days in Islamic Uni · LIVING CAMPUS · ${inspection ? 'INSPECTION' : driving ? modeLabel : 'STUDENT'}`,
       `FPS ${fps.toFixed(0)} · draw calls ${renderer.info.render.calls} · triangles ${renderer.info.render.triangles.toLocaleString()}`,
       `Position ${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)} m`,
       `Grounded ${player.grounded} · speed ${player.speed.toFixed(2)} m/s`,
       `Buildings ${this.data.buildings.length} · roads ${this.data.roads.length} · bridge ${this.data.bridges.length}`,
       `Map warnings ${this.data.diagnostics.warnings.length} · repairs ${this.data.diagnostics.repairs.length}`,
       `Vans ${simulation?.vans.length ?? 0} · pedestrians ${simulation?.crowd.agents.length ?? 0} · durability ${Math.round(van?.durability ?? 100)}%`,
+      `Shuttles ${shuttles.length} (active ${shActive}, parked ${shParked}, disabled ${shDisabled})`,
       `NPCs nearby (80m) ${visibility.npcNearby ?? '—'} · visible estimate (160m) ${visibility.npcVisible ?? '—'}`,
       `Vans nearby ${visibility.vanNearby ?? '—'} · visible estimate ${visibility.vanVisible ?? '—'} · moving ${visibility.vanMoving ?? '—'}`,
       `Traffic parked ${visibility.vanParked ?? '—'} · yielding ${visibility.vanYielding ?? '—'}`,

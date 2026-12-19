@@ -81,7 +81,7 @@ export class Minimap {
     g.fillStyle = '#547447';
     for (const tree of this.data.trees) { g.beginPath(); g.arc((tree.x - b.minX) * sx, (tree.z - b.minZ) * sz, 4, 0, Math.PI * 2); g.fill(); }
   }
-  draw(position, yaw, { van, vans, ambulance = null, pedestrians = [], driving = false } = {}) {
+  draw(position, yaw, { van, vans, shuttles = [], ambulance = null, pedestrians = [], driving = false } = {}) {
     const g = this.ctx, b = this.data.bounds, n = this.size, half = this.span / 2;
     const sx = this.base.width / (b.maxX - b.minX), sz = this.base.height / (b.maxZ - b.minZ);
     g.fillStyle = '#b9c49b'; g.fillRect(0, 0, n, n);
@@ -104,8 +104,26 @@ export class Minimap {
       const p = mapToMinimap([marker.position.x, marker.position.z], position, this.span, n);
       if (p.x > 7 && p.x < n - 7 && p.y > 7 && p.y < n - 7) {
         g.save(); g.translate(p.x, p.y); g.rotate(-marker.yaw);
-        g.fillStyle = marker.disabled ? '#c56b53' : '#ffe37f'; g.strokeStyle = '#24553c'; g.lineWidth = 2;
-        g.fillRect(-4, -5, 8, 10); g.strokeRect(-4, -5, 8, 10); g.restore();
+        if (marker.isShuttle) {
+          g.fillStyle = marker.disabled ? '#d9534f' : '#2ec4b6';
+          g.strokeStyle = '#12372e'; g.lineWidth = 2;
+          g.fillRect(-4.5, -6, 9, 12); g.strokeRect(-4.5, -6, 9, 12);
+        } else {
+          g.fillStyle = marker.disabled ? '#c56b53' : '#ffe37f'; g.strokeStyle = '#24553c'; g.lineWidth = 2;
+          g.fillRect(-4, -5, 8, 10); g.strokeRect(-4, -5, 8, 10);
+        }
+        g.restore();
+      }
+    }
+    for (const shuttle of shuttles) {
+      if (driving && shuttle === van) continue;
+      if (vans?.includes(shuttle)) continue;
+      const p = mapToMinimap([shuttle.position.x, shuttle.position.z], position, this.span, n);
+      if (p.x > 7 && p.x < n - 7 && p.y > 7 && p.y < n - 7) {
+        g.save(); g.translate(p.x, p.y); g.rotate(-shuttle.yaw);
+        g.fillStyle = shuttle.disabled ? '#d9534f' : '#2ec4b6';
+        g.strokeStyle = '#12372e'; g.lineWidth = 2;
+        g.fillRect(-4.5, -6, 9, 12); g.strokeRect(-4.5, -6, 9, 12); g.restore();
       }
     }
     g.save(); g.translate(n / 2, n / 2); g.rotate(-yaw);
