@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { mapToMinimap, nearestPlace, headingDegrees, cardinalDirection, formatCompassHeading } from '../src/ui/minimap.js';
+import { computeHudVisibility, footKeyGroup, VAN_GUIDE_DISTANCE_M, FOOT_CONTROLS_HIDE_S, PLACE_BANNER_FADE_S } from '../src/ui/hud.js';
 test('minimap preserves north-up orientation and metre scale', () => {
   const center = { x: 80, z: -30 };
   assert.deepEqual(mapToMinimap([80, -30], center, 256, 256), { x: 128, y: 128 });
@@ -29,4 +31,43 @@ test('compass heading matches camera look vector (-sin yaw, -cos yaw)', () => {
   assert.equal(formatCompassHeading(0.001).label, '000° N');
   assert.equal(headingDegrees(NaN), 0);
   assert.equal(cardinalDirection(359.9), 'N');
+});
+test('HUD cleanup visibility rules match speed, van range, HP, foot strip, and place fade', () => {
+  const onFootFresh = computeHudVisibility({ vanDistance: 73, health: 100, footElapsed: 1, placeElapsed: 1 });
+  assert.equal(onFootFresh.showSpeed, false);
+  assert.equal(onFootFresh.showVanGuide, false);
+  assert.equal(onFootFresh.showPlayerHealth, false);
+  assert.equal(onFootFresh.hideFootControls, false);
+  assert.equal(onFootFresh.fadePlaceBanner, false);
+
+  assert.equal(computeHudVisibility({ driving: true, vanDistance: 0 }).showSpeed, true);
+  assert.equal(computeHudVisibility({ vanDistance: VAN_GUIDE_DISTANCE_M }).showVanGuide, true);
+  assert.equal(computeHudVisibility({ vanDistance: VAN_GUIDE_DISTANCE_M + 1 }).showVanGuide, false);
+  assert.equal(computeHudVisibility({ health: 99 }).showPlayerHealth, true);
+  assert.equal(computeHudVisibility({ health: 100, motion: 'stumble' }).showPlayerHealth, true);
+  assert.equal(computeHudVisibility({ health: 100, motion: 'recover' }).showPlayerHealth, true);
+  assert.equal(computeHudVisibility({ inspection: true, health: 50, driving: true }).showPlayerHealth, false);
+  assert.equal(computeHudVisibility({ footElapsed: FOOT_CONTROLS_HIDE_S }).hideFootControls, true);
+  assert.equal(computeHudVisibility({ usedFootKeysCount: 4 }).hideFootControls, true);
+  assert.equal(computeHudVisibility({ touch: true, footElapsed: 99, usedFootKeysCount: 4 }).hideFootControls, false);
+  assert.equal(computeHudVisibility({ placeElapsed: PLACE_BANNER_FADE_S }).fadePlaceBanner, true);
+  assert.equal(computeHudVisibility({ inspection: true, placeElapsed: 99 }).fadePlaceBanner, false);
+
+  assert.equal(footKeyGroup('KeyW'), 'move');
+  assert.equal(footKeyGroup('ShiftLeft'), 'sprint');
+  assert.equal(footKeyGroup('Space'), 'jump');
+  assert.equal(footKeyGroup('KeyE'), 'interact');
+  assert.equal(footKeyGroup('KeyX'), null);
+});
+test('HUD cleanup markup removes clutter IDs/hints and adds View menu, Find key badge, and mosque-v6 marker', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.doesNotMatch(html, /id="alignment-button"/);
+  assert.doesNotMatch(html, /id="coordinates"/);
+  assert.doesNotMatch(html, /id="sound-status"/);
+  assert.doesNotMatch(html, /G alignment|G map alignment/);
+  assert.match(html, /id="view-menu"/);
+  assert.match(html, /id="place-search-button"[^>]*><kbd>\/<\/kbd>/);
+  assert.match(html, /mosque-v6/);
+  assert.match(html, /class="location"><div id="location-banner"[\s\S]*id="player-health-card"/);
+  assert.match(html, /id="speed-readout" hidden/);
 });

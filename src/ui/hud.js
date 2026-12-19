@@ -1,12 +1,52 @@
 import { Minimap, nearestPlace, formatCompassHeading } from './minimap.js';
 const $ = id => document.getElementById(id);
+
+export const VAN_GUIDE_DISTANCE_M = 40;
+export const FOOT_CONTROLS_HIDE_S = 12;
+export const PLACE_BANNER_FADE_S = 4;
+export const FOOT_KEY_GROUPS = Object.freeze(['move', 'sprint', 'jump', 'interact']);
+const ACTIVE_HP_MOTIONS = new Set(['jumpOff', 'stumble', 'fallen', 'recover']);
+
+export function footKeyGroup(code) {
+  if (code === 'KeyW' || code === 'KeyA' || code === 'KeyS' || code === 'KeyD') return 'move';
+  if (code === 'ShiftLeft' || code === 'ShiftRight') return 'sprint';
+  if (code === 'Space') return 'jump';
+  if (code === 'KeyE') return 'interact';
+  return null;
+}
+
+export function computeHudVisibility({
+  inspection = false,
+  driving = false,
+  health = 100,
+  motion = '',
+  vanDistance = Infinity,
+  touch = false,
+  footElapsed = 0,
+  usedFootKeysCount = 0,
+  placeElapsed = 0,
+} = {}) {
+  const showSpeed = !inspection && driving;
+  const showVanGuide = !inspection && !driving && Number.isFinite(vanDistance) && vanDistance <= VAN_GUIDE_DISTANCE_M;
+  const showPlayerHealth = !inspection && (health < 100 || ACTIVE_HP_MOTIONS.has(motion));
+  const hideFootControls = driving || (!touch && (footElapsed >= FOOT_CONTROLS_HIDE_S || usedFootKeysCount >= FOOT_KEY_GROUPS.length));
+  const fadePlaceBanner = !inspection && placeElapsed >= PLACE_BANNER_FADE_S;
+  return { showSpeed, showVanGuide, showPlayerHealth, hideFootControls, fadePlaceBanner };
+}
+
 export class HUD {
   constructor(data, { touch = false } = {}) {
     this.touch = touch;
     this.data = data; this.map = new Minimap($('minimap'), data); this.accumulated = 1;
     this.toastUntil = 0; this.debug = false; this.lastCompassLabel = '';
+    this.lastPlaceName = ''; this.placeElapsed = 0;
+    this.footElapsed = 0; this.usedFootKeys = new Set();
     const countEl = $('building-count');
     if (countEl) countEl.textContent = data.buildings.length;
+  }
+  recordKey(code) {
+    const group = footKeyGroup(code);
+    if (group) this.usedFootKeys.add(group);
   }
   updateCompass(yaw) {
     const compass = formatCompassHeading(yaw);
@@ -22,31 +62,55 @@ export class HUD {
   }
   update(dt, player, renderer, fps, { inspection = false, simulation, visibility = {}, headingYaw } = {}) {
     this.updateCompass(headingYaw ?? player.yaw);
+    const safeDt = Number.isFinite(dt) ? Math.max(0, Math.min(dt, 0.5)) : 0;
+    const driving = !!player.driving;
+    if (!inspection && !driving && !this.touch) this.footElapsed += safeDt;
+    if (!inspection) this.placeElapsed += safeDt;
     this.accumulated += dt;
     if (this.accumulated < .1) return;
     this.accumulated = 0;
     const p = player.position;
-    const driving = !!player.driving;
     this.map.draw(p, player.yaw, { vans: simulation?.session?.allVehicles ?? simulation?.vans, van: simulation?.van, ambulance: simulation?.ambulance, pedestrians: simulation?.crowd.agents, driving });
-    $('location-name').textContent = nearestPlace(p, this.data);
-    $('coordinates').textContent = `${Math.abs(p.x).toFixed(0)} ${p.x >= 0 ? 'E' : 'W'} · ${Math.abs(p.z).toFixed(0)} ${p.z <= 0 ? 'N' : 'S'}`;
-    $('speed').textContent = inspection ? '0' : driving ? (player.speed * 3.6).toFixed(0) : player.speed.toFixed(1);
-    $('travel-mode').textContent = driving ? 'ELECTRIC VAN' : 'ON FOOT';
-    $('speed-unit').textContent = driving ? 'KM / H' : 'METRES / SECOND';
-    $('movement-state').textContent = inspection ? 'CAMPUS VIEW · SIMULATION PAUSED' : driving ? player.disabled ? 'VAN DISABLED · E TO STEP OFF' : player.reversing ? 'REVERSING · PASSENGER' : player.speed > .1 ? 'RIDING BEHIND THE DRIVER' : 'PARKED · PASSENGER' : !player.grounded ? 'IN THE AIR' : player.state?.motionState === 'land' ? 'LANDING' : player.speed > 4.5 ? 'SPRINTING' : player.speed > .2 ? 'EXPLORING' : 'TAKING IT IN';
-    $('foot-controls').hidden = driving; $('van-controls').hidden = !driving;
+    const placeName = nearestPlace(p, this.data);
+    if (placeName !== this.lastPlaceName) {
+      this.lastPlaceName = placeName;
+      this.placeElapsed = 0;
+    }
     const character = simulation?.player, motion = character?.state.motionState;
-    $('player-health-card').hidden = inspection;
-    $('player-health').value = character?.health ?? 100;
-    $('player-health-label').textContent = `YOU · ${Math.round(character?.health ?? 100)} HP${['jumpOff','stumble','fallen','recover'].includes(motion) ? ` · ${motion === 'jumpOff' ? 'JUMPING OFF' : motion.toUpperCase()}` : ''}`;
+    const health = character?.health ?? 100;
+    const van = simulation?.van;
+    const vanDist = van ? Math.hypot(van.position.x - p.x, van.position.z - p.z) : Infinity;
+    const vis = computeHudVisibility({
+      inspection,
+      driving,
+      health,
+      motion,
+      vanDistance: vanDist,
+      touch: this.touch,
+      footElapsed: this.footElapsed,
+      usedFootKeysCount: this.usedFootKeys.size,
+      placeElapsed: this.placeElapsed,
+    });
+    $('location-name').textContent = placeName;
+    $('location-banner')?.classList.toggle('is-faded', vis.fadePlaceBanner);
+    const speedReadout = $('speed-readout');
+    if (speedReadout) speedReadout.hidden = !vis.showSpeed;
+    $('speed').textContent = driving ? (player.speed * 3.6).toFixed(0) : '0';
+    $('travel-mode').textContent = driving ? 'ELECTRIC VAN' : 'ON FOOT';
+    $('speed-unit').textContent = 'KM / H';
+    $('movement-state').textContent = inspection ? 'CAMPUS VIEW' : driving ? player.disabled ? 'VAN DISABLED · E TO STEP OFF' : player.reversing ? 'REVERSING · PASSENGER' : player.speed > .1 ? 'RIDING BEHIND THE DRIVER' : 'PARKED · PASSENGER' : !player.grounded ? 'IN THE AIR' : player.state?.motionState === 'land' ? 'LANDING' : player.speed > 4.5 ? 'SPRINTING' : player.speed > .2 ? 'EXPLORING' : 'TAKING IT IN';
+    $('foot-controls').hidden = vis.hideFootControls;
+    $('van-controls').hidden = !driving;
+    $('player-health-card').hidden = !vis.showPlayerHealth;
+    $('player-health').value = health;
+    $('player-health-label').textContent = `YOU · ${Math.round(health)} HP${ACTIVE_HP_MOTIONS.has(motion) ? ` · ${motion === 'jumpOff' ? 'JUMPING OFF' : motion.toUpperCase()}` : ''}`;
     let hint = simulation?.session.hint ?? '';
     if (this.touch && hint) hint = driving ? 'Tap EXIT to jump off · Fast landings can hurt' : 'Tap ENTER to ride behind the driver';
     $('interaction-prompt').hidden = inspection || !hint;
     $('interaction-text').textContent = hint;
-    const van = simulation?.van;
-    $('vehicle-guide').hidden = inspection || driving || !van;
-    if (van) $('vehicle-guide').textContent = `⚡ ELECTRIC VAN · ${Math.round(Math.hypot(van.position.x - p.x, van.position.z - p.z))} m`;
-    const nearVan = van && Math.hypot(van.position.x - p.x, van.position.z - p.z) < 7;
+    $('vehicle-guide').hidden = !vis.showVanGuide;
+    if (van && vis.showVanGuide) $('vehicle-guide').textContent = `⚡ ELECTRIC VAN · ${Math.round(vanDist)} m`;
+    const nearVan = van && vanDist < 7;
     $('durability-card').hidden = inspection || !(driving || nearVan);
     if (van) {
       $('durability').value = van.durability;
@@ -77,7 +141,7 @@ export class HUD {
       `Activity: ${simulation?.crowd.activity?.primary?.name ?? simulation?.crowd.stats?.primaryHub ?? 'Campus approaches'}`,
       `Walking ${simulation?.crowd.stats?.walking ?? 0} · paired students ${simulation?.crowd.stats?.pairs ?? 0} · chatting ${simulation?.crowd.stats?.conversation ?? 0} · waiting ${simulation?.crowd.stats?.waiting ?? 0}`,
       `Water blocks movement; the mapped bridge remains walkable.`,
-      `F3 hides this panel.`,
+      `G toggles OSM outlines · F3 hides this panel.`,
     ].join('\n');
   }
   toast(message, duration = 4500) {

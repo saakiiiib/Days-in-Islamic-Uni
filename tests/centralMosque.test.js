@@ -120,7 +120,7 @@ test('resolveCentralMosqueModelUrl handles root, relative, and Pages subpath bas
   );
 });
 
-test('real GLB parses cleanly and transforms uniformly to OSM footprint at ground y=0 facing east toward Diana Chattar (mosque-v5)', async () => {
+test('real GLB parses cleanly and transforms uniformly to OSM footprint at ground y=0 facing east toward Diana Chattar (mosque-v6)', async () => {
   const glbBytes = readFileSync(new URL(`../public/${CENTRAL_MOSQUE_MODEL_RELATIVE_PATH}`, import.meta.url));
   const arrayBuffer = glbBytes.buffer.slice(glbBytes.byteOffset, glbBytes.byteOffset + glbBytes.byteLength);
   const gltf = await new GLTFLoader().parseAsync(arrayBuffer, '');
@@ -135,13 +135,13 @@ test('real GLB parses cleanly and transforms uniformly to OSM footprint at groun
   assert.ok(Math.abs(transform.scale - 56.20 / 56.94) < 0.002, `unexpected scale ${transform.scale}`);
   assert.ok(transform.scaledSize.y > 25.5 && transform.scaledSize.y < 26.5, `height not stretched: ${transform.scaledSize.y}`);
   assert.ok(Math.abs(transform.position.y) < 1e-4, 'grounded at y=0');
-  // mosque-v5 (Boss pinned Diana Chattar): rotationY = Math.PI / 2, GLB +Z entrance faces East (+X).
+  // mosque-v6 (Boss pinned Diana Chattar): rotationY = Math.PI / 2, GLB +Z entrance faces East (+X).
   assert.equal(transform.rotationY, Math.PI / 2);
   const fwdX = Math.sin(transform.rotationY), fwdZ = Math.cos(transform.rotationY);
   assert.ok(Math.abs(fwdX - 1) < 1e-6 && Math.abs(fwdZ) < 1e-6, `front should face East (+X), got (${fwdX.toFixed(6)}, ${fwdZ.toFixed(6)})`);
   assert.ok(transform.scaledSize.z <= transform.footprint.width, `rotated E-W depth ${transform.scaledSize.z} exceeds ${transform.footprint.width}`);
   assert.ok(transform.scaledSize.x <= transform.footprint.depth, `rotated N-S width ${transform.scaledSize.x} exceeds ${transform.footprint.depth}`);
-  assert.match(transform.orientationAssumption, /mosque-v5/);
+  assert.match(transform.orientationAssumption, /mosque-v6/);
   assert.match(transform.orientationAssumption, /Diana Chattar/);
 });
 

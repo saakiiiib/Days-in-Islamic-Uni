@@ -212,7 +212,7 @@ function togglePlaceSearch() {
 function toggleAlignment() {
   if (!world) return;
   world.footprintDebug.visible = !world.footprintDebug.visible;
-  $('alignment-button').setAttribute('aria-pressed', String(world.footprintDebug.visible));
+  $('alignment-button')?.setAttribute('aria-pressed', String(world.footprintDebug.visible));
   hud.toast(world.footprintDebug.visible ? 'Map alignment: cyan roads · amber building outlines.' : 'Map alignment hidden.', 2400);
 }
 
@@ -487,13 +487,12 @@ async function initialize() {
     }
     hud = new HUD(mapData, { touch: device.touch });
     if (device.touch) {
-      for (const [id, title] of [['labels-button', 'Names'], ['inspection-button', 'View'], ['alignment-button', 'Map'], ['sound-button', 'Sound']]) $(id).querySelector('kbd').textContent = title;
+      for (const [id, title] of [['labels-button', 'Names'], ['inspection-button', 'View'], ['sound-button', 'Sound']]) $(id)?.querySelector('kbd') && ($(id).querySelector('kbd').textContent = title);
     }
     campusHubs = buildActivityHubs(mapData);
     reactions = new ReactionAudio({ baseURL: `${import.meta.env.BASE_URL}audio/`, onStatus: status => {
       $('sound-button').setAttribute('aria-pressed', String(status.muted));
       $('sound-label').textContent = status.muted ? 'Sound off' : 'Sound on';
-      $('sound-status').textContent = status.mode === 'recorded-clips' ? 'Campus audio & voices' : 'Campus ambience';
     } });
     ambient = new CampusAmbientAudio();
     ambient.setSuspended(true);
@@ -512,7 +511,7 @@ async function initialize() {
     const iuAssetLoader = new IUCampusAssetLoader({ renderer });
     const centralMosqueModel = world.landmarkModels?.find(m => m.diagnostics?.osmId === '1317423259' && typeof m.loadExternalModel === 'function');
     if (centralMosqueModel) {
-      canvas.dataset.buildMarker = 'mosque-v5';
+      canvas.dataset.buildMarker = 'mosque-v6';
       canvas.dataset.mosqueSource = 'loading';
       centralMosqueModel.loadExternalModel({
         baseURL: import.meta.env.BASE_URL,
@@ -641,7 +640,7 @@ landing.timeOfDay?.subscribe(() => {
     gateFrameDirty = true;
   }
 });
-$('alignment-button').addEventListener('click', toggleAlignment);
+$('alignment-button')?.addEventListener('click', toggleAlignment);
 function saveAudioPreferences() { try { localStorage.setItem('iu-reaction-audio', JSON.stringify({ muted: reactions.muted, volume: reactions.volume })); } catch { /* Storage is optional. */ } }
 function toggleSound() {
   if (!reactions) return;
@@ -666,9 +665,20 @@ window.addEventListener('keydown', event => {
   if (event.code === 'F3') { event.preventDefault(); hud?.toggleDebug(); }
   if (event.code === 'Enter' && state === 'ready' && (event.target === document.body || event.target === canvas)) { event.preventDefault(); play(); }
   if (['playing', 'inspection'].includes(state)) {
+    if (state === 'playing' && !simulation?.session?.driving) hud?.recordKey(event.code);
+    if (event.code === 'Tab' && !placeSearchOpen && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      document.body.classList.toggle('hud-hidden');
+      return;
+    }
+    if ((event.code === 'Slash' || event.key === '/') && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      togglePlaceSearch();
+      return;
+    }
     if (event.code === 'KeyI') { event.preventDefault(); toggleInspection(); }
     if (event.code === 'KeyL') { event.preventDefault(); toggleLabels(); }
-    if (event.code === 'KeyG') { event.preventDefault(); toggleAlignment(); }
+    if (event.code === 'KeyG' && hud?.debug) { event.preventDefault(); toggleAlignment(); }
     if (event.code === 'KeyM') { event.preventDefault(); toggleSound(); }
   }
 });
