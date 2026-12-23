@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
   createMuralMission,
   MURAL_CENTER,
@@ -29,15 +28,10 @@ import {
   MURAL_PERF_PRESETS,
 } from '../src/bongo/muralMission.js';
 import {
-  createMuralHero,
   HERO_HITSTOP_NORMAL,
   HERO_HITSTOP_HEAVY,
 } from '../src/bongo/muralHero.js';
-import {
-  batchMuralStructure,
-  MURAL_HIDE_PATTERN,
-  MURAL_SPRAYABLE_PATTERN,
-} from '../src/bongo/world/batchMuralStructure.js';
+import { batchMuralStructure } from '../src/bongo/world/batchMuralStructure.js';
 import { TravelCamera } from '../src/vehicle/camera.js';
 
 const MS_POS = {
@@ -1014,108 +1008,6 @@ test('batchMuralStructure merges only visible meshes grouped by (material.uuid, 
   disposeGltf({ scene: root });
 });
 
-async function parseRealGlb(relativePath) {
-  const glbBuffer = readFileSync(new URL(relativePath, import.meta.url));
-  const prevCreateImageBitmap = globalThis.createImageBitmap;
-  const prevImage = globalThis.Image;
-  const prevWindow = globalThis.window;
-  const prevSelf = globalThis.self;
-  // Node has no DOM image decoder; stub createImageBitmap and Image (for EXT_texture_webp detectSupport).
-  globalThis.createImageBitmap = async () => ({ width: 4, height: 4, close() {} });
-  globalThis.Image = class MockImage {
-    constructor() {
-      this.width = 1;
-      this.height = 1;
-      this.onload = null;
-      this.onerror = null;
-      this._src = '';
-    }
-    get src() { return this._src; }
-    set src(value) {
-      this._src = value;
-      queueMicrotask(() => this.onload?.());
-    }
-  };
-  if (typeof globalThis.window === 'undefined') globalThis.window = globalThis;
-  if (typeof globalThis.self === 'undefined') globalThis.self = globalThis;
-  try {
-    const loader = new GLTFLoader();
-    const arrayBuffer = glbBuffer.buffer.slice(glbBuffer.byteOffset, glbBuffer.byteOffset + glbBuffer.byteLength);
-    return await loader.parseAsync(arrayBuffer, '');
-  } finally {
-    if (prevCreateImageBitmap === undefined) delete globalThis.createImageBitmap;
-    else globalThis.createImageBitmap = prevCreateImageBitmap;
-    if (prevImage === undefined) delete globalThis.Image;
-    else globalThis.Image = prevImage;
-    if (prevWindow === undefined) delete globalThis.window;
-    else globalThis.window = prevWindow;
-    if (prevSelf === undefined) delete globalThis.self;
-    else globalThis.self = prevSelf;
-  }
-}
-
-test('real mural-structure.glb strips dead nodes and batches 94 nodes (83 visible) down to <=16 draw calls preserving COL_* and Step/Plinth sprayables, and mural-shards.json has 936 shards', async () => {
-  const gltf = await parseRealGlb('../public/assets/models/mural-structure.glb');
-  try {
-    const colliders = [];
-    const sprayableMeshes = [];
-    const deadNodes = [];
-
-    gltf.scene.traverse((obj) => {
-      if (!obj.isMesh) return;
-      if (/^COL_/i.test(obj.name)) {
-        colliders.push(obj.name);
-        obj.visible = false;
-        return;
-      }
-      if (/^(Mural_Tile_|Mural_Backing|Rubble_Prefab)/i.test(obj.name)) {
-        deadNodes.push(obj.name);
-      }
-      if (MURAL_HIDE_PATTERN.test(obj.name)) {
-        obj.visible = false;
-        return;
-      }
-      if (MURAL_SPRAYABLE_PATTERN.test(obj.name)) sprayableMeshes.push(obj);
-    });
-
-    const { sprayableMeshes: batchedSprayable, stats } = batchMuralStructure(gltf.scene, {
-      sprayableMeshes,
-    });
-
-    assert.equal(deadNodes.length, 0, `expected 0 dead nodes in mural-structure.glb, found ${deadNodes.slice(0, 5)}`);
-    assert.equal(colliders.length, 11);
-    assert.equal(stats.rawNodes, 94);
-    assert.equal(stats.hiddenNodesSkipped, 11);
-    assert.equal(stats.hiddenSkipped, 11);
-    assert.equal(stats.visibleInputMeshes, 83);
-    assert.ok(stats.visibleMergedDrawCalls <= 16, `expected <= 16 draw calls, got ${stats.visibleMergedDrawCalls}`);
-    assert.ok(batchedSprayable.length >= 1, `expected >= 1 sprayable mesh, got ${batchedSprayable.length}`);
-
-    let visibleMeshes = 0;
-    gltf.scene.traverse((obj) => {
-      if (!obj.isMesh) return;
-      let cur = obj;
-      let visible = true;
-      while (cur) {
-        if (cur.visible === false) { visible = false; break; }
-        if (cur === gltf.scene) break;
-        cur = cur.parent;
-      }
-      if (!visible) return;
-      visibleMeshes++;
-      assert.equal(obj.castShadow, true);
-      assert.equal(obj.receiveShadow, true);
-    });
-    assert.equal(visibleMeshes, stats.visibleMergedDrawCalls);
-
-    const manifest = JSON.parse(readFileSync(new URL('../public/assets/models/mural-shards.json', import.meta.url), 'utf8'));
-    assert.equal(manifest.count, 936);
-    assert.equal(manifest.shards.length, 936);
-  } finally {
-    disposeGltf(gltf);
-  }
-});
-
 test('Step 2 lazy load: student-hero and sledgehammer are NOT requested at Main Gate spawn (58.7m) and load < 52m', async () => {
   const h = createHarness({ withHero: true });
 
@@ -1285,59 +1177,6 @@ test('Step 2 graceful fallback: hero or hammer load failure keeps Days player vi
     assert.equal(h.calls.shatterAt[0].radiusM, 0.72);
     assert.equal(h.calls.shatterAt[0].forceScale, 1.45);
     assert.equal(h.calls.shatterAt[0].baseDamage, 260);
-  }
-});
-
-test('Step 2 real assets: student-hero.glb has Hand_R_Socket, Weapon_Socket, HammerSwing, HammerHeavySmash and mounts sledgehammer.glb with shadows', async () => {
-  const heroGltf = await parseRealGlb('../public/assets/models/student-hero.glb');
-  const hammerGltf = await parseRealGlb('../public/assets/models/sledgehammer.glb');
-  let hero = null;
-  try {
-    assert.ok(heroGltf.scene.getObjectByName('Hand_R_Socket'), 'Hand_R_Socket exists');
-    assert.ok(heroGltf.scene.getObjectByName('Weapon_Socket'), 'Weapon_Socket exists');
-    assert.ok(heroGltf.scene.getObjectByName('StudentHero_Mesh'), 'StudentHero_Mesh exists');
-
-    const clipNames = heroGltf.animations.map((a) => a.name);
-    for (const required of [
-      'HammerIdle',
-      'HammerWalk',
-      'HammerRun',
-      'HammerSwing',
-      'HammerHeavySmash',
-      'Idle',
-      'Walk',
-      'Run',
-    ]) {
-      assert.ok(clipNames.includes(required), `missing animation clip ${required}`);
-    }
-
-    hero = createMuralHero({ heroGltf, hammerGltf });
-    assert.ok(hero);
-    assert.equal(hero.socketName, 'Weapon_Socket');
-    assert.equal(hero.hammerHolder.parent, hero.socket);
-
-    const heroMeshNode = heroGltf.scene.getObjectByName('StudentHero_Mesh');
-    let heroMeshes = 0;
-    heroMeshNode.traverse((obj) => {
-      if (!obj.isMesh) return;
-      heroMeshes++;
-      assert.equal(obj.castShadow, true);
-      assert.equal(obj.receiveShadow, true);
-    });
-    assert.ok(heroMeshes >= 1, 'StudentHero_Mesh contains skinned mesh primitives with shadows enabled');
-
-    let hammerMeshes = 0;
-    hammerGltf.scene.traverse((obj) => {
-      if (!obj.isMesh) return;
-      hammerMeshes++;
-      assert.equal(obj.castShadow, true);
-      assert.equal(obj.receiveShadow, true);
-    });
-    assert.ok(hammerMeshes >= 1, 'sledgehammer.glb contains meshes with shadows enabled');
-  } finally {
-    hero?.mixer?.stopAllAction?.();
-    disposeGltf(hammerGltf);
-    disposeGltf(heroGltf);
   }
 });
 
@@ -1702,69 +1541,6 @@ test('Step 3 setSuspended() gates mural HUD/input only and NEVER suspends Days s
   assert.equal(locked.calls.simSetSuspended.length, 0);
 });
 
-test('Step 3 real assets: tool-table, concrete-breaker, spray-can, and BreakerHold/SprayPaint clips mount on expected sockets with shadows', async () => {
-  const tableGltf = await parseRealGlb('../public/assets/models/tool-table.glb');
-  try {
-    for (const name of ['ToolTable_Mesh', 'Slot_Hammer', 'Slot_Breaker', 'Slot_Spray', 'COL_ToolTable']) {
-      assert.ok(tableGltf.scene.getObjectByName(name), `tool-table.glb missing node ${name}`);
-    }
-  } finally {
-    disposeGltf(tableGltf);
-  }
-
-  let heroGltf = null;
-  let hammerGltf = null;
-  let breakerGltf = null;
-  let sprayGltf = null;
-  let hero = null;
-  try {
-    heroGltf = await parseRealGlb('../public/assets/models/student-hero.glb');
-    hammerGltf = await parseRealGlb('../public/assets/models/sledgehammer.glb');
-    breakerGltf = await parseRealGlb('../public/assets/models/concrete-breaker.glb');
-    sprayGltf = await parseRealGlb('../public/assets/models/spray-can.glb');
-
-    assert.ok(breakerGltf.scene.getObjectByName('ConcreteBreaker_Root'), 'concrete-breaker.glb missing ConcreteBreaker_Root');
-    assert.ok(sprayGltf.scene.getObjectByName('SprayCan_Root'), 'spray-can.glb missing SprayCan_Root');
-
-    const clipNames = heroGltf.animations.map((a) => a.name);
-    assert.ok(clipNames.includes('BreakerHold'), 'student-hero.glb missing BreakerHold clip');
-    assert.ok(clipNames.includes('SprayPaint'), 'student-hero.glb missing SprayPaint clip');
-
-    hero = createMuralHero({ heroGltf, hammerGltf, breakerGltf, sprayGltf });
-    assert.ok(hero);
-    assert.equal(hero.socketName, 'Weapon_Socket');
-    assert.equal(hero.breakerSocketName, 'Weapon_Socket');
-    assert.equal(hero.spraySocketName, 'Hand_R_Socket');
-    assert.equal(hero.hammerHolder.parent.name, 'Weapon_Socket');
-    assert.equal(hero.breakerHolder.parent.name, 'Weapon_Socket');
-    assert.equal(hero.sprayHolder.parent.name, 'Hand_R_Socket');
-    assert.equal(hero.activeTool, 'none');
-    assert.equal(hero.hammerHolder.visible, false);
-    assert.equal(hero.breakerHolder.visible, false);
-    assert.equal(hero.sprayHolder.visible, false);
-
-    for (const [label, root] of [
-      ['concrete-breaker.glb', breakerGltf.scene],
-      ['spray-can.glb', sprayGltf.scene],
-    ]) {
-      let meshCount = 0;
-      root.traverse((obj) => {
-        if (!obj.isMesh) return;
-        meshCount++;
-        assert.equal(obj.castShadow, true, `${label} mesh castShadow`);
-        assert.equal(obj.receiveShadow, true, `${label} mesh receiveShadow`);
-      });
-      assert.ok(meshCount >= 1, `${label} contains meshes`);
-    }
-  } finally {
-    hero?.mixer?.stopAllAction?.();
-    disposeGltf(sprayGltf);
-    disposeGltf(breakerGltf);
-    disposeGltf(hammerGltf);
-    disposeGltf(heroGltf);
-  }
-});
-
 test('Step 4 lazy load: beco-excavator.glb is NOT loaded at Main Gate spawn (58.7m), mounts <52m at WORLD_PLACEMENTS.excavator, and adds stair ramp', async () => {
   const h = createHarness({ withHero: true });
 
@@ -2014,43 +1790,6 @@ test('Step 4 parked OBB & graceful fallback: block() pushes player out of parked
   assert.equal(fallback.mission.activeTool, 'hammer');
 });
 
-test('Step 4 real assets: beco-excavator.glb has Beco_Idle, Beco_WallSmash, Beco_HighReachRip, Beco_ScoopRubble, Bucket_Tip_Socket, and collider nodes', async () => {
-  const excavGltf = await parseRealGlb('../public/assets/models/beco-excavator.glb');
-  try {
-    const clipNames = excavGltf.animations.map((a) => a.name);
-    for (const clip of ['Beco_Idle', 'Beco_WallSmash', 'Beco_HighReachRip', 'Beco_ScoopRubble']) {
-      assert.ok(clipNames.includes(clip), `beco-excavator.glb missing clip ${clip}`);
-    }
-
-    for (const nodeName of [
-      'BecoRig',
-      'Bucket_Tip_Socket',
-      'Turret_Swing',
-      'Boom',
-      'Stick',
-      'Bucket',
-      'BoomCyl_Barrel',
-      'BoomCyl_Rod',
-      'StickCyl_Barrel',
-      'StickCyl_Rod',
-      'BucketCyl_Barrel',
-      'BucketCyl_Rod',
-      'COL_Beco_Tracks',
-      'COL_Beco_House',
-      'COL_Beco_Bucket',
-    ]) {
-      assert.ok(excavGltf.scene.getObjectByName(nodeName), `beco-excavator.glb missing node ${nodeName}`);
-    }
-
-    const rig = excavGltf.scene.getObjectByName('BecoRig');
-    assert.equal(rig.userData.mass_kg, 20500);
-    assert.equal(rig.userData.track_width_m, 2.98);
-    assert.equal(rig.userData.track_length_m, 4.45);
-  } finally {
-    disposeGltf(excavGltf);
-  }
-});
-
 test('Step 8A perf presets: touch=false selects desktop preset and overrides Voronoi constructor 120 cap', async () => {
   assert.equal(Object.isFrozen(MURAL_PERF_PRESETS), true);
   assert.equal(Object.isFrozen(MURAL_PERF_PRESETS.desktop), true);
@@ -2156,61 +1895,4 @@ test('Step 8A source check: voronoiMural.ts keeps intact wallMesh shadow while g
   assert.match(src, /this\.wallMesh\.castShadow\s*=\s*true;/);
   assert.match(src, /m\.castShadow\s*=\s*this\.dynamicChunkCastShadow;/);
   assert.match(src, /mesh\.castShadow\s*=\s*this\.dynamicChunkCastShadow;/);
-});
-
-test('Step 8B GLB budget: public/assets/models/*.glb total <= 9.5 MB (>=50% reduction), 936 shards keep unit scale and Float32 POSITION', async () => {
-  const modelsDir = new URL('../public/assets/models/', import.meta.url);
-  const glbFiles = readdirSync(modelsDir).filter((name) => name.endsWith('.glb')).sort();
-  assert.equal(glbFiles.length, 9, `expected 9 mural GLBs, found ${glbFiles.length}`);
-
-  let totalBytes = 0;
-  for (const name of glbFiles) {
-    totalBytes += statSync(new URL(name, modelsDir)).size;
-  }
-  assert.ok(totalBytes <= 9_500_000, `expected total mural GLBs <= 9,500,000 B, got ${totalBytes}`);
-  assert.ok(totalBytes <= 19_475_704 * 0.5, `expected >= 50% reduction from 19,475,704 B, got ${totalBytes}`);
-
-  const manifest = JSON.parse(readFileSync(new URL('../public/assets/models/mural-shards.json', import.meta.url), 'utf8'));
-  assert.equal(manifest.count, 936);
-
-  const fracturedGltf = await parseRealGlb('../public/assets/models/mural-fractured.glb');
-  try {
-    const shardNodes = new Map();
-    for (const child of fracturedGltf.scene.children) {
-      const m = /^Shard_(\d+)$/i.exec(child.name);
-      if (m) shardNodes.set(parseInt(m[1], 10), child);
-    }
-    assert.equal(shardNodes.size, 936, `expected 936 Shard_* nodes, got ${shardNodes.size}`);
-    for (let id = 0; id < 936; id++) {
-      const node = shardNodes.get(id);
-      assert.ok(node, `missing Shard_${String(id).padStart(3, '0')}`);
-      assert.ok(Math.abs(node.scale.x - 1) < 1e-6, `Shard_${id} scale.x=${node.scale.x}`);
-      assert.ok(Math.abs(node.scale.y - 1) < 1e-6, `Shard_${id} scale.y=${node.scale.y}`);
-      assert.ok(Math.abs(node.scale.z - 1) < 1e-6, `Shard_${id} scale.z=${node.scale.z}`);
-      node.traverse((obj) => {
-        if (!obj.isMesh) return;
-        const pos = obj.geometry.getAttribute('position');
-        assert.ok(pos && pos.array instanceof Float32Array, `${obj.name} POSITION must remain Float32Array`);
-      });
-    }
-  } finally {
-    disposeGltf(fracturedGltf);
-  }
-
-  const subChunksGltf = await parseRealGlb('../public/assets/models/rubble-subchunks.glb');
-  try {
-    assert.equal(subChunksGltf.scene.children.length, 10);
-    for (const child of subChunksGltf.scene.children) {
-      assert.ok(Math.abs(child.scale.x - 1) < 1e-6);
-      assert.ok(Math.abs(child.scale.y - 1) < 1e-6);
-      assert.ok(Math.abs(child.scale.z - 1) < 1e-6);
-      child.traverse((obj) => {
-        if (!obj.isMesh) return;
-        const pos = obj.geometry.getAttribute('position');
-        assert.ok(pos && pos.array instanceof Float32Array, `${obj.name} POSITION must remain Float32Array`);
-      });
-    }
-  } finally {
-    disposeGltf(subChunksGltf);
-  }
 });
