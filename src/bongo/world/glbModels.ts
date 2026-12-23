@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MAIN_GATE, MURAL } from '../config';
+import { batchMuralStructure } from './batchMuralStructure.js';
 
 export interface BoxColliderDef {
   name: string;
@@ -23,6 +24,15 @@ export interface WorldGlbPlacement {
   colliders: BoxColliderDef[];
   walkObstacles: WalkObstacleDef[];
   sprayableMeshes: THREE.Mesh[];
+  batchStats?: {
+    rawNodes: number;
+    rawMeshes: number;
+    hiddenNodesSkipped: number;
+    hiddenSkipped: number;
+    visibleInputMeshes: number;
+    visibleMergedDrawCalls: number;
+    sprayableCount: number;
+  };
   mixer?: THREE.AnimationMixer;
   clipNames: string[];
 }
@@ -306,13 +316,23 @@ export async function loadMuralStructureGlb(): Promise<WorldGlbPlacement | null>
     },
   });
 
+  const batched = batchMuralStructure(gltf.scene, { sprayableMeshes });
+
   const root = new THREE.Group();
   root.name = 'mural-structure-glb';
   root.position.set(p.x, p.y, p.z);
   root.rotation.y = p.yaw;
+  root.userData.batchStats = batched.stats;
   root.add(gltf.scene);
 
-  return { root, colliders, walkObstacles, sprayableMeshes, clipNames: gltf.animations.map((a) => a.name) };
+  return {
+    root,
+    colliders,
+    walkObstacles,
+    sprayableMeshes: batched.sprayableMeshes as THREE.Mesh[],
+    batchStats: batched.stats,
+    clipNames: gltf.animations.map((a) => a.name),
+  };
 }
 
 /** Load raw beco-excavator GLTF so BecoPhysicsController owns its rig, hydraulics, and anti-tip body */

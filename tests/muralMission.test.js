@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
   createMuralMission,
   MURAL_CENTER,
@@ -12,6 +14,11 @@ import {
   SWING_COOLDOWN,
   SWING_REACH,
 } from '../src/bongo/muralMission.js';
+import {
+  batchMuralStructure,
+  MURAL_HIDE_PATTERN,
+  MURAL_SPRAYABLE_PATTERN,
+} from '../src/bongo/world/batchMuralStructure.js';
 
 const MS_POS = {
   x: MURAL_FRONT.x - 0.21 * Math.sin(MURAL_YAW),
@@ -460,4 +467,137 @@ test('reset() rebuilds mural and clears debris only when awake', async () => {
   assert.equal(h.mission.isAwake, false);
   assert.equal(h.mission.reset(), false);
   assert.equal(h.calls.muralResets, 1);
+});
+
+async function parseRealMuralStructureGlb() {
+  const glbBuffer = readFileSync(new URL('../public/assets/models/mural-structure.glb', import.meta.url));
+  const prevCreateImageBitmap = globalThis.createImageBitmap;
+  const prevWindow = globalThis.window;
+  const prevSelf = globalThis.self;
+  // Node has no DOM image decoder; stub createImageBitmap (matching mainGate.test.js / shuttle.test.js).
+  globalThis.createImageBitmap = async () => ({ width: 4, height: 4, close() {} });
+  if (typeof globalThis.window === 'undefined') globalThis.window = globalThis;
+  if (typeof globalThis.self === 'undefined') globalThis.self = globalThis;
+  try {
+    const loader = new GLTFLoader();
+    const arrayBuffer = glbBuffer.buffer.slice(glbBuffer.byteOffset, glbBuffer.byteOffset + glbBuffer.byteLength);
+    return await loader.parseAsync(arrayBuffer, '');
+  } finally {
+    if (prevCreateImageBitmap === undefined) delete globalThis.createImageBitmap;
+    else globalThis.createImageBitmap = prevCreateImageBitmap;
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+    if (prevSelf === undefined) delete globalThis.self;
+    else globalThis.self = prevSelf;
+  }
+}
+
+test('batchMuralStructure merges only visible meshes grouped by (material.uuid, isSprayable) and keeps hidden geometries intact', () => {
+  const root = new THREE.Group();
+  const sharedMat = new THREE.MeshStandardMaterial({ name: 'SharedStone' });
+  const otherMat = new THREE.MeshStandardMaterial({ name: 'TrimMetal' });
+
+  const hiddenGeo = new THREE.BoxGeometry(1, 1, 1);
+  let hiddenDisposed = 0;
+  hiddenGeo.addEventListener('dispose', () => { hiddenDisposed++; });
+  const hiddenMesh = new THREE.Mesh(hiddenGeo, sharedMat);
+  hiddenMesh.name = 'COL_Mural_Step1';
+  hiddenMesh.visible = false;
+  root.add(hiddenMesh);
+
+  const hiddenGroup = new THREE.Group();
+  hiddenGroup.name = 'Mural_Tile_001';
+  hiddenGroup.visible = false;
+  const tilePrimA = new THREE.Mesh(hiddenGeo, sharedMat);
+  tilePrimA.name = 'Mural_Tile_001_1';
+  const tilePrimB = new THREE.Mesh(hiddenGeo, otherMat);
+  tilePrimB.name = 'Mural_Tile_001_2';
+  hiddenGroup.add(tilePrimA, tilePrimB);
+  root.add(hiddenGroup);
+
+  const sprayA = new THREE.Mesh(new THREE.BoxGeometry(1, 0.2, 1), sharedMat);
+  sprayA.name = 'Mural_Step1_RedRiser';
+  const sprayB = new THREE.Mesh(new THREE.BoxGeometry(1, 0.2, 1), sharedMat);
+  sprayB.name = 'Mural_Plinth_Tier1';
+  sprayB.position.x = 2;
+
+  const nonSprayA = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1, 0.5), sharedMat);
+  nonSprayA.name = 'Mural_Frame_Left_1';
+  const nonSprayB = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1, 0.5), sharedMat);
+  nonSprayB.name = 'Mural_Frame_Right_1';
+  nonSprayB.position.x = 3;
+
+  const trimA = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1, 0.1), otherMat);
+  trimA.name = 'Mural_LightBar_L';
+  const trimB = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1, 0.1), otherMat);
+  trimB.name = 'Mural_LightBar_R';
+  root.add(sprayA, sprayB, nonSprayA, nonSprayB, trimA, trimB);
+
+  const { sprayableMeshes, stats } = batchMuralStructure(root, {
+    sprayableMeshes: [sprayA, sprayB],
+  });
+  assert.equal(stats.rawNodes, 8);
+  assert.equal(stats.hiddenNodesSkipped, 2);
+  assert.equal(stats.rawMeshes, 9);
+  assert.equal(stats.hiddenSkipped, 3);
+  assert.equal(stats.visibleInputMeshes, 6);
+  assert.equal(stats.visibleMergedDrawCalls, 3);
+  assert.equal(sprayableMeshes.length, 1);
+  assert.equal(sprayableMeshes[0].userData.isSprayable, true);
+  assert.equal(sprayableMeshes[0].castShadow, true);
+  assert.equal(sprayableMeshes[0].receiveShadow, true);
+  assert.equal(hiddenDisposed, 0);
+});
+
+test('real mural-structure.glb batches 423 nodes (83 visible) down to <=16 draw calls preserving COL_* and Step/Plinth sprayables, and mural-shards.json has 936 shards', async () => {
+  const gltf = await parseRealMuralStructureGlb();
+  const colliders = [];
+  const sprayableMeshes = [];
+
+  gltf.scene.traverse((obj) => {
+    if (!obj.isMesh) return;
+    if (/^COL_/i.test(obj.name)) {
+      colliders.push(obj.name);
+      obj.visible = false;
+      return;
+    }
+    if (MURAL_HIDE_PATTERN.test(obj.name)) {
+      obj.visible = false;
+      return;
+    }
+    if (MURAL_SPRAYABLE_PATTERN.test(obj.name)) sprayableMeshes.push(obj);
+  });
+
+  const { sprayableMeshes: batchedSprayable, stats } = batchMuralStructure(gltf.scene, {
+    sprayableMeshes,
+  });
+
+  assert.equal(colliders.length, 11);
+  assert.equal(stats.rawNodes, 423);
+  assert.ok(stats.hiddenNodesSkipped >= 250, `expected hiddenNodesSkipped >= 250, got ${stats.hiddenNodesSkipped}`);
+  assert.ok(stats.hiddenSkipped >= 250, `expected hiddenSkipped >= 250, got ${stats.hiddenSkipped}`);
+  assert.equal(stats.visibleInputMeshes, 83);
+  assert.ok(stats.visibleMergedDrawCalls <= 16, `expected <= 16 draw calls, got ${stats.visibleMergedDrawCalls}`);
+  assert.ok(batchedSprayable.length >= 1, `expected >= 1 sprayable mesh, got ${batchedSprayable.length}`);
+
+  let visibleMeshes = 0;
+  gltf.scene.traverse((obj) => {
+    if (!obj.isMesh) return;
+    let cur = obj;
+    let visible = true;
+    while (cur) {
+      if (cur.visible === false) { visible = false; break; }
+      if (cur === gltf.scene) break;
+      cur = cur.parent;
+    }
+    if (!visible) return;
+    visibleMeshes++;
+    assert.equal(obj.castShadow, true);
+    assert.equal(obj.receiveShadow, true);
+  });
+  assert.equal(visibleMeshes, stats.visibleMergedDrawCalls);
+
+  const manifest = JSON.parse(readFileSync(new URL('../public/assets/models/mural-shards.json', import.meta.url), 'utf8'));
+  assert.equal(manifest.count, 936);
+  assert.equal(manifest.shards.length, 936);
 });
