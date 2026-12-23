@@ -23,6 +23,7 @@ import { CAMPUS_MAP_SHA256, CAMPUS_MAP_BYTES } from './generated/campus-source.j
 import { MAIN_GATE_CONFIG } from './world/mainGate.js';
 import { CampusVisibility } from './activity/visibility.js';
 import { GateMenuCamera, CameraHandoff } from './ui/gateCamera.js';
+import { createMuralMission } from './bongo/muralMission.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('game');
@@ -36,6 +37,7 @@ let simulation;
 let reactions, ambient, campusHubs = [];
 let touch, shadowElapsed = Infinity;
 let visibility;
+let muralMission;
 let gateCamera, gateFrameDirty = true, liveLandingPreview = false;
 const handoff = new CameraHandoff();
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -287,6 +289,7 @@ function tick(t) {
       const controls = input.snapshot();
       if (controls.reset) { resetPlayer(); break; }
       const event = simulation.update(STEP, controls, chase.yaw);
+      muralMission?.block(player);
       if (event.message) {
         if (device.touch && event.changed) {
           $('toast').hidden = true;
@@ -335,6 +338,7 @@ function tick(t) {
     chase.updateTravel(0, simulation.entity);
     world.update(elapsed, simulation.entity.position);
     world.scenery?.update(simulation.entity.position);
+    muralMission?.update(elapsed);
     sun.target.position.set(Math.round(simulation.entity.position.x * 8) / 8, 0, Math.round(simulation.entity.position.z * 8) / 8);
     sun.position.copy(sun.target.position).add(sunOffset);
     hud.update(elapsed, simulation.entity, renderer, fps, { simulation, visibility: visibility.sample(elapsed, simulation, simulation.entity.position), headingYaw: chase.yaw });
@@ -436,6 +440,7 @@ async function initialize() {
     if (world.scenery?.collisionGroup) cameraColliders.add(world.scenery.collisionGroup);
     chase = new TravelCamera(camera, cameraColliders);
     chase.reset(MAIN_GATE_CONFIG.exteriorSpawn);
+    muralMission = createMuralMission({ scene, camera, simulation });
     input = new InputController(canvas, { onPause: reason => {
       if (reason === 'escape' && state === 'inspection') toggleInspection();
       else if (reason === 'escape' && state === 'paused') play();
@@ -664,6 +669,13 @@ window.addEventListener('keydown', event => {
     if (event.code === 'KeyL') { event.preventDefault(); toggleLabels(); }
     if (event.code === 'KeyG' && hud?.debug) { event.preventDefault(); toggleAlignment(); }
     if (event.code === 'KeyM') { event.preventDefault(); toggleSound(); }
+    if (event.code === 'KeyF' && state === 'playing') { event.preventDefault(); muralMission?.swing(); }
+    if (event.code === 'Backspace' && state === 'playing' && muralMission?.isAwake) { event.preventDefault(); muralMission.reset(); }
+  }
+});
+canvas.addEventListener('mousedown', event => {
+  if (event.button === 0 && state === 'playing' && !simulation?.session?.driving && muralMission?.isAwake && document.pointerLockElement === canvas) {
+    muralMission.swing();
   }
 });
 canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); pause('focus'); $('pause-reason').textContent = 'The graphics context was lost. Reload the page to restore the campus.'; });
