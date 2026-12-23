@@ -11,8 +11,8 @@ const HUD_CSS = `
 #${HUD_ROOT_ID} {
   position: fixed;
   top: 72px;
-  left: 50%;
-  transform: translateX(-50%);
+  left: 0;
+  right: 0;
   z-index: 26;
   display: flex;
   flex-direction: column;
