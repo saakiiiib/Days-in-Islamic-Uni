@@ -26,6 +26,7 @@ import {
   SPRAY_DECAL_CAP,
   SPRAY_REACH,
   SPRAY_RADIUS_PX,
+  MURAL_PERF_PRESETS,
 } from '../src/bongo/muralMission.js';
 import {
   createMuralHero,
@@ -245,6 +246,7 @@ function createHarness({
   hitUv = null,
   hudParent = null,
   touch = false,
+  perfPreset = null,
 } = {}) {
   const scene = new THREE.Scene();
   const staticMural = new THREE.Group();
@@ -286,6 +288,7 @@ function createHarness({
     loadHud: 0,
     physicsInit: 0,
     physicsSteps: [],
+    maxActiveDynamicChunks: [],
     excavatorStairRamps: [],
     pushChunks: [],
     becoInits: [],
@@ -299,13 +302,17 @@ function createHarness({
     sprayUV: [],
     groundStamps: [],
     groundClears: 0,
+    groundSprayInits: [],
     tableMounts: [],
     tableTaken: [],
     tableUpdates: [],
+    muralInits: [],
+    dynamicChunkShadowCalls: [],
     muralResets: 0,
     muralUpdates: 0,
     muralSyncs: 0,
     muralVisibleCalls: [],
+    debrisPoolInits: [],
     vfxBursts: [],
     vfxPuffs: [],
     vfxSprayMist: [],
@@ -342,6 +349,11 @@ function createHarness({
       constructor() {
         this.rapier = {};
         this.world = {};
+        this.maxActiveDynamicChunks = 180;
+      }
+      setMaxActiveDynamicChunks(cap) {
+        this.maxActiveDynamicChunks = cap;
+        calls.maxActiveDynamicChunks.push(cap);
       }
       async init() {
         calls.physicsInit++;
@@ -443,13 +455,29 @@ function createHarness({
     }
 
     class MockVoronoiMuralSystem {
-      constructor(parentGroup, _physics, _muralGltf, manifest) {
+      constructor(parentGroup, physics, _muralGltf, manifest, _seamTex, _subChunks, _baseY, dynamicChunkCastShadow = true) {
         this.total = manifest.count;
         this.intactCount = manifest.count;
+        this.dynamicChunkCastShadow = Boolean(dynamicChunkCastShadow);
         this.wallMesh = new THREE.Group();
         this.wallMesh.name = 'mock-voronoi-wall';
+        this.wallMesh.castShadow = true;
+        this.detachedChunk = new THREE.Object3D();
+        this.detachedChunk.castShadow = this.dynamicChunkCastShadow;
+        // Simulate real VoronoiMuralSystem constructor resetting physics cap to 120.
+        physics?.setMaxActiveDynamicChunks?.(120);
+        calls.muralInits.push({
+          dynamicChunkCastShadow,
+          wallCastShadow: this.wallMesh.castShadow,
+        });
         parentGroup.add(this.wallMesh);
         activeMural = this;
+      }
+      setDynamicChunkCastShadow(enabled) {
+        this.dynamicChunkCastShadow = Boolean(enabled);
+        this.detachedChunk.castShadow = this.dynamicChunkCastShadow;
+        this.wallMesh.castShadow = true;
+        calls.dynamicChunkShadowCalls.push(this.dynamicChunkCastShadow);
       }
       setVisible(v) {
         calls.muralVisibleCalls.push(v);
@@ -485,6 +513,9 @@ function createHarness({
     }
 
     class MockDebrisAndDustPool {
+      constructor(_parent, debrisPool, dustPool) {
+        calls.debrisPoolInits.push({ debrisPool, dustPool });
+      }
       spawnShatterBurst(pos, normal, intensity) { calls.vfxBursts.push({ pos: pos.clone(), normal, intensity }); }
       spawnGroundPuff(pos, strength) { calls.vfxPuffs.push({ pos: pos.clone(), strength }); }
       spawnSprayMist(pos, normal, color) { calls.vfxSprayMist.push({ pos: pos.clone(), normal: normal.clone(), color }); }
@@ -494,6 +525,7 @@ function createHarness({
 
     class MockGroundSprayLayer {
       constructor(_parent, maxSplats = SPRAY_DECAL_CAP) {
+        calls.groundSprayInits.push(maxSplats);
         this.capacity = Math.min(SPRAY_DECAL_CAP, Math.max(1, maxSplats));
         this.count = 0;
       }
@@ -641,6 +673,7 @@ function createHarness({
     retryCooldownSec,
     hudParent,
     touch,
+    perfPreset,
     onToast: (message, duration) => calls.toasts.push({ message, duration }),
     onExcavatorChange: (active, meta) => calls.excavatorChanges.push({ active, meta }),
   });
@@ -1995,3 +2028,111 @@ test('Step 4 real assets: beco-excavator.glb has Beco_Idle, Beco_WallSmash, Beco
     disposeGltf(excavGltf);
   }
 });
+
+test('Step 8A perf presets: touch=false selects desktop preset and overrides Voronoi constructor 120 cap', async () => {
+  assert.equal(Object.isFrozen(MURAL_PERF_PRESETS), true);
+  assert.equal(Object.isFrozen(MURAL_PERF_PRESETS.desktop), true);
+  assert.equal(Object.isFrozen(MURAL_PERF_PRESETS.phone), true);
+  assert.deepEqual(MURAL_PERF_PRESETS.desktop, {
+    name: 'desktop',
+    maxActiveDynamicChunks: 180,
+    dynamicChunkCastShadow: true,
+    debrisPool: 110,
+    dustPool: 180,
+    sprayDecalCap: 200,
+  });
+  assert.deepEqual(MURAL_PERF_PRESETS.phone, {
+    name: 'phone',
+    maxActiveDynamicChunks: 70,
+    dynamicChunkCastShadow: false,
+    debrisPool: 45,
+    dustPool: 70,
+    sprayDecalCap: 120,
+  });
+
+  const h = createHarness({
+    startPos: { x: MURAL_CENTER.x + 20, y: 0, z: MURAL_CENTER.z },
+    touch: false,
+  });
+  assert.equal(h.mission.perfPresetName, 'desktop');
+  assert.deepEqual(h.mission.perfPreset, MURAL_PERF_PRESETS.desktop);
+  assert.equal(await h.mission.load(), true);
+
+  // Ordering guard: VoronoiMuralSystem sets 120 internally; desktop preset (180) must win last.
+  assert.deepEqual(h.calls.maxActiveDynamicChunks, [120, 180]);
+  assert.deepEqual(h.calls.debrisPoolInits, [{ debrisPool: 110, dustPool: 180 }]);
+  assert.deepEqual(h.calls.groundSprayInits, [200]);
+  assert.equal(h.mission.groundSpray.capacity, 200);
+  assert.deepEqual(h.calls.muralInits, [
+    { dynamicChunkCastShadow: true, wallCastShadow: true },
+  ]);
+  assert.deepEqual(h.calls.dynamicChunkShadowCalls, [true]);
+  assert.equal(h.mural.wallMesh.castShadow, true);
+  assert.equal(h.mural.detachedChunk.castShadow, true);
+});
+
+test('Step 8A perf presets: touch=true selects phone preset with 70 cap, reduced pools/decals, and no dynamic chunk shadows', async () => {
+  const h = createHarness({
+    startPos: { x: MURAL_CENTER.x + 20, y: 0, z: MURAL_CENTER.z },
+    touch: true,
+  });
+  assert.equal(h.mission.perfPresetName, 'phone');
+  assert.deepEqual(h.mission.perfPreset, MURAL_PERF_PRESETS.phone);
+  assert.equal(await h.mission.load(), true);
+
+  // Ordering guard: VoronoiMuralSystem sets 120 internally; phone preset (70) must win last.
+  assert.deepEqual(h.calls.maxActiveDynamicChunks, [120, 70]);
+  assert.deepEqual(h.calls.debrisPoolInits, [{ debrisPool: 45, dustPool: 70 }]);
+  assert.deepEqual(h.calls.groundSprayInits, [120]);
+  assert.equal(h.mission.groundSpray.capacity, 120);
+  assert.deepEqual(h.calls.muralInits, [
+    { dynamicChunkCastShadow: false, wallCastShadow: true },
+  ]);
+  assert.deepEqual(h.calls.dynamicChunkShadowCalls, [false]);
+  assert.equal(h.mural.wallMesh.castShadow, true);
+  assert.equal(h.mural.detachedChunk.castShadow, false);
+});
+
+test('Step 8A perf presets: explicit perfPreset overrides touch and invalid values fall back cleanly', async () => {
+  const phoneOverride = createHarness({
+    startPos: { x: MURAL_CENTER.x + 20, y: 0, z: MURAL_CENTER.z },
+    touch: false,
+    perfPreset: 'phone',
+  });
+  assert.equal(phoneOverride.mission.perfPresetName, 'phone');
+  assert.deepEqual(phoneOverride.mission.perfPreset, MURAL_PERF_PRESETS.phone);
+  assert.equal(await phoneOverride.mission.load(), true);
+  assert.deepEqual(phoneOverride.calls.maxActiveDynamicChunks, [120, 70]);
+  assert.deepEqual(phoneOverride.calls.debrisPoolInits, [{ debrisPool: 45, dustPool: 70 }]);
+  assert.deepEqual(phoneOverride.calls.groundSprayInits, [120]);
+  assert.equal(phoneOverride.mural.wallMesh.castShadow, true);
+  assert.equal(phoneOverride.mural.detachedChunk.castShadow, false);
+
+  const desktopOverride = createHarness({
+    startPos: { x: MURAL_CENTER.x + 20, y: 0, z: MURAL_CENTER.z },
+    touch: true,
+    perfPreset: 'desktop',
+  });
+  assert.equal(desktopOverride.mission.perfPresetName, 'desktop');
+  assert.deepEqual(desktopOverride.mission.perfPreset, MURAL_PERF_PRESETS.desktop);
+  assert.equal(await desktopOverride.mission.load(), true);
+  assert.deepEqual(desktopOverride.calls.maxActiveDynamicChunks, [120, 180]);
+  assert.deepEqual(desktopOverride.calls.debrisPoolInits, [{ debrisPool: 110, dustPool: 180 }]);
+  assert.deepEqual(desktopOverride.calls.groundSprayInits, [200]);
+  assert.equal(desktopOverride.mural.wallMesh.castShadow, true);
+  assert.equal(desktopOverride.mural.detachedChunk.castShadow, true);
+
+  const invalidFallback = createHarness({ touch: true, perfPreset: 'ultra-invalid' });
+  assert.equal(invalidFallback.mission.perfPresetName, 'phone');
+  assert.deepEqual(invalidFallback.mission.perfPreset, MURAL_PERF_PRESETS.phone);
+});
+
+test('Step 8A source check: voronoiMural.ts keeps intact wallMesh shadow while gating dynamic chunks and sub-chunks', () => {
+  const src = readFileSync(new URL('../src/bongo/mural/voronoiMural.ts', import.meta.url), 'utf8');
+  assert.match(src, /dynamicChunkCastShadow\s*=\s*true/);
+  assert.match(src, /setDynamicChunkCastShadow\(enabled:\s*boolean\):\s*void/);
+  assert.match(src, /this\.wallMesh\.castShadow\s*=\s*true;/);
+  assert.match(src, /m\.castShadow\s*=\s*this\.dynamicChunkCastShadow;/);
+  assert.match(src, /mesh\.castShadow\s*=\s*this\.dynamicChunkCastShadow;/);
+});
+

@@ -54,6 +54,25 @@ export const PHYSICS_MAX_SUBSTEPS = 3;
 export const WALL_OPENING_FRACTION = 0.30;
 export const STATIC_MURAL_NAME = 'zero-point-mural';
 
+export const MURAL_PERF_PRESETS = Object.freeze({
+  desktop: Object.freeze({
+    name: 'desktop',
+    maxActiveDynamicChunks: 180,
+    dynamicChunkCastShadow: true,
+    debrisPool: 110,
+    dustPool: 180,
+    sprayDecalCap: 200,
+  }),
+  phone: Object.freeze({
+    name: 'phone',
+    maxActiveDynamicChunks: 70,
+    dynamicChunkCastShadow: false,
+    debrisPool: 45,
+    dustPool: 70,
+    sprayDecalCap: 120,
+  }),
+});
+
 const DEFAULT_MS_POS = Object.freeze({
   x: MURAL_FRONT.x - 0.21 * Math.sin(MURAL_YAW),
   y: 0,
@@ -196,10 +215,19 @@ export function createMuralMission({
   retryCooldownSec = 2.0,
   hudParent = null,
   touch = false,
+  perfPreset = null,
   onToast = null,
   onExcavatorChange = null,
   sprayColor = DEFAULT_SPRAY_COLOR,
 } = {}) {
+  const requestedPreset = perfPreset ?? (touch ? 'phone' : 'desktop');
+  const perfPresetName = Object.prototype.hasOwnProperty.call(MURAL_PERF_PRESETS, requestedPreset)
+    ? requestedPreset
+    : touch
+      ? 'phone'
+      : 'desktop';
+  const activePerfPreset = MURAL_PERF_PRESETS[perfPresetName];
+
   const muralGroup = new THREE.Group();
   muralGroup.name = 'breakable-iu-mural-mission';
   muralGroup.visible = false;
@@ -920,10 +948,15 @@ export function createMuralMission({
       }
 
       vfx = debrisAndDust?.DebrisAndDustPool
-        ? new debrisAndDust.DebrisAndDustPool(muralGroup, 110, 180, getGroundHeightAt)
+        ? new debrisAndDust.DebrisAndDustPool(
+            muralGroup,
+            activePerfPreset.debrisPool,
+            activePerfPreset.dustPool,
+            getGroundHeightAt
+          )
         : null;
       groundSpray = groundSprayMod?.GroundSprayLayer
-        ? new groundSprayMod.GroundSprayLayer(muralGroup, SPRAY_DECAL_CAP)
+        ? new groundSprayMod.GroundSprayLayer(muralGroup, activePerfPreset.sprayDecalCap)
         : null;
       mural = new voronoiMural.VoronoiMuralSystem(
         muralGroup,
@@ -932,8 +965,13 @@ export function createMuralMission({
         shardsManifest,
         seamTex,
         subChunksGltf ?? null,
-        msPos.portraitBaseY
+        msPos.portraitBaseY,
+        activePerfPreset.dynamicChunkCastShadow
       );
+      mural.setDynamicChunkCastShadow?.(activePerfPreset.dynamicChunkCastShadow);
+      // Apply after VoronoiMuralSystem construction so its internal default cap (120)
+      // never overwrites the active preset (70 on phone, 180 on desktop).
+      physics.setMaxActiveDynamicChunks?.(activePerfPreset.maxActiveDynamicChunks);
 
       if (becoPhysicsMod?.BecoPhysicsController && excavatorGltf?.scene && physics.world) {
         const excavStart = glbModels.WORLD_PLACEMENTS?.excavator ?? EXCAVATOR_START_POS;
@@ -1493,5 +1531,7 @@ export function createMuralMission({
     get toolTable() { return toolTable; },
     get groundSpray() { return groundSpray; },
     get hud() { return hud; },
+    get perfPreset() { return activePerfPreset; },
+    get perfPresetName() { return perfPresetName; },
   };
 }

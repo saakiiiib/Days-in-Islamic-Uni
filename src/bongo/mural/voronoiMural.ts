@@ -84,6 +84,7 @@ export interface MuralSystem {
   update(dt: number): void;
   syncFromPhysics(): void;
   setPortraitBaseY(baseY: number): void;
+  setDynamicChunkCastShadow?(enabled: boolean): void;
   setImpactListener(cb: (res: ShatterResult, impact: DemolitionImpact) => void): void;
   shatterAt(
     worldPoint: THREE.Vector3,
@@ -302,6 +303,7 @@ export class VoronoiMuralSystem implements MuralSystem {
   private activeWallWidth: number;
   private activeWallHeight: number;
   private wallLocalBox: THREE.Box3;
+  private dynamicChunkCastShadow = true;
 
   constructor(
     scene: THREE.Object3D,
@@ -310,7 +312,8 @@ export class VoronoiMuralSystem implements MuralSystem {
     manifest: MuralShardsManifest,
     seamCracksTex: THREE.Texture,
     subChunksGltf: GLTF | null,
-    initialBaseY = 2.50
+    initialBaseY = 2.50,
+    dynamicChunkCastShadow = true
   ) {
     this.scene = scene;
     this.physics = physics;
@@ -319,6 +322,7 @@ export class VoronoiMuralSystem implements MuralSystem {
     this.activeWallWidth = manifest.width || MURAL.portraitW;
     this.activeWallHeight = manifest.height || MURAL.portraitH;
     this.portraitBaseY = initialBaseY;
+    this.dynamicChunkCastShadow = Boolean(dynamicChunkCastShadow);
 
     this.physics.setPersistentFrozenRubble(true);
     this.physics.setMaxActiveDynamicChunks(VORONOI_MAX_DYNAMIC_BODIES);
@@ -941,6 +945,21 @@ export class VoronoiMuralSystem implements MuralSystem {
     for (const m of this.subChunkMeshes.values()) m.visible = visible;
   }
 
+  setDynamicChunkCastShadow(enabled: boolean): void {
+    this.dynamicChunkCastShadow = Boolean(enabled);
+    const applyShadow = (obj: THREE.Object3D): void => {
+      obj.traverse((child) => {
+        if ((child as THREE.Mesh).isMesh) {
+          child.castShadow = this.dynamicChunkCastShadow;
+        }
+      });
+    };
+    for (const g of this.detachedShardMeshes.values()) applyShadow(g);
+    for (const g of this.compoundGroups.values()) applyShadow(g);
+    for (const m of this.subChunkMeshes.values()) m.castShadow = this.dynamicChunkCastShadow;
+    this.wallMesh.castShadow = true;
+  }
+
   private clearDetachedVisuals(): void {
     for (const g of this.detachedShardMeshes.values()) this.scene.remove(g);
     this.detachedShardMeshes.clear();
@@ -1022,7 +1041,7 @@ export class VoronoiMuralSystem implements MuralSystem {
             ? this.detachedRebarMat
             : this.detachedConcreteMat;
       const m = new THREE.Mesh(part.geometry, mat);
-      m.castShadow = true;
+      m.castShadow = this.dynamicChunkCastShadow;
       m.receiveShadow = true;
       g.add(m);
     }
@@ -1656,7 +1675,7 @@ export class VoronoiMuralSystem implements MuralSystem {
         mesh.scale.setScalar(scale);
         mesh.position.copy(wp);
         mesh.quaternion.copy(_tmpQuat);
-        mesh.castShadow = true;
+        mesh.castShadow = this.dynamicChunkCastShadow;
         mesh.receiveShadow = true;
         this.scene.add(mesh);
         this.subChunkMeshes.set(subId, mesh);
