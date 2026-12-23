@@ -379,7 +379,7 @@ test('swing() enforces awake, on-foot, 3.2m reach, 0.55s cooldown, elevation fal
   // Immediate repeat swing blocked by 0.55 s cooldown.
   h.mission.update(0.1);
   assert.equal(h.mission.swing(), false);
-  h.mission.update(SWING_COOLDOWN);
+  for (let i = 0; i < 5; i++) h.mission.update(0.1);
   assert.equal(h.mission.swing(), true);
   assert.equal(h.calls.shatterAt.length, 2);
 
