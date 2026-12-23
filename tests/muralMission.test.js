@@ -102,7 +102,7 @@ test('load failure or null asset cleans up, keeps static zero-point-mural visibl
       assert.equal(h.mission.isLoaded, false);
       assert.equal(h.mission.isAwake, false);
       assert.equal(h.mission.group.children.length, 0);
-      assert.equal(h.mission.group.parent, null);
+      assert.equal(h.mission.group.parent === null, true);
       assert.equal(h.staticMural.visible, true);
       if (opts.throwOnInit) {
         assert.equal(h.calls.clearedChunks, 1);
@@ -357,7 +357,7 @@ test('Step 2 lazy load: student-hero and sledgehammer are NOT requested at Main 
     assert.equal(h.calls.loadDeps, 0);
     assert.equal(h.calls.loadHero, 0);
     assert.equal(h.calls.loadHammer, 0);
-    assert.equal(h.mission.hero, null);
+    assert.equal(h.mission.hero === null, true);
     assert.equal(h.player.group.visible, true);
 
     // Enter < 52 m preload band (still >= 42 m wake): loads hero & hammer but keeps hero hidden until awake.
@@ -501,11 +501,11 @@ test('Step 2 timed impact: swing defers shatterAt until t >= 0.47, applies local
   }
 });
 
-test('Step 2 graceful fallback: hero or hammer load failure keeps Days player visible and preserves Step 1 instant swing', async () => {
-  for (const opts of [
-    { withHero: true, heroNull: true },
-    { withHero: true, hammerNull: true },
-    { withHero: true, throwOnHero: true },
+test('Step 2 graceful fallback: hero load failure keeps Days player visible and Step 1 swing; hammerNull keeps hero mounted', async () => {
+  for (const { expectHero, ...opts } of [
+    { withHero: true, heroNull: true, expectHero: false },
+    { withHero: true, throwOnHero: true, expectHero: false },
+    { withHero: true, hammerNull: true, expectHero: true },
   ]) {
     const h = createHarness({
       startPos: { x: MURAL_FRONT.x + 1.6, y: 0, z: MURAL_FRONT.z },
@@ -518,18 +518,43 @@ test('Step 2 graceful fallback: hero or hammer load failure keeps Days player vi
 
       const ok = await h.mission.load();
       assert.equal(ok, true);
+      assert.equal(h.calls.loadDeps, 1);
+      assert.equal(h.calls.loadHero, 1);
+      assert.equal(h.calls.loadHammer, 1);
       assert.equal(h.mission.isLoaded, true);
       assert.equal(h.mission.isAwake, true);
-      assert.equal(h.mission.hero, null);
-      assert.equal(h.player.group.visible, true);
-      h.unlockTools();
 
-      // Step 1 instant-hit swing still works seamlessly.
-      assert.equal(h.mission.swing(), true);
-      assert.equal(h.calls.shatterAt.length, 1);
-      assert.equal(h.calls.shatterAt[0].radiusM, 0.72);
-      assert.equal(h.calls.shatterAt[0].forceScale, 1.45);
-      assert.equal(h.calls.shatterAt[0].baseDamage, 260);
+      if (!expectHero) {
+        assert.equal(h.mission.hero === null, true);
+        assert.equal(h.player.group.visible, true);
+        h.unlockTools();
+
+        // Step 1 instant-hit swing still works seamlessly.
+        assert.equal(h.mission.swing(), true);
+        assert.equal(h.calls.shatterAt.length, 1);
+        assert.equal(h.calls.shatterAt[0].radiusM, 0.72);
+        assert.equal(h.calls.shatterAt[0].forceScale, 1.45);
+        assert.equal(h.calls.shatterAt[0].baseDamage, 260);
+      } else {
+        // Step 3+ optional tools: hammerNull keeps hero mounted with breaker/spray intact.
+        assert.equal(h.mission.hero !== null, true);
+        assert.equal(h.mission.hero.hammerHolder === null, true);
+        assert.equal(h.mission.hero.breakerHolder !== null, true);
+        assert.equal(h.mission.hero.sprayHolder !== null, true);
+        assert.equal(h.mission.hero.group.visible, true);
+        assert.equal(h.player.group.visible, false);
+        h.unlockTools();
+
+        // Timed hero swing path defers shatterAt until t >= 0.47 (0.60s / 1.2s = 0.50).
+        assert.equal(h.mission.swing(), true);
+        assert.equal(h.mission.hero.activeSwingClip, 'HammerSwing');
+        assert.equal(h.calls.shatterAt.length, 0);
+        for (let i = 0; i < 6; i++) h.mission.update(0.1);
+        assert.equal(h.calls.shatterAt.length, 1);
+        assert.equal(h.calls.shatterAt[0].radiusM, 0.72);
+        assert.equal(h.calls.shatterAt[0].forceScale, 1.45);
+        assert.equal(h.calls.shatterAt[0].baseDamage, 260);
+      }
     } finally {
       h.dispose();
     }

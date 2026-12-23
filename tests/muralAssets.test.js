@@ -300,7 +300,7 @@ test('Step 2 real assets: student-hero.glb has Hand_R_Socket, Weapon_Socket, Ham
     hero = createMuralHero({ heroGltf, hammerGltf });
     assert.ok(hero);
     assert.equal(hero.socketName, 'Weapon_Socket');
-    assert.equal(hero.hammerHolder.parent, hero.socket);
+    assert.equal(hero.hammerHolder.parent === hero.socket, true);
 
     const heroMeshNode = heroGltf.scene.getObjectByName('StudentHero_Mesh');
     let heroMeshes = 0;

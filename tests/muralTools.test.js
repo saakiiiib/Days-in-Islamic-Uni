@@ -28,9 +28,9 @@ test('Step 3 lazy load: tool-table, concrete-breaker, spray-can, and muralHud ar
     assert.equal(h.calls.loadBreaker, 0);
     assert.equal(h.calls.loadSpray, 0);
     assert.equal(h.calls.loadHud, 0);
-    assert.equal(h.mission.toolTable, null);
-    assert.equal(h.mission.groundSpray, null);
-    assert.equal(h.mission.hud, null);
+    assert.equal(h.mission.toolTable === null, true);
+    assert.equal(h.mission.groundSpray === null, true);
+    assert.equal(h.mission.hud === null, true);
 
     h.movePlayer(MURAL_CENTER.x + 49, MURAL_CENTER.z);
     h.mission.update(PHYSICS_STEP);
@@ -41,7 +41,7 @@ test('Step 3 lazy load: tool-table, concrete-breaker, spray-can, and muralHud ar
     assert.equal(h.calls.loadSpray, 1);
     assert.equal(h.calls.loadHud, 1);
     assert.ok(h.mission.toolTable);
-    assert.equal(h.mission.toolTable.placement.root.parent, h.mission.group);
+    assert.equal(h.mission.toolTable.placement.root.parent === h.mission.group, true);
     assert.deepEqual(
       h.calls.tableMounts.map((m) => [m.kind, m.scale]),
       [

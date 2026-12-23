@@ -27,7 +27,7 @@ test('Step 4 lazy load: beco-excavator.glb is NOT loaded at Main Gate spawn (58.
     h.mission.update(PHYSICS_STEP);
     assert.equal(h.calls.loadExcavator, 0);
     assert.equal(h.calls.becoInits.length, 0);
-    assert.equal(h.mission.excavator, null);
+    assert.equal(h.mission.excavator === null, true);
     assert.equal(h.mission.isDrivingExcavator, false);
 
     // Enter < 52 m preload band: loads beco-excavator, creates controller at WORLD_PLACEMENTS.excavator, registers stair ramp.
@@ -39,8 +39,8 @@ test('Step 4 lazy load: beco-excavator.glb is NOT loaded at Main Gate spawn (58.
     assert.equal(h.calls.becoInits.length, 1);
     assert.equal(h.calls.excavatorStairRamps.length, 1);
     assert.ok(h.mission.excavator);
-    assert.equal(h.mission.excavator.root.parent, h.mission.group);
-    assert.equal(h.mission.excavator.demolitionSystem, null);
+    assert.equal(h.mission.excavator.root.parent === h.mission.group, true);
+    assert.equal(h.mission.excavator.demolitionSystem === null, true);
     assert.ok(Math.abs(h.mission.excavator.root.position.x - EXCAVATOR_START_POS.x) < 1e-6);
     assert.ok(Math.abs(h.mission.excavator.root.position.z - EXCAVATOR_START_POS.z) < 1e-6);
     assert.equal(h.mission.isDrivingExcavator, false);
@@ -285,7 +285,7 @@ test('Step 4 parked OBB & graceful fallback: block() pushes player out of parked
       excavatorNull: true,
     });
     assert.equal(await fallback.mission.load(), true);
-    assert.equal(fallback.mission.excavator, null);
+    assert.equal(fallback.mission.excavator === null, true);
     assert.equal(fallback.mission.tryInteract(), false);
     fallback.unlockTools();
     assert.equal(fallback.mission.activeTool, 'hammer');
