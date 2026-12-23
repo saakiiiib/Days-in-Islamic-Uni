@@ -156,13 +156,24 @@ export function createMuralHud({
   onSelectTool = null,
   onCycleTool = null,
   onUseChange = null,
+  onSmash = null,
+  onExitExcavator = null,
   onReset = null,
 } = {}) {
   const doc = parent?.ownerDocument ?? null;
   if (!parent || !doc?.createElement) {
     return {
       root: null,
-      state: { visible: false, intactPercent: 100, unlocked: false, activeTool: 'none', nearTable: false },
+      state: {
+        visible: false,
+        intactPercent: 100,
+        unlocked: false,
+        activeTool: 'none',
+        nearTable: false,
+        nearExcavator: false,
+        inExcavator: false,
+        boomDeg: 7,
+      },
       sync(next = {}) {
         Object.assign(this.state, next);
       },
@@ -231,6 +242,7 @@ export function createMuralHud({
   root.append(card, prompt, toolsRow);
 
   let touchBar = null;
+  let excavTouchBar = null;
   if (touch) {
     touchBar = el('div', 'mural-hud__touch');
     touchBar.hidden = true;
@@ -258,6 +270,24 @@ export function createMuralHud({
 
     touchBar.append(useBtn, toolBtn, resetBtn);
     root.appendChild(touchBar);
+
+    excavTouchBar = el('div', 'mural-hud__touch mural-hud__touch--excavator');
+    excavTouchBar.hidden = true;
+
+    const smashBtn = el('button', 'mural-hud__touch-btn');
+    smashBtn.type = 'button';
+    smashBtn.dataset.muralAction = 'smash';
+    smashBtn.textContent = 'SMASH';
+    listen(smashBtn, 'pointerdown', (e) => { e.preventDefault(); onSmash?.(); });
+
+    const exitBtn = el('button', 'mural-hud__touch-btn');
+    exitBtn.type = 'button';
+    exitBtn.dataset.muralAction = 'exit-excavator';
+    exitBtn.textContent = 'EXIT';
+    listen(exitBtn, 'click', (e) => { e.preventDefault(); onExitExcavator?.(); });
+
+    excavTouchBar.append(smashBtn, exitBtn);
+    root.appendChild(excavTouchBar);
   }
 
   parent.appendChild(root);
@@ -267,7 +297,9 @@ export function createMuralHud({
     intactPercent: -1,
     unlocked: null,
     activeTool: '',
-    nearTable: null,
+    promptMode: '',
+    promptCopy: '',
+    inExcavator: null,
   };
 
   function sync({
@@ -276,11 +308,35 @@ export function createMuralHud({
     unlocked = false,
     activeTool = 'none',
     nearTable = false,
+    nearExcavator = false,
+    inExcavator = false,
+    boomDeg = 7,
   } = {}) {
     const show = Boolean(visible);
     const clampedPct = Math.max(0, Math.min(100, Math.round(intactPercent)));
     const isUnlocked = Boolean(unlocked);
-    const showPrompt = show && !isUnlocked && Boolean(nearTable);
+    const isExcav = Boolean(inExcavator);
+    const safeBoomDeg = Number.isFinite(boomDeg) ? Math.round(boomDeg) : 7;
+
+    let promptMode = '';
+    let keyText = '';
+    let msgText = '';
+    if (show && isExcav) {
+      promptMode = 'excavator-active';
+      keyText = touch ? 'EXIT' : 'E';
+      msgText = touch
+        ? `Excavator · Boom ${safeBoomDeg}° · Move · Aim · SMASH`
+        : `Exit · Boom ${safeBoomDeg}° · WASD Drive · Mouse Aim · Space/Click SMASH`;
+    } else if (show && nearExcavator) {
+      promptMode = 'excavator-board';
+      keyText = touch ? 'ENTER' : 'E';
+      msgText = 'Board Excavator';
+    } else if (show && !isUnlocked && nearTable) {
+      promptMode = 'table';
+      keyText = touch ? 'ENTER' : 'E';
+      msgText = 'Pick up tools';
+    }
+    const promptCopy = `${keyText}|${msgText}`;
 
     if (last.visible !== show) {
       last.visible = show;
@@ -291,9 +347,18 @@ export function createMuralHud({
       pct.textContent = `${clampedPct}%`;
       fill.style.width = `${clampedPct}%`;
     }
-    if (last.nearTable !== showPrompt) {
-      last.nearTable = showPrompt;
-      prompt.hidden = !showPrompt;
+    if (last.promptMode !== promptMode || last.promptCopy !== promptCopy) {
+      last.promptMode = promptMode;
+      last.promptCopy = promptCopy;
+      prompt.hidden = !promptMode;
+      if (promptMode) {
+        promptKey.textContent = keyText;
+        promptText.textContent = msgText;
+      }
+    }
+    if (last.inExcavator !== isExcav) {
+      last.inExcavator = isExcav;
+      toolsRow.hidden = isExcav;
     }
     if (last.unlocked !== isUnlocked || last.activeTool !== activeTool) {
       last.unlocked = isUnlocked;
@@ -303,10 +368,9 @@ export function createMuralHud({
         btn.disabled = !isUnlocked;
         btn.setAttribute('aria-pressed', String(isUnlocked && activeTool === item.id));
       }
-      if (touchBar) touchBar.hidden = !(show && isUnlocked);
-    } else if (touchBar) {
-      touchBar.hidden = !(show && isUnlocked);
     }
+    if (touchBar) touchBar.hidden = !(show && isUnlocked && !isExcav);
+    if (excavTouchBar) excavTouchBar.hidden = !(show && isExcav);
   }
 
   function dispose() {
