@@ -9,6 +9,18 @@ export const MURAL_YAW = Math.PI / 2 + 0.057;
 export const MURAL_PORTRAIT_W = 5.18;
 export const MURAL_PORTRAIT_BASE_Y = 2.50;
 
+export const TOOL_TABLE_POS = Object.freeze({
+  x: 271.5,
+  z: -66.8,
+  faceX: 284,
+  faceZ: -62,
+  w: 2.0,
+  d: 0.9,
+  h: 0.86,
+  interactRadius: 2.4,
+});
+
+export const TOOL_ORDER = Object.freeze(['hammer', 'breaker', 'spray']);
 export const MURAL_PRELOAD_DIST = 52;
 export const MURAL_WAKE_DIST = 42;
 export const MURAL_SLEEP_DIST = 75;
@@ -17,6 +29,14 @@ export const SWING_REACH = 3.2;
 export const HEAVY_SWING_CADENCE = 3;
 export const NORMAL_SHATTER_PARAMS = Object.freeze({ radiusM: 0.72, forceScale: 1.45, baseDamage: 260 });
 export const HEAVY_SHATTER_PARAMS = Object.freeze({ radiusM: 0.85, forceScale: 1.85, baseDamage: 340 });
+export const BREAKER_TICK_SEC = 0.14;
+export const BREAKER_SHATTER_PARAMS = Object.freeze({ radiusM: 0.48, forceScale: 1.15, baseDamage: 220 });
+export const SPRAY_TICK_SEC = 0.055;
+export const SPRAY_DECAL_CAP = 200;
+export const SPRAY_REACH = 4.5;
+export const SPRAY_RADIUS_PX = 20;
+export const SPRAY_GROUND_DIAMETER_M = 0.42;
+export const DEFAULT_SPRAY_COLOR = '#dc2626';
 export const PHYSICS_STEP = 1 / 60;
 export const PHYSICS_MAX_SUBSTEPS = 3;
 export const WALL_OPENING_FRACTION = 0.30;
@@ -37,6 +57,7 @@ const PLINTH_LOCAL_MIN_Z = -1.56;
 const PLINTH_LOCAL_MAX_Z = 1.82;
 const WALL_OPENING_HALF_W = MURAL_PORTRAIT_W * 0.5;
 const WALL_BLOCK_MAX_Y = 10.6;
+const TABLE_BLOCK_MAX_Y = 1.4;
 const DEFAULT_CAPSULE_RADIUS = 0.32;
 const CENTER_NDC = new THREE.Vector2(0, 0);
 const ELEVATION_PROBE_OFFSETS = Object.freeze([0.65, 1.45, 2.25, 3.05]);
@@ -52,19 +73,42 @@ function getGroundHeightLocal(lx, lz) {
 }
 
 /**
- * Dynamic imports keep @dimforge/rapier3d-compat (and its embedded WASM) and all
- * donor .ts modules inside an async Vite chunk that is never fetched at spawn.
+ * Dynamic imports keep @dimforge/rapier3d-compat (and its embedded WASM), all donor
+ * .ts modules, and muralHud.js out of the entry chunk so zero bytes load at spawn.
  */
 async function defaultLoadDeps() {
-  const [config, rapierWorld, voronoiMural, debrisAndDust, soundEngine, glbModels] = await Promise.all([
+  const [
+    config,
+    rapierWorld,
+    voronoiMural,
+    debrisAndDust,
+    groundSpray,
+    soundEngine,
+    glbModels,
+    toolTable,
+    muralHud,
+  ] = await Promise.all([
     import('./config.ts'),
     import('./physics/rapierWorld.ts'),
     import('./mural/voronoiMural.ts'),
     import('./effects/debrisAndDust.ts'),
+    import('./effects/groundSpray.ts'),
     import('./audio/soundEngine.ts'),
     import('./world/glbModels.ts'),
+    import('./world/toolTable.ts'),
+    import('./muralHud.js'),
   ]);
-  return { config, rapierWorld, voronoiMural, debrisAndDust, soundEngine, glbModels };
+  return {
+    config,
+    rapierWorld,
+    voronoiMural,
+    debrisAndDust,
+    groundSpray,
+    soundEngine,
+    glbModels,
+    toolTable,
+    muralHud,
+  };
 }
 
 function clearGroupChildren(group) {
@@ -88,10 +132,43 @@ function resolvePushOutOfBox(lx, lz, minX, maxX, minZ, maxZ) {
   return { dlx, dlz };
 }
 
+function applyPushToPlayer(player, dwx, dwz, hero) {
+  if (player.capsule?.start) {
+    player.capsule.start.x += dwx;
+    player.capsule.start.z += dwz;
+  }
+  if (player.capsule?.end) {
+    player.capsule.end.x += dwx;
+    player.capsule.end.z += dwz;
+  }
+  player.position.x += dwx;
+  player.position.z += dwz;
+  if (player.group?.position) {
+    player.group.position.x += dwx;
+    player.group.position.z += dwz;
+  }
+  if (hero?.group?.visible) {
+    hero.syncTransform(player);
+  }
+  if (player.velocity) {
+    const len = Math.hypot(dwx, dwz);
+    if (len > 1e-6) {
+      const nx = dwx / len;
+      const nz = dwz / len;
+      const vn = player.velocity.x * nx + player.velocity.z * nz;
+      if (vn < 0) {
+        player.velocity.x -= vn * nx;
+        player.velocity.z -= vn * nz;
+      }
+    }
+  }
+}
+
 /**
- * Lazy-loaded breakable IU Zero-Point mural mission zone (Phase 1: hammer-only).
+ * Lazy-loaded breakable IU Zero-Point mural mission zone (Phase 3: tool table,
+ * empty-handed pickup, hammer, breaker, spray can, and dynamic mission HUD).
  * Days-in-Islamic-Uni keeps owning player movement, camera, and vehicles — no Rapier
- * player rigid body is ever created.
+ * player rigid body is ever created, and setSuspended() NEVER suspends Days simulation.
  */
 export function createMuralMission({
   scene,
@@ -99,6 +176,10 @@ export function createMuralMission({
   simulation,
   loadDeps = defaultLoadDeps,
   retryCooldownSec = 2.0,
+  hudParent = null,
+  touch = false,
+  onToast = null,
+  sprayColor = DEFAULT_SPRAY_COLOR,
 } = {}) {
   const muralGroup = new THREE.Group();
   muralGroup.name = 'breakable-iu-mural-mission';
@@ -111,18 +192,27 @@ export function createMuralMission({
   const tmpDir = new THREE.Vector3();
   const tmpImpactPos = new THREE.Vector3();
   const tmpNormal = new THREE.Vector3(0, 0, 1);
+  const tmpHitNorm = new THREE.Vector3();
+  const tmpNormalMatrix = new THREE.Matrix3();
 
   let status = 'idle'; // 'idle' | 'loading' | 'loaded' | 'failed'
   let loaded = false;
   let awake = false;
+  let suspended = false;
   let mountedOnce = false;
   let elapsedTime = 0;
   let failedAt = -Infinity;
   let swingCooldown = 0;
+  let breakerCooldown = 0;
+  let sprayCooldown = 0;
   let swingCount = 0;
   let physicsAccum = 0;
   let loadPromise = null;
   let playerHiddenByHero = false;
+
+  let unlocked = false;
+  let activeTool = 'none'; // 'none' | 'hammer' | 'breaker' | 'spray'
+  let usingTool = false;
 
   let msPos = { ...DEFAULT_MS_POS };
   let msCos = Math.cos(msPos.yaw);
@@ -130,11 +220,22 @@ export function createMuralMission({
   let muralCenter = { ...MURAL_CENTER };
   let muralFront = { ...MURAL_FRONT };
 
+  let tablePos = {
+    ...TOOL_TABLE_POS,
+    yaw: Math.atan2(TOOL_TABLE_POS.faceX - TOOL_TABLE_POS.x, TOOL_TABLE_POS.faceZ - TOOL_TABLE_POS.z),
+  };
+  let tableCos = Math.cos(tablePos.yaw);
+  let tableSin = Math.sin(tablePos.yaw);
+
   let physics = null;
   let mural = null;
   let vfx = null;
+  let groundSpray = null;
   let sound = null;
   let hero = null;
+  let toolTable = null;
+  let sprayableMeshes = [];
+  let hud = null;
 
   function syncPlacement(deps) {
     const cfgMural = deps?.config?.MURAL;
@@ -162,26 +263,43 @@ export function createMuralMission({
     }
     msCos = Math.cos(msPos.yaw);
     msSin = Math.sin(msPos.yaw);
+
+    const cfgTable = deps?.config?.TOOL_TABLE;
+    if (cfgTable) {
+      tablePos = {
+        x: cfgTable.x,
+        z: cfgTable.z,
+        faceX: cfgTable.faceX,
+        faceZ: cfgTable.faceZ,
+        w: cfgTable.w ?? TOOL_TABLE_POS.w,
+        d: cfgTable.d ?? TOOL_TABLE_POS.d,
+        h: cfgTable.h ?? TOOL_TABLE_POS.h,
+        interactRadius: cfgTable.interactRadius ?? TOOL_TABLE_POS.interactRadius,
+        yaw: Math.atan2(cfgTable.faceX - cfgTable.x, cfgTable.faceZ - cfgTable.z),
+      };
+      tableCos = Math.cos(tablePos.yaw);
+      tableSin = Math.sin(tablePos.yaw);
+    }
   }
 
-  function worldToLocal(wx, wz) {
-    const dx = wx - msPos.x;
-    const dz = wz - msPos.z;
+  function worldToLocal(wx, wz, originX, originZ, c, s) {
+    const dx = wx - originX;
+    const dz = wz - originZ;
     return {
-      lx: dx * msCos - dz * msSin,
-      lz: dx * msSin + dz * msCos,
+      lx: dx * c - dz * s,
+      lz: dx * s + dz * c,
     };
   }
 
-  function localDeltaToWorld(dlx, dlz) {
+  function localDeltaToWorld(dlx, dlz, c, s) {
     return {
-      dwx: dlx * msCos + dlz * msSin,
-      dwz: -dlx * msSin + dlz * msCos,
+      dwx: dlx * c + dlz * s,
+      dwz: -dlx * s + dlz * c,
     };
   }
 
   function getGroundHeightAt(wx, wz) {
-    const { lx, lz } = worldToLocal(wx, wz);
+    const { lx, lz } = worldToLocal(wx, wz, msPos.x, msPos.z, msCos, msSin);
     return getGroundHeightLocal(lx, lz);
   }
 
@@ -195,9 +313,83 @@ export function createMuralMission({
     return Math.hypot(pos.x - muralCenter.x, pos.z - muralCenter.z);
   }
 
+  function getToolTableDistance() {
+    const pos = getPlayerPos();
+    if (!pos) return Infinity;
+    const tx = toolTable?.x ?? tablePos.x;
+    const tz = toolTable?.z ?? tablePos.z;
+    return Math.hypot(pos.x - tx, pos.z - tz);
+  }
+
+  function isNearToolTable() {
+    return getToolTableDistance() <= tablePos.interactRadius;
+  }
+
   function setStaticMuralVisible(visible) {
     const staticMural = scene?.getObjectByName?.(STATIC_MURAL_NAME);
     if (staticMural) staticMural.visible = visible;
+  }
+
+  function getIntactFraction() {
+    if (!mural || !(mural.total > 0)) return 1;
+    return Math.max(0, Math.min(1, mural.intactCount / mural.total));
+  }
+
+  function syncHud() {
+    if (!hud) return;
+    const driving = Boolean(simulation?.session?.driving);
+    const visible = Boolean(loaded && awake && !driving && !suspended);
+    hud.sync({
+      visible,
+      intactPercent: Math.round(getIntactFraction() * 100),
+      unlocked,
+      activeTool,
+      nearTable: Boolean(toolTable && !unlocked && isNearToolTable()),
+    });
+  }
+
+  function setUsing(active) {
+    const wantUse = Boolean(active);
+    if (!wantUse) {
+      usingTool = false;
+      hero?.setUsingTool?.(false);
+      return false;
+    }
+    if (!loaded || !awake || suspended || !mural) return false;
+    if (simulation?.session?.driving) return false;
+    if (!unlocked) return false;
+
+    if (activeTool === 'hammer') {
+      return swing();
+    }
+    if (activeTool === 'breaker') {
+      usingTool = true;
+      hero?.setUsingTool?.(true);
+      if (breakerCooldown <= 0) {
+        fireBreakerPulse();
+        breakerCooldown = BREAKER_TICK_SEC;
+      }
+      return true;
+    }
+    if (activeTool === 'spray') {
+      usingTool = true;
+      hero?.setUsingTool?.(true);
+      if (sprayCooldown <= 0) {
+        fireSprayPulse();
+        sprayCooldown = SPRAY_TICK_SEC;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  function setSuspended(flag) {
+    suspended = Boolean(flag);
+    // Guard: ONLY gates mural HUD/input — NEVER calls simulation.setSuspended().
+    if (suspended) {
+      setUsing(false);
+    }
+    syncHud();
   }
 
   function syncHeroVisibility() {
@@ -214,8 +406,11 @@ export function createMuralMission({
         playerHiddenByHero = true;
       }
     } else {
-      if (hero && (hero.group.visible || hero.isSwinging)) {
+      if (hero && (hero.group.visible || hero.isSwinging || hero.isUsingTool)) {
         hero.setVisible(false);
+      }
+      if (usingTool) {
+        usingTool = false;
       }
       if (playerHiddenByHero) {
         if (playerGroup) playerGroup.visible = true;
@@ -227,6 +422,7 @@ export function createMuralMission({
   function cleanupFailedLoad() {
     try { physics?.clearAllChunks?.(); } catch { /* ignore teardown error */ }
     try { physics?.disposeMuralWallGrid?.(); } catch { /* ignore teardown error */ }
+    try { hud?.dispose?.(); } catch { /* ignore teardown error */ }
     clearGroupChildren(muralGroup);
     if (muralGroup.parent && scene?.remove) {
       scene.remove(muralGroup);
@@ -244,18 +440,22 @@ export function createMuralMission({
     physics = null;
     mural = null;
     vfx = null;
+    groundSpray = null;
     sound = null;
+    toolTable = null;
+    sprayableMeshes = [];
+    hud = null;
     loaded = false;
     awake = false;
     mountedOnce = false;
+    unlocked = false;
+    activeTool = 'none';
+    usingTool = false;
     physicsAccum = 0;
     swingCount = 0;
+    breakerCooldown = 0;
+    sprayCooldown = 0;
     setStaticMuralVisible(true);
-  }
-
-  function getIntactFraction() {
-    if (!mural || !(mural.total > 0)) return 1;
-    return Math.max(0, Math.min(1, mural.intactCount / mural.total));
   }
 
   function wake() {
@@ -266,15 +466,59 @@ export function createMuralMission({
     mural?.setVisible?.(true);
     setStaticMuralVisible(false);
     syncHeroVisibility();
+    syncHud();
   }
 
   function sleep() {
     if (!awake) return;
     awake = false;
     physicsAccum = 0;
+    setUsing(false);
     // Keep muralGroup.visible = true so the breakable mural (and its broken state)
-    // stays visible from afar; pause Rapier stepping/updates and restore campus player.
+    // stays visible from afar; pause Rapier stepping/updates, hide HUD, restore campus player.
     syncHeroVisibility();
+    syncHud();
+  }
+
+  function tryInteract() {
+    if (!loaded || !awake || suspended) return false;
+    if (simulation?.session?.driving) return false;
+    if (unlocked || !toolTable) return false;
+    if (!isNearToolTable()) return false;
+
+    unlocked = true;
+    for (const kind of TOOL_ORDER) {
+      toolTable.setTaken?.(kind, true);
+    }
+    activeTool = 'hammer';
+    hero?.setActiveTool?.('hammer');
+    void sound?.unlockAndPreload?.();
+    sound?.playRubbleImpact?.(120);
+    onToast?.('Tools unlocked! [1] Hammer · [2] Breaker · [3] Spray', 4000);
+    syncHud();
+    return true;
+  }
+
+  function selectTool(tool) {
+    if (!loaded || !awake || suspended) return false;
+    if (simulation?.session?.driving) return false;
+    if (!unlocked) return false;
+    if (!TOOL_ORDER.includes(tool)) return false;
+
+    setUsing(false);
+    breakerCooldown = 0;
+    sprayCooldown = 0;
+    activeTool = tool;
+    hero?.setActiveTool?.(tool);
+    syncHud();
+    return true;
+  }
+
+  function cycleTool() {
+    if (!unlocked) return false;
+    const idx = TOOL_ORDER.indexOf(activeTool);
+    const next = TOOL_ORDER[(idx + 1) % TOOL_ORDER.length];
+    return selectTool(next);
   }
 
   async function performLoad() {
@@ -286,20 +530,32 @@ export function createMuralMission({
       }
       syncPlacement(deps);
 
-      const { rapierWorld, voronoiMural, debrisAndDust, soundEngine, glbModels } = deps;
-      const loadHeroGlb = () =>
-        typeof glbModels.loadStudentHeroGltf === 'function'
-          ? Promise.resolve().then(() => glbModels.loadStudentHeroGltf()).catch(() => null)
-          : Promise.resolve(null);
-      const loadHammerGlb = () => {
-        if (typeof glbModels.loadSledgehammerGltf === 'function') {
-          return Promise.resolve().then(() => glbModels.loadSledgehammerGltf()).catch(() => null);
-        }
-        if (typeof glbModels.loadToolGltf === 'function') {
-          return Promise.resolve().then(() => glbModels.loadToolGltf('hammer')).catch(() => null);
-        }
-        return Promise.resolve(null);
-      };
+      const {
+        rapierWorld,
+        voronoiMural,
+        debrisAndDust,
+        groundSpray: groundSprayMod,
+        soundEngine,
+        glbModels,
+        toolTable: toolTableMod,
+        muralHud: muralHudMod,
+      } = deps;
+
+      const safeCall = (fn) =>
+        typeof fn === 'function' ? Promise.resolve().then(fn).catch(() => null) : Promise.resolve(null);
+
+      const loadHammerGlb = () =>
+        typeof glbModels.loadSledgehammerGltf === 'function'
+          ? safeCall(() => glbModels.loadSledgehammerGltf())
+          : safeCall(() => glbModels.loadToolGltf?.('hammer'));
+      const loadBreakerGlb = () =>
+        typeof glbModels.loadConcreteBreakerGltf === 'function'
+          ? safeCall(() => glbModels.loadConcreteBreakerGltf())
+          : safeCall(() => glbModels.loadToolGltf?.('breaker'));
+      const loadSprayGlb = () =>
+        typeof glbModels.loadSprayCanGltf === 'function'
+          ? safeCall(() => glbModels.loadSprayCanGltf())
+          : safeCall(() => glbModels.loadToolGltf?.('spray'));
 
       const [
         structureGlb,
@@ -309,14 +565,20 @@ export function createMuralMission({
         subChunksGltf,
         heroGltf,
         hammerGltf,
+        breakerGltf,
+        sprayGltf,
+        loadedTable,
       ] = await Promise.all([
         glbModels.loadMuralStructureGlb?.(),
         glbModels.loadMuralFracturedGltf?.(),
         glbModels.loadJsonSafe?.('assets/models/mural-shards.json'),
         glbModels.loadTextureSafe?.('assets/models/mural-seam-cracks.png'),
-        Promise.resolve().then(() => glbModels.loadRubbleSubChunksGltf?.()).catch(() => null),
-        loadHeroGlb(),
+        safeCall(() => glbModels.loadRubbleSubChunksGltf?.()),
+        safeCall(() => glbModels.loadStudentHeroGltf?.()),
         loadHammerGlb(),
+        loadBreakerGlb(),
+        loadSprayGlb(),
+        safeCall(() => toolTableMod?.createToolTable?.()),
       ]);
 
       if (!structureGlb || !muralGltf || !shardsManifest || !seamTex) {
@@ -340,8 +602,33 @@ export function createMuralMission({
 
       sound = soundEngine?.SoundEngine ? new soundEngine.SoundEngine() : null;
       if (structureGlb.root) muralGroup.add(structureGlb.root);
+      sprayableMeshes = Array.isArray(structureGlb.sprayableMeshes) ? structureGlb.sprayableMeshes : [];
+
+      if (loadedTable) {
+        toolTable = loadedTable;
+        if (toolTable.placement?.root) muralGroup.add(toolTable.placement.root);
+        for (const c of toolTable.colliders ?? []) {
+          physics.addFixedBoxCollider?.(
+            c.center,
+            c.halfExtents,
+            c.yaw,
+            0.78,
+            0.16,
+            rapierWorld.WORLD_GROUPS
+          );
+        }
+        if (typeof toolTable.mountTool === 'function') {
+          if (hammerGltf?.scene?.clone) toolTable.mountTool('hammer', hammerGltf.scene.clone(true), 1.0);
+          if (breakerGltf?.scene?.clone) toolTable.mountTool('breaker', breakerGltf.scene.clone(true), 1.1);
+          if (sprayGltf?.scene?.clone) toolTable.mountTool('spray', sprayGltf.scene.clone(true), 1.65);
+        }
+      }
+
       vfx = debrisAndDust?.DebrisAndDustPool
         ? new debrisAndDust.DebrisAndDustPool(muralGroup, 110, 180, getGroundHeightAt)
+        : null;
+      groundSpray = groundSprayMod?.GroundSprayLayer
+        ? new groundSprayMod.GroundSprayLayer(muralGroup, SPRAY_DECAL_CAP)
         : null;
       mural = new voronoiMural.VoronoiMuralSystem(
         muralGroup,
@@ -353,14 +640,30 @@ export function createMuralMission({
         msPos.portraitBaseY
       );
 
-      if (heroGltf && hammerGltf) {
-        hero = createMuralHero({ heroGltf, hammerGltf });
+      if (heroGltf) {
+        hero = createMuralHero({
+          heroGltf,
+          hammerGltf,
+          breakerGltf,
+          sprayGltf,
+          initialTool: 'none',
+          sprayColor,
+        });
         if (hero) {
           hero.setVisible(false);
           scene?.add?.(hero.group);
         }
-      } else if (heroGltf || hammerGltf) {
-        console.warn('[MuralMission] Hero or sledgehammer GLB failed; keeping Days player fallback.');
+      }
+
+      if (typeof muralHudMod?.createMuralHud === 'function') {
+        hud = muralHudMod.createMuralHud({
+          parent: hudParent,
+          touch,
+          onSelectTool: (tool) => selectTool(tool),
+          onCycleTool: () => cycleTool(),
+          onUseChange: (active) => setUsing(active),
+          onReset: () => reset(),
+        });
       }
 
       muralGroup.visible = false;
@@ -371,6 +674,8 @@ export function createMuralMission({
       // If the player walked inside wake radius while assets loaded, activate immediately.
       if (getPlayerDistance() < MURAL_WAKE_DIST) {
         wake();
+      } else {
+        syncHud();
       }
       return true;
     } catch (err) {
@@ -413,62 +718,18 @@ export function createMuralMission({
     }
   }
 
-  function update(dt) {
-    const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.1) : 0;
-    elapsedTime += safeDt;
-    if (swingCooldown > 0) swingCooldown = Math.max(0, swingCooldown - safeDt);
-
-    const dist = getPlayerDistance();
-    if (!loaded) {
-      if (status !== 'loading' && dist < MURAL_PRELOAD_DIST) {
-        const canRetry = status !== 'failed' || elapsedTime - failedAt >= retryCooldownSec;
-        if (canRetry) void load();
-      }
-      return;
-    }
-
-    if (!awake && dist < MURAL_WAKE_DIST) {
-      wake();
-    } else if (awake && dist > MURAL_SLEEP_DIST) {
-      sleep();
-      return;
-    } else if (!awake && !mountedOnce) {
-      return;
-    }
-
-    if (!awake) return;
-
-    syncHeroVisibility();
-    if (hero && hero.group.visible) {
-      hero.update(safeDt, simulation?.player);
-    }
-
-    physicsAccum = Math.min(physicsAccum + safeDt, PHYSICS_STEP * PHYSICS_MAX_SUBSTEPS);
-    let substeps = 0;
-    while (physicsAccum >= PHYSICS_STEP && substeps < PHYSICS_MAX_SUBSTEPS) {
-      const impacts = physics?.step?.(PHYSICS_STEP);
-      processPhysicsImpacts(impacts);
-      physicsAccum -= PHYSICS_STEP;
-      substeps++;
-    }
-
-    mural?.syncFromPhysics?.();
-    mural?.update?.(safeDt);
-    vfx?.update?.(safeDt);
-  }
-
-  function isWithinDirectReach(playerPos, hit) {
-    if (!playerPos) return hit.distance <= SWING_REACH;
+  function isWithinDirectReach(playerPos, hit, maxReach = SWING_REACH) {
+    if (!playerPos) return hit.distance <= maxReach;
     const dx = hit.point.x - playerPos.x;
     const dz = hit.point.z - playerPos.z;
     const horizDist = Math.hypot(dx, dz);
-    if (horizDist > SWING_REACH) return false;
+    if (horizDist > maxReach) return false;
     const footDist = Math.hypot(dx, hit.point.y - playerPos.y, dz);
     const chestDist = Math.hypot(dx, hit.point.y - (playerPos.y + 1.35), dz);
-    return Math.min(footDist, chestDist) <= SWING_REACH;
+    return Math.min(footDist, chestDist) <= maxReach;
   }
 
-  function findHammerHit() {
+  function findMuralHit(maxReach = SWING_REACH) {
     if (!camera || !mural?.raycastIntactBlock) return null;
     const playerPos = getPlayerPos();
     const camPos = camera.position;
@@ -476,17 +737,17 @@ export function createMuralMission({
     const camToPlayer = playerPos
       ? Math.hypot(camPos.x - playerPos.x, camPos.y - playerPos.y, camPos.z - playerPos.z)
       : 0;
-    const maxRayDist = camToPlayer + SWING_REACH;
+    const maxRayDist = camToPlayer + maxReach;
 
     raycaster.setFromCamera(CENTER_NDC, camera);
     const directHit = mural.raycastIntactBlock(raycaster, maxRayDist);
-    if (directHit && isWithinDirectReach(playerPos, directHit)) {
+    if (directHit && isWithinDirectReach(playerPos, directHit, maxReach)) {
       return directHit;
     }
 
     // Third-person elevation fallback: Days' TravelCamera clamps pitch >= 0.1 rad looking down
     // at targetHeight = 1.35 m, so from ground level the center ray passes below portraitBaseY
-    // (2.50 m). Only fall back when the player is facing the mural and within 3.2 m horizontally.
+    // (2.50 m). Only fall back when the player is facing the mural and within reach horizontally.
     if (!playerPos || typeof camera.getWorldDirection !== 'function') return null;
     if (directHit && directHit.point.y >= msPos.portraitBaseY - 0.05) return null;
 
@@ -509,17 +770,17 @@ export function createMuralMission({
       tmpOrigin.set(playerPos.x, ry, playerPos.z);
       tmpDir.set(dirX, 0, dirZ);
       raycaster.set(tmpOrigin, tmpDir);
-      const hit = mural.raycastIntactBlock(raycaster, SWING_REACH);
+      const hit = mural.raycastIntactBlock(raycaster, maxReach);
       if (hit) {
         const horizDist = Math.hypot(hit.point.x - playerPos.x, hit.point.z - playerPos.z);
-        if (horizDist <= SWING_REACH) return hit;
+        if (horizDist <= maxReach) return hit;
       }
     }
     return null;
   }
 
   function applyHammerImpact(heavy = false, precomputedHit = null) {
-    const hit = precomputedHit ?? findHammerHit();
+    const hit = precomputedHit ?? findMuralHit(SWING_REACH);
     if (!hit) return false;
 
     const params = heavy ? HEAVY_SHATTER_PARAMS : NORMAL_SHATTER_PARAMS;
@@ -549,12 +810,110 @@ export function createMuralMission({
       sound?.playHammerHit?.(0.55 * heavyBoost);
       vfx?.spawnGroundPuff?.(hit.point, 0.35 * heavyBoost);
     }
+    syncHud();
     return true;
   }
 
+  function fireBreakerPulse() {
+    const hit = findMuralHit(SWING_REACH);
+    if (!hit) return false;
+
+    void sound?.unlockAndPreload?.();
+    const res = mural.shatterAt(
+      hit.point,
+      BREAKER_SHATTER_PARAMS.radiusM,
+      BREAKER_SHATTER_PARAMS.forceScale,
+      BREAKER_SHATTER_PARAMS.baseDamage
+    ) ?? { broken: 0, collapsed: 0, cracked: 0, impactPositions: [] };
+    const totalLost = (res.broken ?? 0) + (res.collapsed ?? 0);
+    const outNormal = mural.getOutNormal ? mural.getOutNormal() : tmpNormal;
+
+    vfx?.spawnShatterBurst?.(
+      hit.point,
+      outNormal,
+      totalLost > 0 ? 0.95 : (res.cracked ?? 0) > 0 ? 0.36 : 0.22
+    );
+    if (totalLost > 0) {
+      sound?.playConcreteBreak?.(Math.max(4, totalLost));
+      sound?.playRubbleImpact?.(180 + totalLost * 35);
+    } else {
+      sound?.playHammerHit?.(0.42);
+    }
+    syncHud();
+    return true;
+  }
+
+  function fireSprayPulse() {
+    if (!camera || !mural) return false;
+    const playerPos = getPlayerPos();
+    const camPos = camera.position;
+    if (!camPos) return false;
+    const camToPlayer = playerPos
+      ? Math.hypot(camPos.x - playerPos.x, camPos.y - playerPos.y, camPos.z - playerPos.z)
+      : 0;
+    const maxRayDist = camToPlayer + SPRAY_REACH;
+
+    raycaster.setFromCamera(CENTER_NDC, camera);
+    const directMural = mural.raycastIntactBlock?.(raycaster, maxRayDist) ?? null;
+    const muralHitOk = directMural && isWithinDirectReach(playerPos, directMural, SPRAY_REACH)
+      ? directMural
+      : null;
+
+    let surfaceHit = null;
+    if (sprayableMeshes.length > 0) {
+      const hits = raycaster.intersectObjects(sprayableMeshes, false);
+      if (hits.length > 0 && isWithinDirectReach(playerPos, hits[0], SPRAY_REACH)) {
+        surfaceHit = hits[0];
+      }
+    }
+
+    const outNormal = mural.getOutNormal ? mural.getOutNormal() : tmpNormal;
+    const muralDist = muralHitOk ? muralHitOk.distance : Infinity;
+    const surfaceDist = surfaceHit ? surfaceHit.distance : Infinity;
+
+    if (muralHitOk && muralDist <= surfaceDist) {
+      void sound?.unlockAndPreload?.();
+      if (muralHitOk.uv && typeof mural.sprayUV === 'function') {
+        mural.sprayUV(muralHitOk.uv, sprayColor, SPRAY_RADIUS_PX);
+      } else {
+        groundSpray?.stamp?.(muralHitOk.point, outNormal, sprayColor, SPRAY_GROUND_DIAMETER_M);
+      }
+      vfx?.spawnSprayMist?.(muralHitOk.point, outNormal, sprayColor);
+      return true;
+    }
+
+    if (surfaceHit) {
+      void sound?.unlockAndPreload?.();
+      let normal = worldUp;
+      if (surfaceHit.face?.normal && surfaceHit.object?.matrixWorld) {
+        tmpNormalMatrix.getNormalMatrix(surfaceHit.object.matrixWorld);
+        normal = tmpHitNorm.copy(surfaceHit.face.normal).applyMatrix3(tmpNormalMatrix).normalize();
+      }
+      groundSpray?.stamp?.(surfaceHit.point, normal, sprayColor, SPRAY_GROUND_DIAMETER_M);
+      vfx?.spawnSprayMist?.(surfaceHit.point, normal, sprayColor);
+      return true;
+    }
+
+    // Elevation fallback to mural portrait only when no sprayable step/plinth was hit.
+    const fallbackMural = findMuralHit(SPRAY_REACH);
+    if (fallbackMural) {
+      void sound?.unlockAndPreload?.();
+      if (fallbackMural.uv && typeof mural.sprayUV === 'function') {
+        mural.sprayUV(fallbackMural.uv, sprayColor, SPRAY_RADIUS_PX);
+      } else {
+        groundSpray?.stamp?.(fallbackMural.point, outNormal, sprayColor, SPRAY_GROUND_DIAMETER_M);
+      }
+      vfx?.spawnSprayMist?.(fallbackMural.point, outNormal, sprayColor);
+      return true;
+    }
+    return false;
+  }
+
   function swing() {
-    if (!loaded || !awake || !mural) return false;
+    if (!loaded || !awake || suspended || !mural) return false;
     if (simulation?.session?.driving) return false;
+    if (!unlocked) return false;
+    if (activeTool !== 'hammer') return false;
     if (swingCooldown > 0) return false;
     if (hero?.isSwinging) return false;
 
@@ -569,23 +928,92 @@ export function createMuralMission({
       });
     }
 
-    // Step 1 fallback when student-hero.glb or sledgehammer.glb failed to load:
+    // Step 1 fallback when student-hero.glb failed to load:
     // keep Days player visible and apply instant-hit raycast shatter.
-    const hit = findHammerHit();
+    const hit = findMuralHit(SWING_REACH);
     if (!hit) return false;
     swingCooldown = SWING_COOLDOWN;
     void sound?.unlockAndPreload?.();
     return applyHammerImpact(false, hit);
   }
 
+  function update(dt) {
+    const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.1) : 0;
+    elapsedTime += safeDt;
+    if (swingCooldown > 0) swingCooldown = Math.max(0, swingCooldown - safeDt);
+    if (breakerCooldown > 0) breakerCooldown = Math.max(0, breakerCooldown - safeDt);
+    if (sprayCooldown > 0) sprayCooldown = Math.max(0, sprayCooldown - safeDt);
+
+    const dist = getPlayerDistance();
+    if (!loaded) {
+      if (status !== 'loading' && dist < MURAL_PRELOAD_DIST) {
+        const canRetry = status !== 'failed' || elapsedTime - failedAt >= retryCooldownSec;
+        if (canRetry) void load();
+      }
+      return;
+    }
+
+    if (!awake && dist < MURAL_WAKE_DIST) {
+      wake();
+    } else if (awake && dist > MURAL_SLEEP_DIST) {
+      sleep();
+      return;
+    } else if (!awake && !mountedOnce) {
+      return;
+    }
+
+    if (!awake) return;
+
+    syncHeroVisibility();
+    const driving = Boolean(simulation?.session?.driving);
+    if ((driving || suspended) && usingTool) {
+      setUsing(false);
+    }
+
+    if (usingTool && unlocked && !driving && !suspended) {
+      if (activeTool === 'breaker' && breakerCooldown <= 0) {
+        fireBreakerPulse();
+        breakerCooldown = BREAKER_TICK_SEC;
+      } else if (activeTool === 'spray' && sprayCooldown <= 0) {
+        fireSprayPulse();
+        sprayCooldown = SPRAY_TICK_SEC;
+      }
+    }
+
+    toolTable?.update?.(elapsedTime, isNearToolTable() && !unlocked, null, !unlocked);
+    if (hero && hero.group.visible) {
+      hero.update(safeDt, simulation?.player);
+    }
+
+    physicsAccum = Math.min(physicsAccum + safeDt, PHYSICS_STEP * PHYSICS_MAX_SUBSTEPS);
+    let substeps = 0;
+    while (physicsAccum >= PHYSICS_STEP && substeps < PHYSICS_MAX_SUBSTEPS) {
+      const impacts = physics?.step?.(PHYSICS_STEP);
+      processPhysicsImpacts(impacts);
+      physicsAccum -= PHYSICS_STEP;
+      substeps++;
+    }
+
+    mural?.syncFromPhysics?.();
+    mural?.update?.(safeDt);
+    vfx?.update?.(safeDt);
+    syncHud();
+  }
+
   function reset() {
     if (!loaded || !awake || !mural) return false;
+    setUsing(false);
     hero?.cancelSwing?.();
     mural.reset?.();
+    groundSpray?.clear?.();
     vfx?.clear?.();
     swingCooldown = 0;
+    breakerCooldown = 0;
+    sprayCooldown = 0;
     swingCount = 0;
     physicsAccum = 0;
+    // Preserve unlocked state and active tool so the player never has to re-pickup on Backspace reset.
+    syncHud();
     return true;
   }
 
@@ -593,77 +1021,84 @@ export function createMuralMission({
     if (!loaded || !awake || !player) return false;
     if (simulation?.session?.driving) return false;
     const pos = player.position;
-    if (!pos || pos.y >= WALL_BLOCK_MAX_Y) return false;
+    if (!pos) return false;
 
     const r = player.capsule?.radius ?? DEFAULT_CAPSULE_RADIUS;
-    const { lx, lz } = worldToLocal(pos.x, pos.z);
-    const openingAllowed = getIntactFraction() < WALL_OPENING_FRACTION;
-    const boxes = openingAllowed
-      ? [
-          [PLINTH_LOCAL_MIN_X - r, -WALL_OPENING_HALF_W + r, PLINTH_LOCAL_MIN_Z - r, PLINTH_LOCAL_MAX_Z + r],
-          [WALL_OPENING_HALF_W - r, PLINTH_LOCAL_MAX_X + r, PLINTH_LOCAL_MIN_Z - r, PLINTH_LOCAL_MAX_Z + r],
-        ]
-      : [
-          [PLINTH_LOCAL_MIN_X - r, PLINTH_LOCAL_MAX_X + r, PLINTH_LOCAL_MIN_Z - r, PLINTH_LOCAL_MAX_Z + r],
-        ];
+    let moved = false;
 
-    let push = null;
-    for (const [minX, maxX, minZ, maxZ] of boxes) {
-      const candidate = resolvePushOutOfBox(lx, lz, minX, maxX, minZ, maxZ);
-      if (candidate) {
-        push = candidate;
-        break;
-      }
-    }
-    if (!push) return false;
+    // 1. Mural plinth / portrait wall OBB (central opening allowed once intact < 30%).
+    if (pos.y < WALL_BLOCK_MAX_Y) {
+      const { lx, lz } = worldToLocal(pos.x, pos.z, msPos.x, msPos.z, msCos, msSin);
+      const openingAllowed = getIntactFraction() < WALL_OPENING_FRACTION;
+      const boxes = openingAllowed
+        ? [
+            [PLINTH_LOCAL_MIN_X - r, -WALL_OPENING_HALF_W + r, PLINTH_LOCAL_MIN_Z - r, PLINTH_LOCAL_MAX_Z + r],
+            [WALL_OPENING_HALF_W - r, PLINTH_LOCAL_MAX_X + r, PLINTH_LOCAL_MIN_Z - r, PLINTH_LOCAL_MAX_Z + r],
+          ]
+        : [
+            [PLINTH_LOCAL_MIN_X - r, PLINTH_LOCAL_MAX_X + r, PLINTH_LOCAL_MIN_Z - r, PLINTH_LOCAL_MAX_Z + r],
+          ];
 
-    const { dwx, dwz } = localDeltaToWorld(push.dlx, push.dlz);
-    if (player.capsule?.start) {
-      player.capsule.start.x += dwx;
-      player.capsule.start.z += dwz;
-    }
-    if (player.capsule?.end) {
-      player.capsule.end.x += dwx;
-      player.capsule.end.z += dwz;
-    }
-    pos.x += dwx;
-    pos.z += dwz;
-    if (player.group?.position) {
-      player.group.position.x += dwx;
-      player.group.position.z += dwz;
-    }
-    if (hero?.group?.visible) {
-      hero.syncTransform(player);
-    }
-    if (player.velocity) {
-      const len = Math.hypot(dwx, dwz);
-      if (len > 1e-6) {
-        const nx = dwx / len;
-        const nz = dwz / len;
-        const vn = player.velocity.x * nx + player.velocity.z * nz;
-        if (vn < 0) {
-          player.velocity.x -= vn * nx;
-          player.velocity.z -= vn * nz;
+      for (const [minX, maxX, minZ, maxZ] of boxes) {
+        const push = resolvePushOutOfBox(lx, lz, minX, maxX, minZ, maxZ);
+        if (push) {
+          const { dwx, dwz } = localDeltaToWorld(push.dlx, push.dlz, msCos, msSin);
+          applyPushToPlayer(player, dwx, dwz, hero);
+          moved = true;
+          break;
         }
       }
     }
-    return true;
+
+    // 2. Rotated tool-table OBB (matches TOOL_TABLE footprint when mounted).
+    if (toolTable && pos.y < TABLE_BLOCK_MAX_Y) {
+      const tx = toolTable.x ?? tablePos.x;
+      const tz = toolTable.z ?? tablePos.z;
+      const tyaw = toolTable.yaw ?? tablePos.yaw;
+      const tc = Math.cos(tyaw);
+      const ts = Math.sin(tyaw);
+      const halfW = tablePos.w * 0.5;
+      const halfD = tablePos.d * 0.5;
+      const { lx, lz } = worldToLocal(pos.x, pos.z, tx, tz, tc, ts);
+      const push = resolvePushOutOfBox(lx, lz, -halfW - r, halfW + r, -halfD - r, halfD + r);
+      if (push) {
+        const { dwx, dwz } = localDeltaToWorld(push.dlx, push.dlz, tc, ts);
+        applyPushToPlayer(player, dwx, dwz, hero);
+        moved = true;
+      }
+    }
+
+    return moved;
   }
 
   return {
     group: muralGroup,
     load,
     update,
+    tryInteract,
+    selectTool,
+    cycleTool,
+    setUsing,
+    setSuspended,
     swing,
     reset,
     block,
     get isLoaded() { return loaded; },
     get isAwake() { return awake; },
+    get isSuspended() { return suspended; },
+    get isUnlocked() { return unlocked; },
+    get isUsingTool() { return usingTool; },
+    get activeTool() { return activeTool; },
     get status() { return status; },
     get intactFraction() { return getIntactFraction(); },
     get loadPromise() { return loadPromise; },
     get swingCooldown() { return swingCooldown; },
+    get breakerCooldown() { return breakerCooldown; },
+    get sprayCooldown() { return sprayCooldown; },
     get swingCount() { return swingCount; },
     get hero() { return hero; },
+    get toolTable() { return toolTable; },
+    get groundSpray() { return groundSpray; },
+    get hud() { return hud; },
   };
 }

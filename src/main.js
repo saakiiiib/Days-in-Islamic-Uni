@@ -88,6 +88,7 @@ function pause(reason = 'escape') {
   state = 'paused'; accumulator = 0;
   handoff.cancel(); document.body.classList.remove('entering-campus');
   input.setEnabled(false); inspectionSession.suspend(); simulation.setSuspended(true);
+  muralMission?.setSuspended?.(true);
   reactions?.setSuspended(true);
   ambient?.setSuspended(true);
   if (document.pointerLockElement === canvas) document.exitPointerLock();
@@ -104,6 +105,7 @@ async function play() {
   state = inspectionSession.active ? 'inspection' : 'playing'; accumulator = 0; lastTime = performance.now();
   inspectionSession.resume();
   simulation.setSuspended(inspectionSession.active);
+  muralMission?.setSuspended?.(inspectionSession.active);
   reactions?.setSuspended(inspectionSession.active);
   ambient?.setSuspended(inspectionSession.active);
   if (!inspectionSession.active) { reactions?.unlock(); ambient?.unlock(); }
@@ -154,6 +156,7 @@ function resetPlayer() {
   handoff.cancel(); document.body.classList.remove('entering-campus');
   if (inspectionSession.active) { inspectionSession.exit(); syncView(); }
   simulation.reset(MAIN_GATE_CONFIG.exteriorSpawn); simulation.setSuspended(false); chase.setDriving(false); chase.reset(MAIN_GATE_CONFIG.exteriorSpawn); accumulator = 0;
+  muralMission?.setSuspended?.(false);
   reactions?.reset();
   input.clear(); syncTouch();
   hud.toast('Back at Main Gate. Vans, 3 campus shuttles, and traffic restored.');
@@ -164,6 +167,7 @@ function syncView() {
   if (!active) setPlaceSearchVisible(false);
   scene.fog = active ? null : gameplayFog;
   simulation.setSuspended(active);
+  muralMission?.setSuspended?.(active);
   reactions?.setSuspended(active);
   ambient?.setSuspended(active);
   if (!active && state === 'playing') { reactions?.unlock(); ambient?.unlock(); }
@@ -288,6 +292,7 @@ function tick(t) {
     while (accumulator >= STEP) {
       const controls = input.snapshot();
       if (controls.reset) { resetPlayer(); break; }
+      if (controls.interact && muralMission?.tryInteract?.()) controls.interact = false;
       const event = simulation.update(STEP, controls, chase.yaw);
       muralMission?.block(player);
       if (event.message) {
@@ -440,7 +445,14 @@ async function initialize() {
     if (world.scenery?.collisionGroup) cameraColliders.add(world.scenery.collisionGroup);
     chase = new TravelCamera(camera, cameraColliders);
     chase.reset(MAIN_GATE_CONFIG.exteriorSpawn);
-    muralMission = createMuralMission({ scene, camera, simulation });
+    muralMission = createMuralMission({
+      scene,
+      camera,
+      simulation,
+      hudParent: $('app'),
+      touch: device.touch,
+      onToast: (message, duration) => hud?.toast?.(message, duration),
+    });
     input = new InputController(canvas, { onPause: reason => {
       if (reason === 'escape' && state === 'inspection') toggleInspection();
       else if (reason === 'escape' && state === 'paused') play();
@@ -669,14 +681,29 @@ window.addEventListener('keydown', event => {
     if (event.code === 'KeyL') { event.preventDefault(); toggleLabels(); }
     if (event.code === 'KeyG' && hud?.debug) { event.preventDefault(); toggleAlignment(); }
     if (event.code === 'KeyM') { event.preventDefault(); toggleSound(); }
-    if (event.code === 'KeyF' && state === 'playing') { event.preventDefault(); muralMission?.swing(); }
+    if (event.code === 'KeyF' && state === 'playing') { event.preventDefault(); muralMission?.setUsing?.(true); }
+    if (state === 'playing' && muralMission?.isAwake && !simulation?.session?.driving && muralMission?.isUnlocked) {
+      if (event.code === 'Digit1') { event.preventDefault(); muralMission.selectTool('hammer'); }
+      if (event.code === 'Digit2') { event.preventDefault(); muralMission.selectTool('breaker'); }
+      if (event.code === 'Digit3') { event.preventDefault(); muralMission.selectTool('spray'); }
+    }
     if (event.code === 'Backspace' && state === 'playing' && muralMission?.isAwake) { event.preventDefault(); muralMission.reset(); }
   }
 });
+window.addEventListener('keyup', event => {
+  if (event.code === 'KeyF') muralMission?.setUsing?.(false);
+});
 canvas.addEventListener('mousedown', event => {
   if (event.button === 0 && state === 'playing' && !simulation?.session?.driving && muralMission?.isAwake && document.pointerLockElement === canvas) {
-    muralMission.swing();
+    muralMission.setUsing?.(true);
   }
+});
+window.addEventListener('mouseup', event => {
+  if (event.button === 0) muralMission?.setUsing?.(false);
+});
+window.addEventListener('blur', () => { muralMission?.setUsing?.(false); });
+document.addEventListener('pointerlockchange', () => {
+  if (document.pointerLockElement !== canvas) muralMission?.setUsing?.(false);
 });
 canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); pause('focus'); $('pause-reason').textContent = 'The graphics context was lost. Reload the page to restore the campus.'; });
 initialize();

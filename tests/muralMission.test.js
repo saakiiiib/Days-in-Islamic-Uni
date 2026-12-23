@@ -8,11 +8,18 @@ import {
   MURAL_CENTER,
   MURAL_FRONT,
   MURAL_YAW,
+  TOOL_TABLE_POS,
   PHYSICS_STEP,
   PHYSICS_MAX_SUBSTEPS,
   STATIC_MURAL_NAME,
   SWING_COOLDOWN,
   SWING_REACH,
+  BREAKER_TICK_SEC,
+  BREAKER_SHATTER_PARAMS,
+  SPRAY_TICK_SEC,
+  SPRAY_DECAL_CAP,
+  SPRAY_REACH,
+  SPRAY_RADIUS_PX,
 } from '../src/bongo/muralMission.js';
 import {
   createMuralHero,
@@ -33,12 +40,26 @@ const MS_POS = {
   portraitBaseY: 2.50,
 };
 
+const TABLE_YAW = Math.atan2(
+  TOOL_TABLE_POS.faceX - TOOL_TABLE_POS.x,
+  TOOL_TABLE_POS.faceZ - TOOL_TABLE_POS.z
+);
+
 function localToWorld(lx, lz) {
   const c = Math.cos(MS_POS.yaw);
   const s = Math.sin(MS_POS.yaw);
   return {
     x: MS_POS.x + lx * c + lz * s,
     z: MS_POS.z - lx * s + lz * c,
+  };
+}
+
+function tableLocalToWorld(lx, lz) {
+  const c = Math.cos(TABLE_YAW);
+  const s = Math.sin(TABLE_YAW);
+  return {
+    x: TOOL_TABLE_POS.x + lx * c + lz * s,
+    z: TOOL_TABLE_POS.z - lx * s + lz * c,
   };
 }
 
@@ -82,6 +103,8 @@ function createMockHeroGlb({ includeWeaponSocket = true, includeHandRSocket = tr
       makeClip('HammerRun', 0.667),
       makeClip('HammerSwing', 1.2),
       makeClip('HammerHeavySmash', 1.5),
+      makeClip('BreakerHold', 0.367),
+      makeClip('SprayPaint', 1.167),
       makeClip('Idle', 2.367),
       makeClip('Walk', 1.067),
       makeClip('Run', 0.667),
@@ -97,6 +120,24 @@ function createMockHammerGlb() {
   return { scene, animations: [] };
 }
 
+function createMockBreakerGlb() {
+  const scene = new THREE.Group();
+  scene.name = 'ConcreteBreaker_Root';
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.65, 0.18), new THREE.MeshStandardMaterial({ metalness: 0.6 }));
+  body.name = 'Breaker_Body';
+  scene.add(body);
+  return { scene, animations: [] };
+}
+
+function createMockSprayGlb() {
+  const scene = new THREE.Group();
+  scene.name = 'SprayCan_Root';
+  const nozzle = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.04), new THREE.MeshStandardMaterial({ color: 0xffffff }));
+  nozzle.name = 'Spray_FatCapNozzle';
+  scene.add(nozzle);
+  return { scene, animations: [] };
+}
+
 function createHarness({
   startPos = { x: 317.75, y: 0, z: -68.66 }, // Main Gate exterior spawn (~58.7 m from mural)
   driving = false,
@@ -109,6 +150,15 @@ function createHarness({
   heroNull = false,
   hammerNull = false,
   throwOnHero = false,
+  withTools = true,
+  breakerNull = false,
+  sprayNull = false,
+  tableNull = false,
+  tableColliders = [],
+  sprayableMeshes = [],
+  hitUv = null,
+  hudParent = null,
+  touch = false,
 } = {}) {
   const scene = new THREE.Scene();
   const staticMural = new THREE.Group();
@@ -137,34 +187,51 @@ function createHarness({
     },
   };
 
-  const simulation = {
-    player,
-    entity: player,
-    session: { driving },
-  };
-
   const calls = {
     loadDeps: 0,
     loadHero: 0,
     loadHammer: 0,
+    loadBreaker: 0,
+    loadSpray: 0,
+    loadTable: 0,
+    loadHud: 0,
     physicsInit: 0,
     physicsSteps: [],
     clearedChunks: 0,
     disposedGrid: 0,
     addedColliders: [],
     shatterAt: [],
+    sprayUV: [],
+    groundStamps: [],
+    groundClears: 0,
+    tableMounts: [],
+    tableTaken: [],
+    tableUpdates: [],
     muralResets: 0,
     muralUpdates: 0,
     muralSyncs: 0,
     muralVisibleCalls: [],
     vfxBursts: [],
     vfxPuffs: [],
+    vfxSprayMist: [],
     vfxUpdates: 0,
     vfxClears: 0,
     soundUnlocks: 0,
     hammerHits: [],
     concreteBreaks: [],
     rubbleImpacts: [],
+    hudSyncs: [],
+    toasts: [],
+    simSetSuspended: [],
+  };
+
+  const simulation = {
+    player,
+    entity: player,
+    session: { driving },
+    setSuspended(flag) {
+      calls.simSetSuspended.push(flag);
+    },
   };
 
   let failNext = Boolean(nullAsset || throwOnInit);
@@ -211,13 +278,18 @@ function createHarness({
       raycastIntactBlock(raycaster, maxDist) {
         if (raycastImpl) return raycastImpl(raycaster, maxDist);
         const point = new THREE.Vector3(MURAL_FRONT.x, 3.2, MURAL_FRONT.z);
-        return { distance: raycaster.ray.origin.distanceTo(point), point, object: this.wallMesh };
+        const hit = { distance: raycaster.ray.origin.distanceTo(point), point, object: this.wallMesh };
+        if (hitUv) hit.uv = hitUv.clone();
+        return hit;
       }
       shatterAt(point, radiusM, forceScale, baseDamage) {
         calls.shatterAt.push({ point: point.clone(), radiusM, forceScale, baseDamage });
         const broken = Math.min(this.intactCount, 12);
         this.intactCount -= broken;
         return { broken, collapsed: 2, cracked: 3, impactPositions: [point.clone()] };
+      }
+      sprayUV(uv, color, radiusPx) {
+        calls.sprayUV.push({ uv: uv.clone(), color, radiusPx });
       }
       handlePhysicsImpact() { return null; }
       syncFromPhysics() { calls.muralSyncs++; }
@@ -231,8 +303,24 @@ function createHarness({
     class MockDebrisAndDustPool {
       spawnShatterBurst(pos, normal, intensity) { calls.vfxBursts.push({ pos: pos.clone(), normal, intensity }); }
       spawnGroundPuff(pos, strength) { calls.vfxPuffs.push({ pos: pos.clone(), strength }); }
+      spawnSprayMist(pos, normal, color) { calls.vfxSprayMist.push({ pos: pos.clone(), normal: normal.clone(), color }); }
       update() { calls.vfxUpdates++; }
       clear() { calls.vfxClears++; }
+    }
+
+    class MockGroundSprayLayer {
+      constructor(_parent, maxSplats = SPRAY_DECAL_CAP) {
+        this.capacity = Math.min(SPRAY_DECAL_CAP, Math.max(1, maxSplats));
+        this.count = 0;
+      }
+      stamp(point, normal, color, diameterM) {
+        this.count = Math.min(this.capacity, this.count + 1);
+        calls.groundStamps.push({ point: point.clone(), normal: normal.clone(), color, diameterM });
+      }
+      clear() {
+        this.count = 0;
+        calls.groundClears++;
+      }
     }
 
     class MockSoundEngine {
@@ -251,6 +339,7 @@ function createHarness({
           frontZ: MURAL_FRONT.z,
           yaw: MURAL_YAW,
         },
+        TOOL_TABLE: TOOL_TABLE_POS,
       },
       rapierWorld: {
         RapierPhysicsWorld: MockRapierPhysicsWorld,
@@ -259,7 +348,55 @@ function createHarness({
       },
       voronoiMural: { VoronoiMuralSystem: MockVoronoiMuralSystem },
       debrisAndDust: { DebrisAndDustPool: MockDebrisAndDustPool },
+      groundSpray: { GroundSprayLayer: MockGroundSprayLayer },
       soundEngine: { SoundEngine: MockSoundEngine },
+      toolTable: {
+        createToolTable: async () => {
+          calls.loadTable++;
+          if (!withTools || tableNull) return null;
+          const root = new THREE.Group();
+          root.name = 'mock-tool-table-root';
+          const takenMap = Object.create(null);
+          return {
+            x: TOOL_TABLE_POS.x,
+            z: TOOL_TABLE_POS.z,
+            yaw: TABLE_YAW,
+            placement: { root },
+            colliders: tableColliders,
+            mountTool(kind, obj, scale) {
+              calls.tableMounts.push({ kind, obj, scale });
+            },
+            setTaken(kind, taken) {
+              takenMap[kind] = taken;
+              calls.tableTaken.push({ kind, taken });
+            },
+            isTaken(kind) {
+              return Boolean(takenMap[kind]);
+            },
+            update(time, near, focus, beaconOn) {
+              calls.tableUpdates.push({ time, near, focus, beaconOn });
+            },
+          };
+        },
+      },
+      muralHud: {
+        createMuralHud: (opts) => {
+          calls.loadHud++;
+          const ctrl = {
+            opts,
+            state: null,
+            disposed: false,
+            sync(next) {
+              ctrl.state = { ...next };
+              calls.hudSyncs.push({ ...next });
+            },
+            dispose() {
+              ctrl.disposed = true;
+            },
+          };
+          return ctrl;
+        },
+      },
       glbModels: {
         WORLD_PLACEMENTS: { muralStructure: MS_POS },
         loadMuralStructureGlb: async () =>
@@ -271,6 +408,7 @@ function createHarness({
                   { name: 'COL_Mural_Step1', center: [0, 0.1, 0], halfExtents: [1, 0.1, 1], yaw: 0, isLowStep: true },
                   { name: 'COL_Plinth_Tier1', center: [0, 0.8, 0], halfExtents: [1, 0.5, 1], yaw: 0, isLowStep: false },
                 ],
+                sprayableMeshes,
               },
         loadMuralFracturedGltf: async () => (shouldFailAsset === 'fractured' ? null : { scene: new THREE.Group() }),
         loadJsonSafe: async () => (shouldFailAsset === 'shards' ? null : { count: totalShards, shards: [] }),
@@ -287,17 +425,54 @@ function createHarness({
           if (!withHero || hammerNull) return null;
           return createMockHammerGlb();
         },
+        loadConcreteBreakerGltf: async () => {
+          calls.loadBreaker++;
+          if (!withTools || breakerNull) return null;
+          return createMockBreakerGlb();
+        },
+        loadSprayCanGltf: async () => {
+          calls.loadSpray++;
+          if (!withTools || sprayNull) return null;
+          return createMockSprayGlb();
+        },
       },
     };
   }
 
-  const mission = createMuralMission({ scene, camera, simulation, loadDeps, retryCooldownSec });
+  const mission = createMuralMission({
+    scene,
+    camera,
+    simulation,
+    loadDeps,
+    retryCooldownSec,
+    hudParent,
+    touch,
+    onToast: (message, duration) => calls.toasts.push({ message, duration }),
+  });
 
   function movePlayer(x, z, y = 0) {
     player.position.set(x, y, z);
     player.capsule.start.set(x, y + 0.32, z);
     player.capsule.end.set(x, y + 1.43, z);
     player.group.position.set(x, y, z);
+  }
+
+  function unlockTools({ resetAudio = false } = {}) {
+    const savedPos = player.position.clone();
+    const savedStart = player.capsule.start.clone();
+    const savedEnd = player.capsule.end.clone();
+    const savedGroupPos = player.group.position.clone();
+    movePlayer(TOOL_TABLE_POS.x, TOOL_TABLE_POS.z);
+    const ok = mission.tryInteract();
+    assert.equal(ok, true, 'expected tryInteract() at tool table to unlock tools');
+    player.position.copy(savedPos);
+    player.capsule.start.copy(savedStart);
+    player.capsule.end.copy(savedEnd);
+    player.group.position.copy(savedGroupPos);
+    if (resetAudio) {
+      calls.soundUnlocks = 0;
+      calls.rubbleImpacts.length = 0;
+    }
   }
 
   return {
@@ -309,6 +484,7 @@ function createHarness({
     mission,
     calls,
     movePlayer,
+    unlockTools,
     get mural() { return activeMural; },
   };
 }
@@ -348,6 +524,7 @@ test('distance hysteresis: no load at Main Gate (58.7m), preload <52m, wake <42m
 
   // Break shards before leaving so we verify sleep preserves broken state.
   h.movePlayer(MURAL_FRONT.x + 1.5, MURAL_FRONT.z);
+  h.unlockTools();
   h.camera.position.set(MURAL_FRONT.x + 3.0, 3.2, MURAL_FRONT.z);
   h.camera.lookAt(MURAL_FRONT.x, 3.2, MURAL_FRONT.z);
   h.camera.updateMatrixWorld(true);
@@ -437,6 +614,7 @@ test('swing() enforces awake, on-foot, 3.2m reach, 0.55s cooldown, elevation fal
   // Out-of-reach (> 3.2 m) swing does nothing.
   const h = createHarness({ startPos: { x: MURAL_FRONT.x + SWING_REACH + 0.6, y: 0, z: MURAL_FRONT.z } });
   await h.mission.load();
+  h.unlockTools({ resetAudio: true });
   assert.equal(h.mission.swing(), false);
   assert.equal(h.calls.shatterAt.length, 0);
 
@@ -476,6 +654,7 @@ test('swing() enforces awake, on-foot, 3.2m reach, 0.55s cooldown, elevation fal
     },
   });
   await fb.mission.load();
+  fb.unlockTools({ resetAudio: true });
   fb.camera.position.set(MURAL_FRONT.x + 7.5, 2.2, MURAL_FRONT.z);
   fb.camera.lookAt(MURAL_FRONT.x + 1.8, 1.35, MURAL_FRONT.z);
   fb.camera.updateMatrixWorld(true);
@@ -739,8 +918,11 @@ test('Step 2 visual swap: hides Days player on foot <42m, syncs yaw+PI and locom
   assert.equal(h.mission.hero.group.visible, true);
   assert.equal(h.player.group.visible, false);
   assert.ok(Math.abs(h.mission.hero.group.rotation.y - (0.75 + Math.PI)) < 1e-6);
+  assert.equal(h.mission.activeTool, 'none');
+  assert.equal(h.mission.hero.currentClip, 'Idle');
 
-  // Locomotion clips follow player.speed thresholds (<0.15 idle, 0.15..2.6 walk, >2.6 run).
+  // Unlock tools to verify hammer-holding locomotion clips (<0.15 idle, 0.15..2.6 walk, >2.6 run).
+  h.unlockTools();
   h.player.speed = 0.05;
   h.mission.update(0.05);
   assert.equal(h.mission.hero.currentClip, 'HammerIdle');
@@ -788,6 +970,7 @@ test('Step 2 timed impact: swing defers shatterAt until t >= 0.47, applies local
   h.camera.lookAt(MURAL_FRONT.x, 3.2, MURAL_FRONT.z);
   h.camera.updateMatrixWorld(true);
   await h.mission.load();
+  h.unlockTools();
 
   // Swing #1 (normal, HammerSwing 1.2s, impact at t >= 0.47 -> 0.564s): no immediate shatter on click.
   assert.equal(h.mission.swing(), true);
@@ -861,6 +1044,7 @@ test('Step 2 graceful fallback: hero or hammer load failure keeps Days player vi
     assert.equal(h.mission.isAwake, true);
     assert.equal(h.mission.hero, null);
     assert.equal(h.player.group.visible, true);
+    h.unlockTools();
 
     // Step 1 instant-hit swing still works seamlessly.
     assert.equal(h.mission.swing(), true);
@@ -917,4 +1101,413 @@ test('Step 2 real assets: student-hero.glb has Hand_R_Socket, Weapon_Socket, Ham
   });
   assert.ok(hammerMeshes >= 1, 'sledgehammer.glb contains meshes with shadows enabled');
 });
+
+test('Step 3 lazy load: tool-table, concrete-breaker, spray-can, and muralHud are NOT loaded at Main Gate spawn (58.7m) and load < 52m', async () => {
+  const h = createHarness({ withHero: true });
+
+  h.mission.update(PHYSICS_STEP);
+  assert.equal(h.calls.loadDeps, 0);
+  assert.equal(h.calls.loadTable, 0);
+  assert.equal(h.calls.loadBreaker, 0);
+  assert.equal(h.calls.loadSpray, 0);
+  assert.equal(h.calls.loadHud, 0);
+  assert.equal(h.mission.toolTable, null);
+  assert.equal(h.mission.groundSpray, null);
+  assert.equal(h.mission.hud, null);
+
+  h.movePlayer(MURAL_CENTER.x + 49, MURAL_CENTER.z);
+  h.mission.update(PHYSICS_STEP);
+  await h.mission.loadPromise;
+
+  assert.equal(h.calls.loadTable, 1);
+  assert.equal(h.calls.loadBreaker, 1);
+  assert.equal(h.calls.loadSpray, 1);
+  assert.equal(h.calls.loadHud, 1);
+  assert.ok(h.mission.toolTable);
+  assert.equal(h.mission.toolTable.placement.root.parent, h.mission.group);
+  assert.deepEqual(
+    h.calls.tableMounts.map((m) => [m.kind, m.scale]),
+    [
+      ['hammer', 1.0],
+      ['breaker', 1.1],
+      ['spray', 1.65],
+    ]
+  );
+  assert.ok(h.mission.groundSpray);
+  assert.equal(h.mission.groundSpray.capacity, SPRAY_DECAL_CAP);
+  assert.ok(h.mission.hud);
+  assert.equal(h.mission.hud.state.visible, false);
+});
+
+test('Step 3 empty-handed start, E unlock/priority at tool table, and rotated tool-table OBB in block()', async () => {
+  const h = createHarness({
+    startPos: { x: TOOL_TABLE_POS.x + TOOL_TABLE_POS.interactRadius + 0.8, y: 0, z: TOOL_TABLE_POS.z },
+    withHero: true,
+    tableColliders: [
+      { name: 'COL_ToolTable', center: [TOOL_TABLE_POS.x, 0.43, TOOL_TABLE_POS.z], halfExtents: [1.0, 0.43, 0.45], yaw: TABLE_YAW },
+    ],
+  });
+  await h.mission.load();
+
+  // Starts awake, empty-handed, all 3 tool meshes hidden, unarmed locomotion clips.
+  assert.equal(h.mission.isAwake, true);
+  assert.equal(h.mission.isUnlocked, false);
+  assert.equal(h.mission.activeTool, 'none');
+  assert.equal(h.calls.addedColliders.length, 3);
+  assert.equal(h.mission.hero.hammerHolder.visible, false);
+  assert.equal(h.mission.hero.breakerHolder.visible, false);
+  assert.equal(h.mission.hero.sprayHolder.visible, false);
+  assert.equal(h.mission.hero.currentClip, 'Idle');
+
+  h.player.speed = 1.4;
+  h.mission.update(0.05);
+  assert.equal(h.mission.hero.currentClip, 'Walk');
+  h.player.speed = 3.8;
+  h.mission.update(0.05);
+  assert.equal(h.mission.hero.currentClip, 'Run');
+  h.player.speed = 0;
+
+  // All tool actions are rejected while locked.
+  assert.equal(h.mission.swing(), false);
+  assert.equal(h.mission.setUsing(true), false);
+  assert.equal(h.mission.selectTool('hammer'), false);
+  assert.equal(h.mission.cycleTool(), false);
+
+  // Outside 2.4 m radius: tryInteract() returns false so E stays available for vehicles.
+  assert.equal(h.mission.tryInteract(), false);
+  assert.equal(h.mission.isUnlocked, false);
+  assert.equal(h.calls.toasts.length, 0);
+
+  // Inside 2.4 m radius: E unlocks all 3 tools, hides table props, equips hammer, shows toast.
+  h.movePlayer(TOOL_TABLE_POS.x + 1.8, TOOL_TABLE_POS.z);
+  h.mission.update(0.05);
+  assert.equal(h.mission.hud.state.nearTable, true);
+  assert.equal(h.mission.tryInteract(), true);
+  assert.equal(h.mission.isUnlocked, true);
+  assert.equal(h.mission.activeTool, 'hammer');
+  assert.equal(h.mission.hero.hammerHolder.visible, true);
+  assert.equal(h.mission.hero.breakerHolder.visible, false);
+  assert.equal(h.mission.hero.sprayHolder.visible, false);
+  assert.deepEqual(h.calls.tableTaken, [
+    { kind: 'hammer', taken: true },
+    { kind: 'breaker', taken: true },
+    { kind: 'spray', taken: true },
+  ]);
+  assert.equal(h.calls.toasts.length, 1);
+  assert.equal(h.mission.hud.state.nearTable, false);
+  // Already unlocked -> E is no longer consumed by tool table.
+  assert.equal(h.mission.tryInteract(), false);
+
+  // Rotated tool-table OBB pushes player outward and syncs capsule, position, group, and hero.
+  const insideTable = tableLocalToWorld(0, 0.15);
+  h.movePlayer(insideTable.x, insideTable.z);
+  h.player.velocity.set(-Math.sin(TABLE_YAW) * 2, 0, -Math.cos(TABLE_YAW) * 2);
+  assert.equal(h.mission.block(h.player), true);
+  assert.equal(h.player.capsule.start.x, h.player.position.x);
+  assert.equal(h.player.capsule.start.z, h.player.position.z);
+  assert.equal(h.player.capsule.end.x, h.player.position.x);
+  assert.equal(h.player.capsule.end.z, h.player.position.z);
+  assert.equal(h.player.group.position.x, h.player.position.x);
+  assert.equal(h.player.group.position.z, h.player.position.z);
+  assert.equal(h.mission.hero.group.position.x, h.player.position.x);
+  assert.equal(h.mission.hero.group.position.z, h.player.position.z);
+
+  const dx = h.player.position.x - TOOL_TABLE_POS.x;
+  const dz = h.player.position.z - TOOL_TABLE_POS.z;
+  const pushedLz = dx * Math.sin(TABLE_YAW) + dz * Math.cos(TABLE_YAW);
+  assert.ok(pushedLz >= 0.45 + 0.32 - 1e-6, `expected table pushed lz >= 0.77, got ${pushedLz}`);
+});
+
+test('Step 3 tool switching (1/2/3), sockets, clips, and driving/sleep guards', async () => {
+  const h = createHarness({
+    startPos: { x: MURAL_CENTER.x + 20, y: 0, z: MURAL_CENTER.z },
+    withHero: true,
+  });
+  await h.mission.load();
+
+  assert.equal(h.mission.selectTool('breaker'), false);
+  h.unlockTools();
+
+  assert.equal(h.mission.activeTool, 'hammer');
+  assert.equal(h.mission.hero.socketName, 'Weapon_Socket');
+  assert.equal(h.mission.hero.hammerHolder.parent.name, 'Weapon_Socket');
+  assert.equal(h.mission.hero.currentClip, 'HammerIdle');
+
+  // Switch to breaker: Weapon_Socket, BreakerHold paused at t=0 when idle, unpaused when using.
+  assert.equal(h.mission.selectTool('breaker'), true);
+  assert.equal(h.mission.hero.breakerSocketName, 'Weapon_Socket');
+  assert.equal(h.mission.hero.breakerHolder.parent.name, 'Weapon_Socket');
+  assert.equal(h.mission.hero.hammerHolder.visible, false);
+  assert.equal(h.mission.hero.breakerHolder.visible, true);
+  assert.equal(h.mission.hero.sprayHolder.visible, false);
+  assert.equal(h.mission.hero.currentClip, 'BreakerHold');
+  assert.equal(h.mission.hero.actions.BreakerHold.paused, true);
+  assert.equal(h.mission.hero.actions.BreakerHold.time, 0);
+
+  h.mission.setUsing(true);
+  assert.equal(h.mission.hero.actions.BreakerHold.paused, false);
+  h.mission.setUsing(false);
+  assert.equal(h.mission.hero.actions.BreakerHold.paused, true);
+
+  // Moving with breaker uses HammerWalk / HammerRun.
+  h.player.speed = 1.4;
+  h.mission.update(0.05);
+  assert.equal(h.mission.hero.currentClip, 'HammerWalk');
+  h.player.speed = 3.8;
+  h.mission.update(0.05);
+  assert.equal(h.mission.hero.currentClip, 'HammerRun');
+  h.player.speed = 0;
+
+  // Switch to spray: Hand_R_Socket, SprayPaint clip, only spray mesh visible.
+  assert.equal(h.mission.selectTool('spray'), true);
+  assert.equal(h.mission.hero.spraySocketName, 'Hand_R_Socket');
+  assert.equal(h.mission.hero.sprayHolder.parent.name, 'Hand_R_Socket');
+  assert.equal(h.mission.hero.hammerHolder.visible, false);
+  assert.equal(h.mission.hero.breakerHolder.visible, false);
+  assert.equal(h.mission.hero.sprayHolder.visible, true);
+  assert.equal(h.mission.hero.currentClip, 'SprayPaint');
+
+  // cycleTool() loops spray -> hammer -> breaker -> spray.
+  assert.equal(h.mission.cycleTool(), true);
+  assert.equal(h.mission.activeTool, 'hammer');
+  assert.equal(h.mission.cycleTool(), true);
+  assert.equal(h.mission.activeTool, 'breaker');
+  assert.equal(h.mission.cycleTool(), true);
+  assert.equal(h.mission.activeTool, 'spray');
+
+  // Driving and sleep block switching.
+  h.simulation.session.driving = true;
+  assert.equal(h.mission.selectTool('hammer'), false);
+  h.simulation.session.driving = false;
+  h.movePlayer(MURAL_CENTER.x + 80, MURAL_CENTER.z);
+  h.mission.update(0.05);
+  assert.equal(h.mission.isAwake, false);
+  assert.equal(h.mission.selectTool('hammer'), false);
+});
+
+test('Step 3 concrete breaker fires at 0.14s ticks with 3.2m reach and stops on release or driving', async () => {
+  const h = createHarness({
+    startPos: { x: MURAL_FRONT.x + 1.6, y: 0, z: MURAL_FRONT.z },
+    withHero: true,
+  });
+  h.camera.position.set(MURAL_FRONT.x + 3.0, 3.2, MURAL_FRONT.z);
+  h.camera.lookAt(MURAL_FRONT.x, 3.2, MURAL_FRONT.z);
+  h.camera.updateMatrixWorld(true);
+  await h.mission.load();
+  h.unlockTools();
+  assert.equal(h.mission.selectTool('breaker'), true);
+
+  // Immediate pulse on hold with breaker shatter params (0.48, 1.15, 220).
+  assert.equal(h.mission.setUsing(true), true);
+  assert.equal(h.calls.shatterAt.length, 1);
+  assert.equal(h.calls.shatterAt[0].radiusM, BREAKER_SHATTER_PARAMS.radiusM);
+  assert.equal(h.calls.shatterAt[0].forceScale, BREAKER_SHATTER_PARAMS.forceScale);
+  assert.equal(h.calls.shatterAt[0].baseDamage, BREAKER_SHATTER_PARAMS.baseDamage);
+  assert.ok(h.calls.vfxBursts.length >= 1);
+  assert.ok(h.calls.concreteBreaks.length >= 1);
+  assert.ok(h.calls.rubbleImpacts.length >= 1);
+
+  // Wait 0.10 s (< 0.14 s): no second pulse yet.
+  h.mission.update(0.1);
+  assert.equal(h.calls.shatterAt.length, 1);
+
+  // Advance +0.05 s (0.15 s >= 0.14 s): second pulse fires.
+  h.mission.update(0.05);
+  assert.equal(h.calls.shatterAt.length, 2);
+
+  // Out of 3.2 m reach: no shatter while holding.
+  h.movePlayer(MURAL_FRONT.x + SWING_REACH + 0.8, MURAL_FRONT.z);
+  h.mission.update(BREAKER_TICK_SEC + 0.02);
+  assert.equal(h.calls.shatterAt.length, 2);
+
+  // Return inside reach and release: no further pulses.
+  h.movePlayer(MURAL_FRONT.x + 1.6, MURAL_FRONT.z);
+  h.mission.setUsing(false);
+  for (let i = 0; i < 5; i++) h.mission.update(0.1);
+  assert.equal(h.calls.shatterAt.length, 2);
+
+  // Holding breaker then boarding a vehicle stops drilling cleanly.
+  assert.equal(h.mission.setUsing(true), true);
+  assert.equal(h.mission.isUsingTool, true);
+  h.simulation.session.driving = true;
+  h.mission.update(0.05);
+  assert.equal(h.mission.isUsingTool, false);
+});
+
+test('Step 3 spray can sprays wall UV and sprayable meshes at 0.055s, caps decals at <=200, and clears on reset', async () => {
+  // Part A: intact wall UV hit uses mural.sprayUV at 0.055 s intervals.
+  const wallHarness = createHarness({
+    startPos: { x: MURAL_FRONT.x + 2.5, y: 0, z: MURAL_FRONT.z },
+    hitUv: new THREE.Vector2(0.5, 0.5),
+    withHero: true,
+  });
+  wallHarness.camera.position.set(MURAL_FRONT.x + 3.5, 3.2, MURAL_FRONT.z);
+  wallHarness.camera.lookAt(MURAL_FRONT.x, 3.2, MURAL_FRONT.z);
+  wallHarness.camera.updateMatrixWorld(true);
+  await wallHarness.mission.load();
+  wallHarness.unlockTools();
+  assert.equal(wallHarness.mission.selectTool('spray'), true);
+
+  assert.equal(wallHarness.mission.setUsing(true), true);
+  assert.equal(wallHarness.calls.sprayUV.length, 1);
+  assert.equal(wallHarness.calls.sprayUV[0].radiusPx, SPRAY_RADIUS_PX);
+  assert.equal(wallHarness.calls.vfxSprayMist.length, 1);
+
+  wallHarness.mission.update(0.04);
+  assert.equal(wallHarness.calls.sprayUV.length, 1);
+  wallHarness.mission.update(0.03);
+  assert.equal(wallHarness.calls.sprayUV.length, 2);
+  wallHarness.mission.setUsing(false);
+
+  // Part B: sprayable Step/Plinth mesh hit stamps GroundSprayLayer and hard-caps at <= 200 decals.
+  const stepMesh = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshStandardMaterial());
+  stepMesh.rotation.x = -Math.PI / 2;
+  stepMesh.position.set(MURAL_FRONT.x + 2.0, 0.2, MURAL_FRONT.z);
+  stepMesh.updateMatrixWorld(true);
+
+  const groundHarness = createHarness({
+    startPos: { x: MURAL_FRONT.x + 2.0, y: 0, z: MURAL_FRONT.z + 0.5 },
+    sprayableMeshes: [stepMesh],
+    raycastImpl: () => null,
+    withHero: true,
+  });
+  assert.ok(groundHarness.player.position.distanceTo(stepMesh.position) < SPRAY_REACH);
+  groundHarness.camera.position.set(MURAL_FRONT.x + 2.0, 2.0, MURAL_FRONT.z + 0.01);
+  groundHarness.camera.lookAt(MURAL_FRONT.x + 2.0, 0.2, MURAL_FRONT.z);
+  groundHarness.camera.updateMatrixWorld(true);
+  await groundHarness.mission.load();
+  groundHarness.unlockTools();
+  assert.equal(groundHarness.mission.selectTool('spray'), true);
+
+  assert.equal(groundHarness.mission.setUsing(true), true);
+  assert.equal(groundHarness.calls.groundStamps.length, 1);
+  assert.equal(groundHarness.calls.vfxSprayMist.length, 1);
+  groundHarness.mission.setUsing(false);
+
+  // Cap proof: 250 stamps cap at SPRAY_DECAL_CAP (200); reset() clears decals to 0.
+  for (let i = 0; i < 250; i++) {
+    groundHarness.mission.groundSpray.stamp(stepMesh.position, new THREE.Vector3(0, 1, 0), '#dc2626', 0.42);
+  }
+  assert.equal(groundHarness.mission.groundSpray.capacity, 200);
+  assert.ok(groundHarness.mission.groundSpray.count <= 200);
+  assert.equal(groundHarness.mission.groundSpray.count, 200);
+
+  assert.equal(groundHarness.mission.reset(), true);
+  assert.equal(groundHarness.mission.groundSpray.count, 0);
+  assert.equal(groundHarness.calls.groundClears, 1);
+});
+
+test('Step 3 Backspace reset() preserves unlocked tools and active tool without re-pickup', async () => {
+  const h = createHarness({
+    startPos: { x: MURAL_FRONT.x + 1.6, y: 0, z: MURAL_FRONT.z },
+    withHero: true,
+  });
+  h.camera.position.set(MURAL_FRONT.x + 3.0, 3.2, MURAL_FRONT.z);
+  h.camera.lookAt(MURAL_FRONT.x, 3.2, MURAL_FRONT.z);
+  h.camera.updateMatrixWorld(true);
+  await h.mission.load();
+  h.unlockTools();
+  assert.equal(h.mission.selectTool('breaker'), true);
+
+  h.mission.setUsing(true);
+  assert.ok(h.mural.intactCount < h.mural.total);
+  h.mission.groundSpray.stamp(new THREE.Vector3(MURAL_FRONT.x, 0.2, MURAL_FRONT.z), new THREE.Vector3(0, 1, 0), '#dc2626', 0.42);
+  assert.equal(h.mission.groundSpray.count, 1);
+
+  assert.equal(h.mission.reset(), true);
+  assert.equal(h.mural.intactCount, h.mural.total);
+  assert.equal(h.mission.groundSpray.count, 0);
+  assert.equal(h.mission.isUnlocked, true);
+  assert.equal(h.mission.activeTool, 'breaker');
+  assert.equal(h.mission.isUsingTool, false);
+
+  // Immediately usable after reset without re-interacting with tool table.
+  assert.equal(h.mission.setUsing(true), true);
+  assert.equal(h.calls.shatterAt.length, 2);
+});
+
+test('Step 3 setSuspended() gates mural HUD/input only and NEVER suspends Days simulation', async () => {
+  const locked = createHarness({
+    startPos: { x: TOOL_TABLE_POS.x, y: 0, z: TOOL_TABLE_POS.z },
+    withHero: true,
+  });
+  await locked.mission.load();
+  assert.equal(locked.mission.hud.state.visible, true);
+
+  locked.mission.setSuspended(true);
+  assert.equal(locked.mission.isSuspended, true);
+  assert.equal(locked.mission.hud.state.visible, false);
+  assert.equal(locked.mission.tryInteract(), false);
+  assert.equal(locked.calls.simSetSuspended.length, 0);
+
+  locked.mission.setSuspended(false);
+  assert.equal(locked.mission.isSuspended, false);
+  assert.equal(locked.mission.hud.state.visible, true);
+  assert.equal(locked.mission.tryInteract(), true);
+  assert.equal(locked.mission.selectTool('breaker'), true);
+  assert.equal(locked.mission.setUsing(true), true);
+  assert.equal(locked.mission.isUsingTool, true);
+
+  locked.mission.setSuspended(true);
+  assert.equal(locked.mission.isUsingTool, false);
+  assert.equal(locked.mission.hud.state.visible, false);
+  assert.equal(locked.mission.selectTool('hammer'), false);
+  assert.equal(locked.mission.setUsing(true), false);
+  assert.equal(locked.mission.swing(), false);
+  assert.equal(locked.calls.simSetSuspended.length, 0);
+
+  locked.mission.setSuspended(false);
+  locked.mission.update(0.05);
+  assert.equal(locked.mission.hud.state.visible, true);
+  assert.equal(locked.mission.selectTool('hammer'), true);
+  assert.equal(locked.calls.simSetSuspended.length, 0);
+});
+
+test('Step 3 real assets: tool-table, concrete-breaker, spray-can, and BreakerHold/SprayPaint clips mount on expected sockets with shadows', async () => {
+  const [heroGltf, hammerGltf, breakerGltf, sprayGltf, tableGltf] = await Promise.all([
+    parseRealGlb('../public/assets/models/student-hero.glb'),
+    parseRealGlb('../public/assets/models/sledgehammer.glb'),
+    parseRealGlb('../public/assets/models/concrete-breaker.glb'),
+    parseRealGlb('../public/assets/models/spray-can.glb'),
+    parseRealGlb('../public/assets/models/tool-table.glb'),
+  ]);
+
+  for (const name of ['ToolTable_Mesh', 'Slot_Hammer', 'Slot_Breaker', 'Slot_Spray', 'COL_ToolTable']) {
+    assert.ok(tableGltf.scene.getObjectByName(name), `tool-table.glb missing node ${name}`);
+  }
+  assert.ok(breakerGltf.scene.getObjectByName('ConcreteBreaker_Root'), 'concrete-breaker.glb missing ConcreteBreaker_Root');
+  assert.ok(sprayGltf.scene.getObjectByName('SprayCan_Root'), 'spray-can.glb missing SprayCan_Root');
+
+  const clipNames = heroGltf.animations.map((a) => a.name);
+  assert.ok(clipNames.includes('BreakerHold'), 'student-hero.glb missing BreakerHold clip');
+  assert.ok(clipNames.includes('SprayPaint'), 'student-hero.glb missing SprayPaint clip');
+
+  const hero = createMuralHero({ heroGltf, hammerGltf, breakerGltf, sprayGltf });
+  assert.ok(hero);
+  assert.equal(hero.socketName, 'Weapon_Socket');
+  assert.equal(hero.breakerSocketName, 'Weapon_Socket');
+  assert.equal(hero.spraySocketName, 'Hand_R_Socket');
+  assert.equal(hero.hammerHolder.parent.name, 'Weapon_Socket');
+  assert.equal(hero.breakerHolder.parent.name, 'Weapon_Socket');
+  assert.equal(hero.sprayHolder.parent.name, 'Hand_R_Socket');
+  assert.equal(hero.activeTool, 'none');
+  assert.equal(hero.hammerHolder.visible, false);
+  assert.equal(hero.breakerHolder.visible, false);
+  assert.equal(hero.sprayHolder.visible, false);
+
+  for (const [label, root] of [
+    ['concrete-breaker.glb', breakerGltf.scene],
+    ['spray-can.glb', sprayGltf.scene],
+  ]) {
+    let meshCount = 0;
+    root.traverse((obj) => {
+      if (!obj.isMesh) return;
+      meshCount++;
+      assert.equal(obj.castShadow, true, `${label} mesh castShadow`);
+      assert.equal(obj.receiveShadow, true, `${label} mesh receiveShadow`);
+    });
+    assert.ok(meshCount >= 1, `${label} contains meshes`);
+  }
+});
+
 

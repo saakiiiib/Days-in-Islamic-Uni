@@ -348,6 +348,14 @@ export async function loadSledgehammerGltf(): Promise<GLTF | null> {
   return loadGlbSafe('assets/models/sledgehammer.glb');
 }
 
+export async function loadConcreteBreakerGltf(): Promise<GLTF | null> {
+  return loadGlbSafe('assets/models/concrete-breaker.glb');
+}
+
+export async function loadSprayCanGltf(): Promise<GLTF | null> {
+  return loadGlbSafe('assets/models/spray-can.glb');
+}
+
 export async function loadToolGltf(
   kind: 'hammer' | 'spray' | 'breaker' | 'sledgehammer.glb'
 ): Promise<GLTF | null> {
