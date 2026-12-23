@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
@@ -1017,10 +1017,25 @@ test('batchMuralStructure merges only visible meshes grouped by (material.uuid, 
 async function parseRealGlb(relativePath) {
   const glbBuffer = readFileSync(new URL(relativePath, import.meta.url));
   const prevCreateImageBitmap = globalThis.createImageBitmap;
+  const prevImage = globalThis.Image;
   const prevWindow = globalThis.window;
   const prevSelf = globalThis.self;
-  // Node has no DOM image decoder; stub createImageBitmap (matching mainGate.test.js / shuttle.test.js).
+  // Node has no DOM image decoder; stub createImageBitmap and Image (for EXT_texture_webp detectSupport).
   globalThis.createImageBitmap = async () => ({ width: 4, height: 4, close() {} });
+  globalThis.Image = class MockImage {
+    constructor() {
+      this.width = 1;
+      this.height = 1;
+      this.onload = null;
+      this.onerror = null;
+      this._src = '';
+    }
+    get src() { return this._src; }
+    set src(value) {
+      this._src = value;
+      queueMicrotask(() => this.onload?.());
+    }
+  };
   if (typeof globalThis.window === 'undefined') globalThis.window = globalThis;
   if (typeof globalThis.self === 'undefined') globalThis.self = globalThis;
   try {
@@ -1030,6 +1045,8 @@ async function parseRealGlb(relativePath) {
   } finally {
     if (prevCreateImageBitmap === undefined) delete globalThis.createImageBitmap;
     else globalThis.createImageBitmap = prevCreateImageBitmap;
+    if (prevImage === undefined) delete globalThis.Image;
+    else globalThis.Image = prevImage;
     if (prevWindow === undefined) delete globalThis.window;
     else globalThis.window = prevWindow;
     if (prevSelf === undefined) delete globalThis.self;
@@ -1037,11 +1054,12 @@ async function parseRealGlb(relativePath) {
   }
 }
 
-test('real mural-structure.glb batches 423 nodes (83 visible) down to <=16 draw calls preserving COL_* and Step/Plinth sprayables, and mural-shards.json has 936 shards', async () => {
+test('real mural-structure.glb strips dead nodes and batches 94 nodes (83 visible) down to <=16 draw calls preserving COL_* and Step/Plinth sprayables, and mural-shards.json has 936 shards', async () => {
   const gltf = await parseRealGlb('../public/assets/models/mural-structure.glb');
   try {
     const colliders = [];
     const sprayableMeshes = [];
+    const deadNodes = [];
 
     gltf.scene.traverse((obj) => {
       if (!obj.isMesh) return;
@@ -1049,6 +1067,9 @@ test('real mural-structure.glb batches 423 nodes (83 visible) down to <=16 draw 
         colliders.push(obj.name);
         obj.visible = false;
         return;
+      }
+      if (/^(Mural_Tile_|Mural_Backing|Rubble_Prefab)/i.test(obj.name)) {
+        deadNodes.push(obj.name);
       }
       if (MURAL_HIDE_PATTERN.test(obj.name)) {
         obj.visible = false;
@@ -1061,10 +1082,11 @@ test('real mural-structure.glb batches 423 nodes (83 visible) down to <=16 draw 
       sprayableMeshes,
     });
 
+    assert.equal(deadNodes.length, 0, `expected 0 dead nodes in mural-structure.glb, found ${deadNodes.slice(0, 5)}`);
     assert.equal(colliders.length, 11);
-    assert.equal(stats.rawNodes, 423);
-    assert.ok(stats.hiddenNodesSkipped >= 250, `expected hiddenNodesSkipped >= 250, got ${stats.hiddenNodesSkipped}`);
-    assert.ok(stats.hiddenSkipped >= 250, `expected hiddenSkipped >= 250, got ${stats.hiddenSkipped}`);
+    assert.equal(stats.rawNodes, 94);
+    assert.equal(stats.hiddenNodesSkipped, 11);
+    assert.equal(stats.hiddenSkipped, 11);
     assert.equal(stats.visibleInputMeshes, 83);
     assert.ok(stats.visibleMergedDrawCalls <= 16, `expected <= 16 draw calls, got ${stats.visibleMergedDrawCalls}`);
     assert.ok(batchedSprayable.length >= 1, `expected >= 1 sprayable mesh, got ${batchedSprayable.length}`);
@@ -2136,3 +2158,59 @@ test('Step 8A source check: voronoiMural.ts keeps intact wallMesh shadow while g
   assert.match(src, /mesh\.castShadow\s*=\s*this\.dynamicChunkCastShadow;/);
 });
 
+test('Step 8B GLB budget: public/assets/models/*.glb total <= 9.5 MB (>=50% reduction), 936 shards keep unit scale and Float32 POSITION', async () => {
+  const modelsDir = new URL('../public/assets/models/', import.meta.url);
+  const glbFiles = readdirSync(modelsDir).filter((name) => name.endsWith('.glb')).sort();
+  assert.equal(glbFiles.length, 9, `expected 9 mural GLBs, found ${glbFiles.length}`);
+
+  let totalBytes = 0;
+  for (const name of glbFiles) {
+    totalBytes += statSync(new URL(name, modelsDir)).size;
+  }
+  assert.ok(totalBytes <= 9_500_000, `expected total mural GLBs <= 9,500,000 B, got ${totalBytes}`);
+  assert.ok(totalBytes <= 19_475_704 * 0.5, `expected >= 50% reduction from 19,475,704 B, got ${totalBytes}`);
+
+  const manifest = JSON.parse(readFileSync(new URL('../public/assets/models/mural-shards.json', import.meta.url), 'utf8'));
+  assert.equal(manifest.count, 936);
+
+  const fracturedGltf = await parseRealGlb('../public/assets/models/mural-fractured.glb');
+  try {
+    const shardNodes = new Map();
+    for (const child of fracturedGltf.scene.children) {
+      const m = /^Shard_(\d+)$/i.exec(child.name);
+      if (m) shardNodes.set(parseInt(m[1], 10), child);
+    }
+    assert.equal(shardNodes.size, 936, `expected 936 Shard_* nodes, got ${shardNodes.size}`);
+    for (let id = 0; id < 936; id++) {
+      const node = shardNodes.get(id);
+      assert.ok(node, `missing Shard_${String(id).padStart(3, '0')}`);
+      assert.ok(Math.abs(node.scale.x - 1) < 1e-6, `Shard_${id} scale.x=${node.scale.x}`);
+      assert.ok(Math.abs(node.scale.y - 1) < 1e-6, `Shard_${id} scale.y=${node.scale.y}`);
+      assert.ok(Math.abs(node.scale.z - 1) < 1e-6, `Shard_${id} scale.z=${node.scale.z}`);
+      node.traverse((obj) => {
+        if (!obj.isMesh) return;
+        const pos = obj.geometry.getAttribute('position');
+        assert.ok(pos && pos.array instanceof Float32Array, `${obj.name} POSITION must remain Float32Array`);
+      });
+    }
+  } finally {
+    disposeGltf(fracturedGltf);
+  }
+
+  const subChunksGltf = await parseRealGlb('../public/assets/models/rubble-subchunks.glb');
+  try {
+    assert.equal(subChunksGltf.scene.children.length, 10);
+    for (const child of subChunksGltf.scene.children) {
+      assert.ok(Math.abs(child.scale.x - 1) < 1e-6);
+      assert.ok(Math.abs(child.scale.y - 1) < 1e-6);
+      assert.ok(Math.abs(child.scale.z - 1) < 1e-6);
+      child.traverse((obj) => {
+        if (!obj.isMesh) return;
+        const pos = obj.geometry.getAttribute('position');
+        assert.ok(pos && pos.array instanceof Float32Array, `${obj.name} POSITION must remain Float32Array`);
+      });
+    }
+  } finally {
+    disposeGltf(subChunksGltf);
+  }
+});
