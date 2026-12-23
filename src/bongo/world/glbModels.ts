@@ -344,9 +344,15 @@ export async function loadStudentHeroGltf(): Promise<GLTF | null> {
   return loadGlbSafe('assets/models/student-hero.glb');
 }
 
-export async function loadToolGltf(kind: 'hammer' | 'spray' | 'breaker'): Promise<GLTF | null> {
+export async function loadSledgehammerGltf(): Promise<GLTF | null> {
+  return loadGlbSafe('assets/models/sledgehammer.glb');
+}
+
+export async function loadToolGltf(
+  kind: 'hammer' | 'spray' | 'breaker' | 'sledgehammer.glb'
+): Promise<GLTF | null> {
   const file =
-    kind === 'hammer'
+    kind === 'hammer' || kind === 'sledgehammer.glb'
       ? 'sledgehammer.glb'
       : kind === 'spray'
         ? 'spray-can.glb'

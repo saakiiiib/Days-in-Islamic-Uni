@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createMuralHero } from './muralHero.js';
 
 // Grounded IU Kushtia mural coordinates (matching src/bongo/config.ts)
 // Static zero-point-mural sits at (259.71, -59.81); Main Gate exterior spawn is (317.75, -68.66) (~58.7 m away).
@@ -13,6 +14,9 @@ export const MURAL_WAKE_DIST = 42;
 export const MURAL_SLEEP_DIST = 75;
 export const SWING_COOLDOWN = 0.55;
 export const SWING_REACH = 3.2;
+export const HEAVY_SWING_CADENCE = 3;
+export const NORMAL_SHATTER_PARAMS = Object.freeze({ radiusM: 0.72, forceScale: 1.45, baseDamage: 260 });
+export const HEAVY_SHATTER_PARAMS = Object.freeze({ radiusM: 0.85, forceScale: 1.85, baseDamage: 340 });
 export const PHYSICS_STEP = 1 / 60;
 export const PHYSICS_MAX_SUBSTEPS = 3;
 export const WALL_OPENING_FRACTION = 0.30;
@@ -115,8 +119,10 @@ export function createMuralMission({
   let elapsedTime = 0;
   let failedAt = -Infinity;
   let swingCooldown = 0;
+  let swingCount = 0;
   let physicsAccum = 0;
   let loadPromise = null;
+  let playerHiddenByHero = false;
 
   let msPos = { ...DEFAULT_MS_POS };
   let msCos = Math.cos(msPos.yaw);
@@ -128,6 +134,7 @@ export function createMuralMission({
   let mural = null;
   let vfx = null;
   let sound = null;
+  let hero = null;
 
   function syncPlacement(deps) {
     const cfgMural = deps?.config?.MURAL;
@@ -193,6 +200,30 @@ export function createMuralMission({
     if (staticMural) staticMural.visible = visible;
   }
 
+  function syncHeroVisibility() {
+    const playerGroup = simulation?.player?.group ?? null;
+    const driving = Boolean(simulation?.session?.driving);
+    const wantHero = Boolean(hero && loaded && awake && !driving);
+    if (wantHero) {
+      if (!hero.group.visible) {
+        hero.setVisible(true);
+        hero.syncTransform(simulation?.player);
+      }
+      if (playerGroup) {
+        playerGroup.visible = false;
+        playerHiddenByHero = true;
+      }
+    } else {
+      if (hero && (hero.group.visible || hero.isSwinging)) {
+        hero.setVisible(false);
+      }
+      if (playerHiddenByHero) {
+        if (playerGroup) playerGroup.visible = true;
+        playerHiddenByHero = false;
+      }
+    }
+  }
+
   function cleanupFailedLoad() {
     try { physics?.clearAllChunks?.(); } catch { /* ignore teardown error */ }
     try { physics?.disposeMuralWallGrid?.(); } catch { /* ignore teardown error */ }
@@ -201,6 +232,15 @@ export function createMuralMission({
       scene.remove(muralGroup);
     }
     muralGroup.visible = false;
+    if (hero) {
+      hero.setVisible(false);
+      if (hero.group.parent && scene?.remove) scene.remove(hero.group);
+      hero = null;
+    }
+    if (playerHiddenByHero) {
+      if (simulation?.player?.group) simulation.player.group.visible = true;
+      playerHiddenByHero = false;
+    }
     physics = null;
     mural = null;
     vfx = null;
@@ -209,6 +249,7 @@ export function createMuralMission({
     awake = false;
     mountedOnce = false;
     physicsAccum = 0;
+    swingCount = 0;
     setStaticMuralVisible(true);
   }
 
@@ -224,6 +265,7 @@ export function createMuralMission({
     muralGroup.visible = true;
     mural?.setVisible?.(true);
     setStaticMuralVisible(false);
+    syncHeroVisibility();
   }
 
   function sleep() {
@@ -231,7 +273,8 @@ export function createMuralMission({
     awake = false;
     physicsAccum = 0;
     // Keep muralGroup.visible = true so the breakable mural (and its broken state)
-    // stays visible from afar; only Rapier stepping and per-frame updates pause.
+    // stays visible from afar; pause Rapier stepping/updates and restore campus player.
+    syncHeroVisibility();
   }
 
   async function performLoad() {
@@ -244,12 +287,36 @@ export function createMuralMission({
       syncPlacement(deps);
 
       const { rapierWorld, voronoiMural, debrisAndDust, soundEngine, glbModels } = deps;
-      const [structureGlb, muralGltf, shardsManifest, seamTex, subChunksGltf] = await Promise.all([
+      const loadHeroGlb = () =>
+        typeof glbModels.loadStudentHeroGltf === 'function'
+          ? Promise.resolve().then(() => glbModels.loadStudentHeroGltf()).catch(() => null)
+          : Promise.resolve(null);
+      const loadHammerGlb = () => {
+        if (typeof glbModels.loadSledgehammerGltf === 'function') {
+          return Promise.resolve().then(() => glbModels.loadSledgehammerGltf()).catch(() => null);
+        }
+        if (typeof glbModels.loadToolGltf === 'function') {
+          return Promise.resolve().then(() => glbModels.loadToolGltf('hammer')).catch(() => null);
+        }
+        return Promise.resolve(null);
+      };
+
+      const [
+        structureGlb,
+        muralGltf,
+        shardsManifest,
+        seamTex,
+        subChunksGltf,
+        heroGltf,
+        hammerGltf,
+      ] = await Promise.all([
         glbModels.loadMuralStructureGlb?.(),
         glbModels.loadMuralFracturedGltf?.(),
         glbModels.loadJsonSafe?.('assets/models/mural-shards.json'),
         glbModels.loadTextureSafe?.('assets/models/mural-seam-cracks.png'),
-        Promise.resolve(glbModels.loadRubbleSubChunksGltf?.()).catch(() => null),
+        Promise.resolve().then(() => glbModels.loadRubbleSubChunksGltf?.()).catch(() => null),
+        loadHeroGlb(),
+        loadHammerGlb(),
       ]);
 
       if (!structureGlb || !muralGltf || !shardsManifest || !seamTex) {
@@ -285,6 +352,16 @@ export function createMuralMission({
         subChunksGltf ?? null,
         msPos.portraitBaseY
       );
+
+      if (heroGltf && hammerGltf) {
+        hero = createMuralHero({ heroGltf, hammerGltf });
+        if (hero) {
+          hero.setVisible(false);
+          scene?.add?.(hero.group);
+        }
+      } else if (heroGltf || hammerGltf) {
+        console.warn('[MuralMission] Hero or sledgehammer GLB failed; keeping Days player fallback.');
+      }
 
       muralGroup.visible = false;
       scene?.add?.(muralGroup);
@@ -361,6 +438,11 @@ export function createMuralMission({
 
     if (!awake) return;
 
+    syncHeroVisibility();
+    if (hero && hero.group.visible) {
+      hero.update(safeDt, simulation?.player);
+    }
+
     physicsAccum = Math.min(physicsAccum + safeDt, PHYSICS_STEP * PHYSICS_MAX_SUBSTEPS);
     let substeps = 0;
     while (physicsAccum >= PHYSICS_STEP && substeps < PHYSICS_MAX_SUBSTEPS) {
@@ -436,18 +518,12 @@ export function createMuralMission({
     return null;
   }
 
-  function swing() {
-    if (!loaded || !awake || !mural) return false;
-    if (simulation?.session?.driving) return false;
-    if (swingCooldown > 0) return false;
-
-    const hit = findHammerHit();
+  function applyHammerImpact(heavy = false, precomputedHit = null) {
+    const hit = precomputedHit ?? findHammerHit();
     if (!hit) return false;
 
-    swingCooldown = SWING_COOLDOWN;
-    void sound?.unlockAndPreload?.();
-
-    const res = mural.shatterAt(hit.point, 0.72, 1.45, 260) ?? {
+    const params = heavy ? HEAVY_SHATTER_PARAMS : NORMAL_SHATTER_PARAMS;
+    const res = mural.shatterAt(hit.point, params.radiusM, params.forceScale, params.baseDamage) ?? {
       broken: 0,
       collapsed: 0,
       cracked: 0,
@@ -455,31 +531,60 @@ export function createMuralMission({
     };
     const totalLost = (res.broken ?? 0) + (res.collapsed ?? 0);
     const outNormal = mural.getOutNormal ? mural.getOutNormal() : tmpNormal;
+    const heavyBoost = heavy ? 1.25 : 1.0;
 
     if (totalLost > 0) {
-      sound?.playHammerHit?.(Math.min(1.3, 0.85 + totalLost * 0.04));
-      sound?.playRubbleImpact?.(240 + totalLost * 40);
-      if (totalLost >= 4) sound?.playConcreteBreak?.(totalLost);
-      vfx?.spawnShatterBurst?.(hit.point, outNormal, Math.min(2.2, 0.9 + totalLost * 0.09));
+      sound?.playHammerHit?.(Math.min(1.4, (0.85 + totalLost * 0.04) * heavyBoost));
+      sound?.playRubbleImpact?.((240 + totalLost * 40) * heavyBoost);
+      if (totalLost >= 4 || heavy) sound?.playConcreteBreak?.(totalLost);
+      vfx?.spawnShatterBurst?.(hit.point, outNormal, Math.min(2.4, (0.9 + totalLost * 0.09) * heavyBoost));
       const positions = res.impactPositions ?? [];
       for (let i = 0; i < Math.min(2, positions.length); i++) {
-        vfx?.spawnShatterBurst?.(positions[i], outNormal, 0.65);
+        vfx?.spawnShatterBurst?.(positions[i], outNormal, 0.65 * heavyBoost);
       }
     } else if ((res.cracked ?? 0) > 0) {
-      sound?.playHammerHit?.(0.65);
-      vfx?.spawnShatterBurst?.(hit.point, outNormal, 0.45);
+      sound?.playHammerHit?.(0.65 * heavyBoost);
+      vfx?.spawnShatterBurst?.(hit.point, outNormal, 0.45 * heavyBoost);
     } else {
-      sound?.playHammerHit?.(0.55);
-      vfx?.spawnGroundPuff?.(hit.point, 0.35);
+      sound?.playHammerHit?.(0.55 * heavyBoost);
+      vfx?.spawnGroundPuff?.(hit.point, 0.35 * heavyBoost);
     }
     return true;
   }
 
+  function swing() {
+    if (!loaded || !awake || !mural) return false;
+    if (simulation?.session?.driving) return false;
+    if (swingCooldown > 0) return false;
+    if (hero?.isSwinging) return false;
+
+    if (hero) {
+      swingCount++;
+      const heavy = swingCount % HEAVY_SWING_CADENCE === 0;
+      swingCooldown = SWING_COOLDOWN;
+      void sound?.unlockAndPreload?.();
+      return hero.startSwing({
+        heavy,
+        onImpact: () => applyHammerImpact(heavy),
+      });
+    }
+
+    // Step 1 fallback when student-hero.glb or sledgehammer.glb failed to load:
+    // keep Days player visible and apply instant-hit raycast shatter.
+    const hit = findHammerHit();
+    if (!hit) return false;
+    swingCooldown = SWING_COOLDOWN;
+    void sound?.unlockAndPreload?.();
+    return applyHammerImpact(false, hit);
+  }
+
   function reset() {
     if (!loaded || !awake || !mural) return false;
+    hero?.cancelSwing?.();
     mural.reset?.();
     vfx?.clear?.();
     swingCooldown = 0;
+    swingCount = 0;
     physicsAccum = 0;
     return true;
   }
@@ -527,6 +632,9 @@ export function createMuralMission({
       player.group.position.x += dwx;
       player.group.position.z += dwz;
     }
+    if (hero?.group?.visible) {
+      hero.syncTransform(player);
+    }
     if (player.velocity) {
       const len = Math.hypot(dwx, dwz);
       if (len > 1e-6) {
@@ -555,5 +663,7 @@ export function createMuralMission({
     get intactFraction() { return getIntactFraction(); },
     get loadPromise() { return loadPromise; },
     get swingCooldown() { return swingCooldown; },
+    get swingCount() { return swingCount; },
+    get hero() { return hero; },
   };
 }

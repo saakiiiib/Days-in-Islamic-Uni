@@ -15,6 +15,11 @@ import {
   SWING_REACH,
 } from '../src/bongo/muralMission.js';
 import {
+  createMuralHero,
+  HERO_HITSTOP_NORMAL,
+  HERO_HITSTOP_HEAVY,
+} from '../src/bongo/muralHero.js';
+import {
   batchMuralStructure,
   MURAL_HIDE_PATTERN,
   MURAL_SPRAYABLE_PATTERN,
@@ -37,6 +42,61 @@ function localToWorld(lx, lz) {
   };
 }
 
+function createMockHeroGlb({ includeWeaponSocket = true, includeHandRSocket = true } = {}) {
+  const scene = new THREE.Group();
+  const rig = new THREE.Group();
+  rig.name = 'StudentRig';
+  rig.userData = {
+    hammer_swing_active_start_t: 0.47,
+    hammer_heavy_active_start_t: 0.47,
+    hammer_swing_hitstop_ms: 85,
+    hammer_heavy_hitstop_ms: 120,
+    walk_anim_ref_speed_mps: 1.7644,
+    run_anim_ref_speed_mps: 4.4972,
+  };
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.7, 0.3), new THREE.MeshStandardMaterial());
+  body.name = 'StudentHero_Mesh';
+  rig.add(body);
+  if (includeWeaponSocket) {
+    const ws = new THREE.Object3D();
+    ws.name = 'Weapon_Socket';
+    rig.add(ws);
+  }
+  if (includeHandRSocket) {
+    const hs = new THREE.Object3D();
+    hs.name = 'Hand_R_Socket';
+    rig.add(hs);
+  }
+  scene.add(rig);
+
+  const makeClip = (name, duration) =>
+    new THREE.AnimationClip(name, duration, [
+      new THREE.NumberKeyframeTrack('StudentRig.position[y]', [0, duration], [0, 0]),
+    ]);
+
+  return {
+    scene,
+    animations: [
+      makeClip('HammerIdle', 2.0),
+      makeClip('HammerWalk', 1.067),
+      makeClip('HammerRun', 0.667),
+      makeClip('HammerSwing', 1.2),
+      makeClip('HammerHeavySmash', 1.5),
+      makeClip('Idle', 2.367),
+      makeClip('Walk', 1.067),
+      makeClip('Run', 0.667),
+    ],
+  };
+}
+
+function createMockHammerGlb() {
+  const scene = new THREE.Group();
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.2, 0.12), new THREE.MeshStandardMaterial({ metalness: 0.8 }));
+  head.name = 'Sledge_ForgedHead';
+  scene.add(head);
+  return { scene, animations: [] };
+}
+
 function createHarness({
   startPos = { x: 317.75, y: 0, z: -68.66 }, // Main Gate exterior spawn (~58.7 m from mural)
   driving = false,
@@ -45,6 +105,10 @@ function createHarness({
   raycastImpl = null,
   totalShards = 936,
   retryCooldownSec = 0,
+  withHero = false,
+  heroNull = false,
+  hammerNull = false,
+  throwOnHero = false,
 } = {}) {
   const scene = new THREE.Scene();
   const staticMural = new THREE.Group();
@@ -60,6 +124,8 @@ function createHarness({
   const player = {
     position: new THREE.Vector3(startPos.x, startPos.y, startPos.z),
     velocity: new THREE.Vector3(0, 0, 0),
+    yaw: 0,
+    speed: 0,
     capsule: {
       start: new THREE.Vector3(startPos.x, startPos.y + 0.32, startPos.z),
       end: new THREE.Vector3(startPos.x, startPos.y + 1.43, startPos.z),
@@ -67,6 +133,7 @@ function createHarness({
     },
     group: {
       position: new THREE.Vector3(startPos.x, startPos.y, startPos.z),
+      visible: true,
     },
   };
 
@@ -78,6 +145,8 @@ function createHarness({
 
   const calls = {
     loadDeps: 0,
+    loadHero: 0,
+    loadHammer: 0,
     physicsInit: 0,
     physicsSteps: [],
     clearedChunks: 0,
@@ -207,6 +276,17 @@ function createHarness({
         loadJsonSafe: async () => (shouldFailAsset === 'shards' ? null : { count: totalShards, shards: [] }),
         loadTextureSafe: async () => (shouldFailAsset === 'seam' ? null : {}),
         loadRubbleSubChunksGltf: async () => null,
+        loadStudentHeroGltf: async () => {
+          calls.loadHero++;
+          if (throwOnHero) throw new Error('hero load failed');
+          if (!withHero || heroNull) return null;
+          return createMockHeroGlb();
+        },
+        loadSledgehammerGltf: async () => {
+          calls.loadHammer++;
+          if (!withHero || hammerNull) return null;
+          return createMockHammerGlb();
+        },
       },
     };
   }
@@ -601,3 +681,240 @@ test('real mural-structure.glb batches 423 nodes (83 visible) down to <=16 draw 
   assert.equal(manifest.count, 936);
   assert.equal(manifest.shards.length, 936);
 });
+
+async function parseRealGlb(relativePath) {
+  const glbBuffer = readFileSync(new URL(relativePath, import.meta.url));
+  const prevCreateImageBitmap = globalThis.createImageBitmap;
+  const prevWindow = globalThis.window;
+  const prevSelf = globalThis.self;
+  globalThis.createImageBitmap = async () => ({ width: 4, height: 4, close() {} });
+  if (typeof globalThis.window === 'undefined') globalThis.window = globalThis;
+  if (typeof globalThis.self === 'undefined') globalThis.self = globalThis;
+  try {
+    const loader = new GLTFLoader();
+    const arrayBuffer = glbBuffer.buffer.slice(glbBuffer.byteOffset, glbBuffer.byteOffset + glbBuffer.byteLength);
+    return await loader.parseAsync(arrayBuffer, '');
+  } finally {
+    if (prevCreateImageBitmap === undefined) delete globalThis.createImageBitmap;
+    else globalThis.createImageBitmap = prevCreateImageBitmap;
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+    if (prevSelf === undefined) delete globalThis.self;
+    else globalThis.self = prevSelf;
+  }
+}
+
+test('Step 2 lazy load: student-hero and sledgehammer are NOT requested at Main Gate spawn (58.7m) and load < 52m', async () => {
+  const h = createHarness({ withHero: true });
+
+  // Main Gate spawn (~58.7 m): zero hero, hammer, or Rapier loads; campus player stays visible.
+  h.mission.update(PHYSICS_STEP);
+  assert.equal(h.calls.loadDeps, 0);
+  assert.equal(h.calls.loadHero, 0);
+  assert.equal(h.calls.loadHammer, 0);
+  assert.equal(h.mission.hero, null);
+  assert.equal(h.player.group.visible, true);
+
+  // Enter < 52 m preload band (still >= 42 m wake): loads hero & hammer but keeps hero hidden until awake.
+  h.movePlayer(MURAL_CENTER.x + 49, MURAL_CENTER.z);
+  h.mission.update(PHYSICS_STEP);
+  await h.mission.loadPromise;
+  assert.equal(h.calls.loadHero, 1);
+  assert.equal(h.calls.loadHammer, 1);
+  assert.ok(h.mission.hero);
+  assert.equal(h.mission.hero.socketName, 'Weapon_Socket');
+  assert.equal(h.mission.hero.group.visible, false);
+  assert.equal(h.player.group.visible, true);
+});
+
+test('Step 2 visual swap: hides Days player on foot <42m, syncs yaw+PI and locomotion clips, restores on sleep (>75m) or driving', async () => {
+  const h = createHarness({
+    startPos: { x: MURAL_CENTER.x + 25, y: 0, z: MURAL_CENTER.z },
+    withHero: true,
+  });
+  h.player.yaw = 0.75;
+  await h.mission.load();
+
+  assert.equal(h.mission.isAwake, true);
+  assert.equal(h.mission.hero.group.visible, true);
+  assert.equal(h.player.group.visible, false);
+  assert.ok(Math.abs(h.mission.hero.group.rotation.y - (0.75 + Math.PI)) < 1e-6);
+
+  // Locomotion clips follow player.speed thresholds (<0.15 idle, 0.15..2.6 walk, >2.6 run).
+  h.player.speed = 0.05;
+  h.mission.update(0.05);
+  assert.equal(h.mission.hero.currentClip, 'HammerIdle');
+
+  h.player.speed = 1.4;
+  h.mission.update(0.05);
+  assert.equal(h.mission.hero.currentClip, 'HammerWalk');
+
+  h.player.speed = 3.8;
+  h.mission.update(0.05);
+  assert.equal(h.mission.hero.currentClip, 'HammerRun');
+
+  // Boarding a vehicle while awake restores campus player, hides hero, and cancels any mid-swing.
+  h.player.speed = 0;
+  h.mission.update(0.05);
+  assert.equal(h.mission.swing(), true);
+  assert.equal(h.mission.hero.isSwinging, true);
+  h.simulation.session.driving = true;
+  h.mission.update(0.05);
+  assert.equal(h.mission.hero.group.visible, false);
+  assert.equal(h.mission.hero.isSwinging, false);
+  assert.equal(h.player.group.visible, true);
+
+  // Dismounting while still awake swaps back to hero.
+  h.simulation.session.driving = false;
+  h.mission.update(0.05);
+  assert.equal(h.mission.hero.group.visible, true);
+  assert.equal(h.player.group.visible, false);
+
+  // Walking > 75 m sleeps, restores campus player, hides hero, and keeps muralGroup visible.
+  h.movePlayer(MURAL_CENTER.x + 80, MURAL_CENTER.z);
+  h.mission.update(0.05);
+  assert.equal(h.mission.isAwake, false);
+  assert.equal(h.mission.hero.group.visible, false);
+  assert.equal(h.player.group.visible, true);
+  assert.equal(h.mission.group.visible, true);
+});
+
+test('Step 2 timed impact: swing defers shatterAt until t >= 0.47, applies local hitstop, and uses HammerHeavySmash on every 3rd swing', async () => {
+  const h = createHarness({
+    startPos: { x: MURAL_FRONT.x + 1.6, y: 0, z: MURAL_FRONT.z },
+    withHero: true,
+  });
+  h.camera.position.set(MURAL_FRONT.x + 3.0, 3.2, MURAL_FRONT.z);
+  h.camera.lookAt(MURAL_FRONT.x, 3.2, MURAL_FRONT.z);
+  h.camera.updateMatrixWorld(true);
+  await h.mission.load();
+
+  // Swing #1 (normal, HammerSwing 1.2s, impact at t >= 0.47 -> 0.564s): no immediate shatter on click.
+  assert.equal(h.mission.swing(), true);
+  assert.equal(h.mission.hero.activeSwingClip, 'HammerSwing');
+  assert.equal(h.calls.shatterAt.length, 0);
+
+  // Rapid clicks mid-swing are ignored.
+  assert.equal(h.mission.swing(), false);
+
+  // Advance 0.50s (t = 0.417 < 0.47): still no shatter.
+  for (let i = 0; i < 5; i++) h.mission.update(0.1);
+  assert.equal(h.calls.shatterAt.length, 0);
+
+  // Advance 0.10s (t = 0.50 >= 0.47): fires exactly once with normal params + 0.085s local hitstop.
+  h.mission.update(0.1);
+  assert.equal(h.calls.shatterAt.length, 1);
+  assert.equal(h.calls.shatterAt[0].radiusM, 0.72);
+  assert.equal(h.calls.shatterAt[0].forceScale, 1.45);
+  assert.equal(h.calls.shatterAt[0].baseDamage, 260);
+  assert.ok(Math.abs(h.mission.hero.hitstopRemaining - HERO_HITSTOP_NORMAL) < 1e-6);
+
+  // Advance through hitstop (0.085s) + remainder of 1.2s clip without double-firing impact.
+  h.mission.update(0.05);
+  assert.ok(h.mission.hero.hitstopRemaining > 0);
+  for (let i = 0; i < 8; i++) h.mission.update(0.1);
+  assert.equal(h.calls.shatterAt.length, 1);
+  assert.equal(h.mission.hero.isSwinging, false);
+
+  // Swing #2 (normal): complete full clip.
+  assert.equal(h.mission.swing(), true);
+  assert.equal(h.mission.hero.activeSwingClip, 'HammerSwing');
+  for (let i = 0; i < 15; i++) h.mission.update(0.1);
+  assert.equal(h.calls.shatterAt.length, 2);
+  assert.equal(h.mission.hero.isSwinging, false);
+
+  // Swing #3 (heavy, HammerHeavySmash 1.5s, impact at t >= 0.47 -> 0.705s).
+  assert.equal(h.mission.swing(), true);
+  assert.equal(h.mission.hero.activeSwingClip, 'HammerHeavySmash');
+  assert.equal(h.calls.shatterAt.length, 2);
+
+  // 0.70s / 1.5s = 0.4667 < 0.47 -> not yet fired.
+  for (let i = 0; i < 7; i++) h.mission.update(0.1);
+  assert.equal(h.calls.shatterAt.length, 2);
+
+  // +0.05s -> 0.75s / 1.5s = 0.50 >= 0.47 -> fires with heavy shatter params + 0.120s local hitstop.
+  h.mission.update(0.05);
+  assert.equal(h.calls.shatterAt.length, 3);
+  assert.equal(h.calls.shatterAt[2].radiusM, 0.85);
+  assert.equal(h.calls.shatterAt[2].forceScale, 1.85);
+  assert.equal(h.calls.shatterAt[2].baseDamage, 340);
+  assert.ok(Math.abs(h.mission.hero.hitstopRemaining - HERO_HITSTOP_HEAVY) < 1e-6);
+});
+
+test('Step 2 graceful fallback: hero or hammer load failure keeps Days player visible and preserves Step 1 instant swing', async () => {
+  for (const opts of [
+    { withHero: true, heroNull: true },
+    { withHero: true, hammerNull: true },
+    { withHero: true, throwOnHero: true },
+  ]) {
+    const h = createHarness({
+      startPos: { x: MURAL_FRONT.x + 1.6, y: 0, z: MURAL_FRONT.z },
+      ...opts,
+    });
+    h.camera.position.set(MURAL_FRONT.x + 3.0, 3.2, MURAL_FRONT.z);
+    h.camera.lookAt(MURAL_FRONT.x, 3.2, MURAL_FRONT.z);
+    h.camera.updateMatrixWorld(true);
+
+    const ok = await h.mission.load();
+    assert.equal(ok, true);
+    assert.equal(h.mission.isLoaded, true);
+    assert.equal(h.mission.isAwake, true);
+    assert.equal(h.mission.hero, null);
+    assert.equal(h.player.group.visible, true);
+
+    // Step 1 instant-hit swing still works seamlessly.
+    assert.equal(h.mission.swing(), true);
+    assert.equal(h.calls.shatterAt.length, 1);
+    assert.equal(h.calls.shatterAt[0].radiusM, 0.72);
+    assert.equal(h.calls.shatterAt[0].forceScale, 1.45);
+    assert.equal(h.calls.shatterAt[0].baseDamage, 260);
+  }
+});
+
+test('Step 2 real assets: student-hero.glb has Hand_R_Socket, Weapon_Socket, HammerSwing, HammerHeavySmash and mounts sledgehammer.glb with shadows', async () => {
+  const heroGltf = await parseRealGlb('../public/assets/models/student-hero.glb');
+  const hammerGltf = await parseRealGlb('../public/assets/models/sledgehammer.glb');
+
+  assert.ok(heroGltf.scene.getObjectByName('Hand_R_Socket'), 'Hand_R_Socket exists');
+  assert.ok(heroGltf.scene.getObjectByName('Weapon_Socket'), 'Weapon_Socket exists');
+  assert.ok(heroGltf.scene.getObjectByName('StudentHero_Mesh'), 'StudentHero_Mesh exists');
+
+  const clipNames = heroGltf.animations.map((a) => a.name);
+  for (const required of [
+    'HammerIdle',
+    'HammerWalk',
+    'HammerRun',
+    'HammerSwing',
+    'HammerHeavySmash',
+    'Idle',
+    'Walk',
+    'Run',
+  ]) {
+    assert.ok(clipNames.includes(required), `missing animation clip ${required}`);
+  }
+
+  const hero = createMuralHero({ heroGltf, hammerGltf });
+  assert.ok(hero);
+  assert.equal(hero.socketName, 'Weapon_Socket');
+  assert.equal(hero.hammerHolder.parent, hero.socket);
+
+  const heroMeshNode = heroGltf.scene.getObjectByName('StudentHero_Mesh');
+  let heroMeshes = 0;
+  heroMeshNode.traverse((obj) => {
+    if (!obj.isMesh) return;
+    heroMeshes++;
+    assert.equal(obj.castShadow, true);
+    assert.equal(obj.receiveShadow, true);
+  });
+  assert.ok(heroMeshes >= 1, 'StudentHero_Mesh contains skinned mesh primitives with shadows enabled');
+
+  let hammerMeshes = 0;
+  hammerGltf.scene.traverse((obj) => {
+    if (!obj.isMesh) return;
+    hammerMeshes++;
+    assert.equal(obj.castShadow, true);
+    assert.equal(obj.receiveShadow, true);
+  });
+  assert.ok(hammerMeshes >= 1, 'sledgehammer.glb contains meshes with shadows enabled');
+});
+
