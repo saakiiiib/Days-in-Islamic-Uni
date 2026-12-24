@@ -77,6 +77,7 @@ function resize() {
 }
 function syncTouch() {
   document.body.dataset.gameState = state;
+  document.body.classList.toggle('excavator-driving', Boolean(muralMission?.isDrivingExcavator));
   if (!['playing', 'inspection'].includes(state)) setPlaceSearchVisible(false);
   if (!touch) return;
   touch.setMode(inspectionSession.active ? 'inspection' : simulation.session.driving ? 'van' : 'foot');
@@ -157,6 +158,7 @@ function resetPlayer() {
   if (inspectionSession.active) { inspectionSession.exit(); syncView(); }
   muralMission?.exitExcavator?.({ teleportToExit: false, notify: false });
   simulation.reset(MAIN_GATE_CONFIG.exteriorSpawn); simulation.setSuspended(false); chase.setDriving(false); chase.reset(MAIN_GATE_CONFIG.exteriorSpawn); accumulator = 0;
+  muralMission?.syncHeroVisibility?.();
   muralMission?.setSuspended?.(false);
   reactions?.reset();
   input.clear(); syncTouch();
@@ -391,6 +393,7 @@ function tick(t) {
     atmosphere?.update(elapsed);
     atmosphere?.follow(activeCamera.position);
     renderer.setScissorTest(false); renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
+    muralMission?.syncHeroVisibility?.();
     renderer.render(scene, activeCamera);
     labels.update(elapsed, activeCamera, simulation.entity.position, { inspection: inspectionSession.active, visible: !handoff.active && ['playing', 'inspection'].includes(state), width: window.innerWidth, height: window.innerHeight });
   }
@@ -642,6 +645,7 @@ let selectionVersion = 0, selectionWarmup = Promise.resolve();
 landing.selection.subscribe(type => {
   if (!player) return;
   player.setCharacterType(type);
+  muralMission?.syncHeroVisibility?.();
   gateFrameDirty = true;
   canvas.dataset.character = player.characterType;
   if (state !== 'ready') return;
