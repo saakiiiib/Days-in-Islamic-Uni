@@ -189,9 +189,10 @@ test('swing() enforces awake, on-foot, 3.2m reach, 0.55s cooldown, elevation fal
     assert.equal(h.calls.shatterAt.length, 2);
 
     // Third-person elevation fallback: camera pitched downward (below portraitBaseY = 2.50 m)
-    // still hits portrait height when facing the mural on foot within 3.2 m.
+    // hits lower portrait height from the 0.60 m top step (0.60 + 2.45 = 3.05 m >= 2.50 m),
+    // not from y = 0 ground (0 + 2.45 = 2.45 m < 2.50 m).
     fb = createHarness({
-      startPos: { x: MURAL_FRONT.x + 1.8, y: 0, z: MURAL_FRONT.z },
+      startPos: { x: MURAL_FRONT.x + 1.8, y: 0.60, z: MURAL_FRONT.z },
       raycastImpl: (raycaster, maxDist) => {
         if (raycaster.ray.origin.y < 2.50) return null;
         const point = new THREE.Vector3(MURAL_FRONT.x, raycaster.ray.origin.y, MURAL_FRONT.z);
@@ -202,11 +203,11 @@ test('swing() enforces awake, on-foot, 3.2m reach, 0.55s cooldown, elevation fal
     });
     await fb.mission.load();
     fb.unlockTools({ resetAudio: true });
-    fb.camera.position.set(MURAL_FRONT.x + 7.5, 2.2, MURAL_FRONT.z);
-    fb.camera.lookAt(MURAL_FRONT.x + 1.8, 1.35, MURAL_FRONT.z);
+    fb.camera.position.set(MURAL_FRONT.x + 7.5, 2.8, MURAL_FRONT.z);
+    fb.camera.lookAt(MURAL_FRONT.x + 1.8, 1.95, MURAL_FRONT.z);
     fb.camera.updateMatrixWorld(true);
     assert.equal(fb.mission.swing(), true);
-    assert.ok(fb.calls.shatterAt[0].point.y >= 2.50);
+    assert.ok(fb.calls.shatterAt[0].point.y >= 2.50 && fb.calls.shatterAt[0].point.y <= 3.05 + 1e-6);
   } finally {
     fb?.dispose();
     h?.dispose();
@@ -244,10 +245,19 @@ test('block() moves capsule start/end, player.position, and player.group.positio
     const pushedLz = dx * Math.sin(MS_POS.yaw) + dz * Math.cos(MS_POS.yaw);
     assert.ok(pushedLz >= 2.14 - 1e-6, `expected pushed lz >= 2.14, got ${pushedLz}`);
 
-    // Break mural below 30% intact: central opening becomes walkable while flanking wings remain blocked.
+    // Break mural below 30% intact: plinth ledge (y=1.52) and central wall opening (y=2.12)
+    // are walkable while flanking wings remain blocked.
     h.mural.intactCount = Math.floor(h.mural.total * 0.25);
-    h.movePlayer(centerInside.x, centerInside.z);
+    h.movePlayer(centerInside.x, centerInside.z, 1.52);
     assert.equal(h.mission.block(h.player), false);
+
+    const wallCenter = localToWorld(0, 0.0);
+    h.movePlayer(wallCenter.x, wallCenter.z, 2.12);
+    assert.equal(h.mission.block(h.player), false);
+
+    const wallWing = localToWorld(2.8, 0.0);
+    h.movePlayer(wallWing.x, wallWing.z, 2.12);
+    assert.equal(h.mission.block(h.player), true);
 
     const wingInside = localToWorld(3.5, 1.2);
     h.movePlayer(wingInside.x, wingInside.z);
@@ -558,5 +568,174 @@ test('Step 2 graceful fallback: hero load failure keeps Days player visible and 
     } finally {
       h.dispose();
     }
+  }
+});
+
+test('Playtest Fix 1a: player.group stays hidden while hero is active after dismount/reset/orphan swap, and restores on sleep/driving', async () => {
+  const h = createHarness({
+    startPos: { x: MURAL_CENTER.x + 25, y: 0, z: MURAL_CENTER.z },
+    withHero: true,
+  });
+  let noHero = null;
+  try {
+    await h.mission.load();
+    assert.equal(h.mission.isAwake, true);
+    assert.equal(h.mission.hero.group.visible, true);
+    assert.equal(h.player.group.visible, false);
+
+    // Simulate van dismount / session.reset flipping player.group.visible back to true while hero is active.
+    h.player.group.visible = true;
+    h.mission.syncHeroVisibility();
+    assert.equal(h.player.group.visible, false);
+    assert.equal(h.mission.hero.group.visible, true);
+
+    // Simulate orphaned previous player group left in scene after setCharacterType swap.
+    const oldGroup = h.player.group;
+    oldGroup.name = 'HujurStudent';
+    oldGroup.visible = true;
+    const replacementGroup = new THREE.Group();
+    replacementGroup.name = 'NiqabStudent';
+    replacementGroup.visible = true;
+    h.scene.add(replacementGroup);
+    h.player.group = replacementGroup;
+    h.mission.syncHeroVisibility();
+    assert.equal(replacementGroup.visible, false);
+    assert.equal(oldGroup.visible, false);
+    assert.equal(oldGroup.parent === null, true);
+    assert.equal(h.mission.hero.group.visible, true);
+
+    // Driving a campus vehicle restores active player.group and hides hero.
+    h.simulation.session.driving = true;
+    h.mission.syncHeroVisibility();
+    assert.equal(replacementGroup.visible, true);
+    assert.equal(h.mission.hero.group.visible, false);
+
+    // Returning on foot hides player.group again; sleeping > 75 m restores it cleanly.
+    h.simulation.session.driving = false;
+    h.mission.syncHeroVisibility();
+    assert.equal(replacementGroup.visible, false);
+    assert.equal(h.mission.hero.group.visible, true);
+
+    h.movePlayer(MURAL_CENTER.x + 80, MURAL_CENTER.z);
+    h.mission.update(PHYSICS_STEP);
+    assert.equal(h.mission.isAwake, false);
+    assert.equal(replacementGroup.visible, true);
+    assert.equal(h.mission.hero.group.visible, false);
+
+    // When hero === null (failed to load), Days player stays visible.
+    noHero = createHarness({
+      startPos: { x: MURAL_CENTER.x + 25, y: 0, z: MURAL_CENTER.z },
+      withHero: true,
+      heroNull: true,
+    });
+    await noHero.mission.load();
+    assert.equal(noHero.mission.hero === null, true);
+    assert.equal(noHero.player.group.visible, true);
+  } finally {
+    noHero?.dispose();
+    h.dispose();
+  }
+});
+
+test('Playtest Fix 1b: auto-steps 0.20/0.40/0.60m, jumps onto 1.52m plinth and 2.12m tier, walks front ledge, and blocks 5.55m ground reach', async () => {
+  const h = createHarness({
+    startPos: { x: MURAL_FRONT.x + 1.8, y: 0, z: MURAL_FRONT.z },
+    withHero: true,
+    raycastImpl: (raycaster, maxDist) => {
+      if (raycaster.ray.origin.y < 2.50) return null;
+      const point = new THREE.Vector3(MURAL_FRONT.x, raycaster.ray.origin.y, MURAL_FRONT.z);
+      const dist = raycaster.ray.origin.distanceTo(point);
+      if (dist > maxDist) return null;
+      return { distance: dist, point, object: null };
+    },
+  });
+  try {
+    await h.mission.load();
+
+    // Realistic reach cap: from y = 0 ground, elevation fallback cannot hit portrait shards >= 2.50 m (or 5.55 m).
+    h.unlockTools({ resetAudio: true });
+    h.camera.position.set(MURAL_FRONT.x + 7.5, 2.2, MURAL_FRONT.z);
+    h.camera.lookAt(MURAL_FRONT.x + 1.8, 1.35, MURAL_FRONT.z);
+    h.camera.updateMatrixWorld(true);
+    h.mission.swing();
+    for (let i = 0; i < 8; i++) h.mission.update(0.1);
+    assert.equal(h.calls.shatterAt.length, 0);
+
+    // Also reject a direct hit 5.55 m above y = 0 ground (outside SWING_REACH = 2.5 m).
+    assert.equal(SWING_REACH <= 2.6, true);
+
+    // Smooth auto-step up the 3 steps: 0.20 -> 0.40 -> 0.60 m.
+    const step1 = localToWorld(0, 4.30);
+    h.movePlayer(step1.x, step1.z, 0.0);
+    h.player.velocity.set(0, 0, 0);
+    h.player.grounded = false;
+    assert.equal(h.mission.block(h.player), true);
+    assert.ok(Math.abs(h.player.position.y - 0.20) < 1e-6);
+    assert.equal(h.player.grounded, true);
+
+    const step2 = localToWorld(0, 3.85);
+    h.movePlayer(step2.x, step2.z, 0.20);
+    h.player.velocity.set(0, -0.2, 0);
+    assert.equal(h.mission.block(h.player), true);
+    assert.ok(Math.abs(h.player.position.y - 0.40) < 1e-6);
+    assert.equal(h.player.velocity.y, 0);
+    assert.equal(h.player.grounded, true);
+
+    const step3 = localToWorld(0, 3.00);
+    h.movePlayer(step3.x, step3.z, 0.40);
+    h.player.velocity.set(0, -0.2, 0);
+    assert.equal(h.mission.block(h.player), true);
+    assert.ok(Math.abs(h.player.position.y - 0.60) < 1e-6);
+    assert.equal(h.player.velocity.y, 0);
+    assert.equal(h.player.grounded, true);
+
+    // Cannot walk through the 1.52 m plinth face from the 0.60 m step (0.60 < 1.52 - 0.30).
+    const plinthEdge = localToWorld(0, 1.70);
+    h.movePlayer(plinthEdge.x, plinthEdge.z, 0.60);
+    h.player.velocity.set(0, 0, 0);
+    assert.equal(h.mission.block(h.player), true);
+    const pdx = h.player.position.x - MS_POS.x;
+    const pdz = h.player.position.z - MS_POS.z;
+    const pushedLz = pdx * Math.sin(MS_POS.yaw) + pdz * Math.cos(MS_POS.yaw);
+    assert.ok(pushedLz >= 1.82 + 0.32 - 1e-6, `expected plinth face push >= 2.14, got ${pushedLz}`);
+
+    // Rising jump near the 1.52 m lip is NOT pushed out or clamped down early.
+    const ledge = localToWorld(0, 1.40);
+    h.movePlayer(ledge.x, ledge.z, 1.30);
+    h.player.velocity.set(0, 2.0, 0);
+    assert.equal(h.mission.block(h.player), false);
+    assert.ok(Math.abs(h.player.position.y - 1.30) < 1e-6);
+
+    // Descending onto the 1.52 m plinth clamps y, zeroes negative vy, sets grounded, and syncs capsule/group/hero.
+    h.movePlayer(ledge.x, ledge.z, 1.48);
+    h.player.velocity.set(0, -0.5, 0);
+    h.player.grounded = false;
+    assert.equal(h.mission.block(h.player), true);
+    assert.ok(Math.abs(h.player.position.y - 1.52) < 1e-6);
+    assert.equal(h.player.velocity.y, 0);
+    assert.equal(h.player.grounded, true);
+    assert.ok(Math.abs(h.player.capsule.start.y - (1.52 + 0.32)) < 1e-6);
+    assert.ok(Math.abs(h.player.capsule.end.y - (1.52 + 1.75 - 0.32)) < 1e-6);
+    assert.ok(Math.abs(h.player.group.position.y - 1.52) < 1e-6);
+    assert.ok(Math.abs(h.mission.hero.group.position.y - 1.52) < 1e-6);
+
+    // Front plinth ledge (z = 1.40, outside narrowed wall maxZ + r = 1.21) is freely walkable.
+    h.player.velocity.set(0, 0, 0);
+    assert.equal(h.mission.block(h.player), false);
+
+    // Jump onto 2.12 m upper tier (with central opening < 30% intact).
+    h.mural.intactCount = Math.floor(h.mural.total * 0.25);
+    const upper = localToWorld(0, 0.20);
+    h.movePlayer(upper.x, upper.z, 2.05);
+    h.player.velocity.set(0, -0.4, 0);
+    h.player.grounded = false;
+    assert.equal(h.mission.block(h.player), true);
+    assert.ok(Math.abs(h.player.position.y - 2.12) < 1e-6);
+    assert.equal(h.player.velocity.y, 0);
+    assert.equal(h.player.grounded, true);
+    assert.ok(Math.abs(h.player.capsule.start.y - (2.12 + 0.32)) < 1e-6);
+    assert.ok(Math.abs(h.mission.hero.group.position.y - 2.12) < 1e-6);
+  } finally {
+    h.dispose();
   }
 });

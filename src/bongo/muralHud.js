@@ -136,6 +136,80 @@ body.hud-hidden #${HUD_ROOT_ID} { display: none !important; }
   touch-action: none;
   user-select: none;
 }
+body.touch-device.excavator-driving #touch-controls .touch-actions,
+body.touch-device.excavator-driving #touch-controls .touch-look-hint {
+  display: none !important;
+}
+body.touch-device #${HUD_ROOT_ID} {
+  gap: 5px;
+}
+body.touch-device #${HUD_ROOT_ID} .mural-hud__card {
+  gap: 7px;
+  padding: 4px 9px;
+  font-size: 10px;
+}
+body.touch-device #${HUD_ROOT_ID} .mural-hud__bar {
+  width: 72px;
+  height: 5px;
+}
+body.touch-device #${HUD_ROOT_ID} .mural-hud__prompt {
+  padding: 4px 9px;
+  font-size: 10px;
+}
+body.touch-device #${HUD_ROOT_ID} .mural-hud__prompt kbd {
+  margin-right: 4px;
+  padding: 1px 4px;
+  font-size: 9px;
+}
+body.touch-device #${HUD_ROOT_ID} .mural-hud__tools {
+  gap: 4px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+body.touch-device #${HUD_ROOT_ID} .mural-hud__tool {
+  padding: 4px 8px;
+  font-size: 10px;
+}
+body.touch-device #${HUD_ROOT_ID} .mural-hud__tool kbd {
+  display: none;
+}
+body.touch-device #${HUD_ROOT_ID} .mural-hud__touch {
+  right: max(12px, env(safe-area-inset-right));
+  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 206px);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  max-width: calc(100vw - 160px);
+}
+@media (orientation: portrait) {
+  body.touch-device #${HUD_ROOT_ID} {
+    top: calc(max(7px, env(safe-area-inset-top)) + 178px);
+    left: 10px;
+    right: 10px;
+    gap: 4px;
+  }
+  body.touch-device #${HUD_ROOT_ID} .mural-hud__card {
+    padding: 4px 8px;
+    font-size: 10px;
+  }
+  body.touch-device #${HUD_ROOT_ID} .mural-hud__tool {
+    padding: 4px 8px;
+    font-size: 10px;
+  }
+  body.touch-device #${HUD_ROOT_ID} .mural-hud__touch {
+    right: max(12px, env(safe-area-inset-right));
+    bottom: calc(max(18px, env(safe-area-inset-bottom)) + 236px);
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+    max-width: min(210px, 56vw);
+  }
+  body.touch-device #${HUD_ROOT_ID} .mural-hud__touch-btn {
+    min-width: 50px;
+    padding: 8px 10px;
+    font-size: 10px;
+  }
+}
 `;
 
 function injectStyles(doc) {
@@ -157,6 +231,7 @@ export function createMuralHud({
   onCycleTool = null,
   onUseChange = null,
   onSmash = null,
+  onBoomAdjust = null,
   onExitExcavator = null,
   onReset = null,
 } = {}) {
@@ -173,6 +248,7 @@ export function createMuralHud({
         nearExcavator: false,
         inExcavator: false,
         boomDeg: 7,
+        highRipReady: false,
       },
       sync(next = {}) {
         Object.assign(this.state, next);
@@ -243,6 +319,7 @@ export function createMuralHud({
 
   let touchBar = null;
   let excavTouchBar = null;
+  let smashBtn = null;
   if (touch) {
     touchBar = el('div', 'mural-hud__touch');
     touchBar.hidden = true;
@@ -274,7 +351,25 @@ export function createMuralHud({
     excavTouchBar = el('div', 'mural-hud__touch mural-hud__touch--excavator');
     excavTouchBar.hidden = true;
 
-    const smashBtn = el('button', 'mural-hud__touch-btn');
+    const boomDownBtn = el('button', 'mural-hud__touch-btn');
+    boomDownBtn.type = 'button';
+    boomDownBtn.dataset.muralAction = 'boom-down';
+    boomDownBtn.textContent = 'BOOM -';
+    listen(boomDownBtn, 'pointerdown', (e) => { e.preventDefault(); onBoomAdjust?.(-1); });
+    listen(boomDownBtn, 'pointerup', () => onBoomAdjust?.(0));
+    listen(boomDownBtn, 'pointercancel', () => onBoomAdjust?.(0));
+    listen(boomDownBtn, 'pointerleave', () => onBoomAdjust?.(0));
+
+    const boomUpBtn = el('button', 'mural-hud__touch-btn');
+    boomUpBtn.type = 'button';
+    boomUpBtn.dataset.muralAction = 'boom-up';
+    boomUpBtn.textContent = 'BOOM +';
+    listen(boomUpBtn, 'pointerdown', (e) => { e.preventDefault(); onBoomAdjust?.(1); });
+    listen(boomUpBtn, 'pointerup', () => onBoomAdjust?.(0));
+    listen(boomUpBtn, 'pointercancel', () => onBoomAdjust?.(0));
+    listen(boomUpBtn, 'pointerleave', () => onBoomAdjust?.(0));
+
+    smashBtn = el('button', 'mural-hud__touch-btn');
     smashBtn.type = 'button';
     smashBtn.dataset.muralAction = 'smash';
     smashBtn.textContent = 'SMASH';
@@ -286,7 +381,7 @@ export function createMuralHud({
     exitBtn.textContent = 'EXIT';
     listen(exitBtn, 'click', (e) => { e.preventDefault(); onExitExcavator?.(); });
 
-    excavTouchBar.append(smashBtn, exitBtn);
+    excavTouchBar.append(boomDownBtn, boomUpBtn, smashBtn, exitBtn);
     root.appendChild(excavTouchBar);
   }
 
@@ -300,6 +395,7 @@ export function createMuralHud({
     promptMode: '',
     promptCopy: '',
     inExcavator: null,
+    highRipReady: null,
   };
 
   function sync({
@@ -311,11 +407,13 @@ export function createMuralHud({
     nearExcavator = false,
     inExcavator = false,
     boomDeg = 7,
+    highRipReady = false,
   } = {}) {
     const show = Boolean(visible);
     const clampedPct = Math.max(0, Math.min(100, Math.round(intactPercent)));
     const isUnlocked = Boolean(unlocked);
     const isExcav = Boolean(inExcavator);
+    const isHigh = Boolean(highRipReady);
     const safeBoomDeg = Number.isFinite(boomDeg) ? Math.round(boomDeg) : 7;
 
     let promptMode = '';
@@ -325,7 +423,7 @@ export function createMuralHud({
       promptMode = 'excavator-active';
       keyText = touch ? 'EXIT' : 'E';
       msgText = touch
-        ? `Excavator · Boom ${safeBoomDeg}° · Move · Aim · SMASH`
+        ? `Excavator · Boom ${safeBoomDeg}° · Move · Aim · ${isHigh ? 'HIGH' : 'SMASH'}`
         : `Exit · Boom ${safeBoomDeg}° · WASD Drive · Mouse Aim · Space/Click SMASH`;
     } else if (show && nearExcavator) {
       promptMode = 'excavator-board';
@@ -359,6 +457,10 @@ export function createMuralHud({
     if (last.inExcavator !== isExcav) {
       last.inExcavator = isExcav;
       toolsRow.hidden = isExcav;
+    }
+    if (last.highRipReady !== isHigh) {
+      last.highRipReady = isHigh;
+      if (smashBtn) smashBtn.textContent = isHigh ? 'HIGH' : 'SMASH';
     }
     if (last.unlocked !== isUnlocked || last.activeTool !== activeTool) {
       last.unlocked = isUnlocked;

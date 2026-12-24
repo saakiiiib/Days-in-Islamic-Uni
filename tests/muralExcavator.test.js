@@ -7,6 +7,8 @@ import {
   MURAL_FRONT,
   EXCAV_PITCH_MIN,
   EXCAV_PITCH_MAX,
+  EXCAV_BOOM_ADJUST_RATE,
+  EXCAVATOR_REACH,
   EXCAVATOR_START_POS,
   EXCAVATOR_BOARD_RADIUS,
   EXCAVATOR_SHATTER_PARAMS,
@@ -417,4 +419,100 @@ test('Step 8A source check: voronoiMural.ts keeps intact wallMesh shadow while g
   assert.match(src, /this\.wallMesh\.castShadow\s*=\s*true;/);
   assert.match(src, /m\.castShadow\s*=\s*this\.dynamicChunkCastShadow;/);
   assert.match(src, /mesh\.castShadow\s*=\s*this\.dynamicChunkCastShadow;/);
+});
+
+test('Playtest Fix 1c: phone excavator BOOM +/- touch controls span -0.4..1.0 rad and stand-off fallback hits low/high targets without double-hit', async () => {
+  const probedHeights = [];
+  const h = createHarness({
+    startPos: { x: EXCAVATOR_START_POS.x + 2.0, y: 0, z: EXCAVATOR_START_POS.z },
+    withHero: true,
+    touch: true,
+    raycastImpl: (raycaster, maxDist) => {
+      probedHeights.push(raycaster.ray.origin.y);
+      const t = (MURAL_FRONT.x - raycaster.ray.origin.x) / (raycaster.ray.direction.x || -1e-6);
+      if (t <= 0 || t > maxDist) return null;
+      const point = raycaster.ray.origin.clone().addScaledVector(raycaster.ray.direction, t);
+      if (point.y < 1.2 || point.y > 10.5) return null;
+      return { distance: t, point, object: null };
+    },
+  });
+  try {
+    await h.mission.load();
+    assert.equal(h.mission.tryInteract(), true);
+    assert.equal(typeof h.mission.hud.opts.onBoomAdjust, 'function');
+
+    // Touch swipe pitch sensitivity (0.0052) spans full -0.4..1.0 rad range cleanly.
+    const startPitch = h.mission.excavatorAimPitch;
+    h.mission.applyExcavatorLook({ dx: 0, dy: -50 });
+    assert.ok(Math.abs(h.mission.excavatorAimPitch - (startPitch + 50 * 0.0052)) < 1e-6);
+
+    // Hold BOOM + to raise to EXCAV_PITCH_MAX (1.0 rad) and verify highRipReady toggles on.
+    h.mission.hud.opts.onBoomAdjust(1);
+    for (let i = 0; i < 20; i++) h.mission.update(0.08);
+    assert.equal(h.mission.excavatorAimPitch, EXCAV_PITCH_MAX);
+    assert.equal(h.mission.hud.state.highRipReady, true);
+
+    // Hold BOOM - to lower to EXCAV_PITCH_MIN (-0.4 rad) and verify highRipReady toggles off.
+    h.mission.hud.opts.onBoomAdjust(-1);
+    for (let i = 0; i < 25; i++) h.mission.update(0.08);
+    assert.equal(h.mission.excavatorAimPitch, EXCAV_PITCH_MIN);
+    assert.equal(h.mission.hud.state.highRipReady, false);
+    h.mission.hud.opts.onBoomAdjust(0);
+    const heldPitch = h.mission.excavatorAimPitch;
+    h.mission.update(0.1);
+    assert.equal(h.mission.excavatorAimPitch, heldPitch);
+    assert.ok(EXCAV_BOOM_ADJUST_RATE > 0 && EXCAVATOR_REACH === 8.5);
+
+    // Simulate Bucket_Tip_Socket sweep missing during stand-off attacks (override beco.update).
+    h.mission.excavator.root.position.set(MURAL_FRONT.x + 6.5, 0.015, MURAL_FRONT.z);
+    h.mission.excavator.yaw = -Math.PI / 2;
+    h.mission.exitExcavator({ teleportToExit: false, notify: false });
+    h.mission.excavator.hydraulics.turretYaw = 0;
+    h.movePlayer(h.mission.excavator.root.position.x, h.mission.excavator.root.position.z);
+    assert.equal(h.mission.tryInteract(), true);
+
+    const origUpdate = h.mission.excavator.update.bind(h.mission.excavator);
+    let fakeElapsed = 0;
+    h.mission.excavator.update = (dt, input, targets) => {
+      void input;
+      void targets;
+      if (h.mission.excavator.attack.active) {
+        fakeElapsed += dt;
+        if (fakeElapsed >= 1.6) {
+          h.mission.excavator.attack.active = false;
+          fakeElapsed = 0;
+        }
+      } else {
+        fakeElapsed = 0;
+      }
+    };
+
+    // High-reach fallback smash at pitch = 1.0 rad hits upper mural via aim-ray peak fallback.
+    h.mission.applyExcavatorLook({ dx: 0, dy: -1000 });
+    assert.equal(h.mission.excavatorAimPitch, EXCAV_PITCH_MAX);
+    assert.equal(h.mission.triggerExcavatorSmash(), true);
+    assert.equal(h.calls.shatterAt.length, 0);
+    for (let i = 0; i < 20; i++) h.mission.update(0.1);
+    assert.equal(h.calls.shatterAt.length, 1);
+    assert.equal(h.calls.shatterAt[0].radiusM, EXCAVATOR_HIGH_RIP_SHATTER_PARAMS.radiusM);
+    assert.ok(h.calls.shatterAt[0].point.y > 5.0);
+
+    // Low fallback smash at pitch = -0.4 rad hits lower mural.
+    h.mission.applyExcavatorLook({ dx: 0, dy: 1000 });
+    assert.equal(h.mission.excavatorAimPitch, EXCAV_PITCH_MIN);
+    assert.equal(h.mission.triggerExcavatorSmash(), true);
+    for (let i = 0; i < 20; i++) h.mission.update(0.1);
+    assert.equal(h.calls.shatterAt.length, 2);
+    assert.equal(h.calls.shatterAt[1].radiusM, EXCAVATOR_SHATTER_PARAMS.radiusM);
+    assert.ok(h.calls.shatterAt[1].point.y < 3.5);
+    assert.ok(probedHeights.length >= 2);
+
+    // Restore original mock update (fires onBucketImpact directly): no double-hit on peak.
+    h.mission.excavator.update = origUpdate;
+    assert.equal(h.mission.triggerExcavatorSmash(), true);
+    for (let i = 0; i < 12; i++) h.mission.update(0.1);
+    assert.equal(h.calls.shatterAt.length, 3);
+  } finally {
+    h.dispose();
+  }
 });
