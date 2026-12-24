@@ -590,8 +590,13 @@ test('Playtest Fix 1a: player.group stays hidden while hero is active after dism
     assert.equal(h.mission.hero.group.visible, true);
 
     // Simulate orphaned previous player group left in scene after setCharacterType swap.
-    const oldGroup = h.player.group;
+    const oldGroup = new THREE.Group();
     oldGroup.name = 'HujurStudent';
+    oldGroup.visible = true;
+    h.scene.add(oldGroup);
+    h.player.group = oldGroup;
+    h.mission.syncHeroVisibility();
+    assert.equal(oldGroup.visible, false);
     oldGroup.visible = true;
     const replacementGroup = new THREE.Group();
     replacementGroup.name = 'NiqabStudent';

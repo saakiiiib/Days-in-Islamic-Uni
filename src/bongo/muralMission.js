@@ -1592,16 +1592,29 @@ export function createMuralMission({
 
     // 1. Mural steps & plinth tiers: vertical support (auto-step / jump landing) + horizontal push-out below lip.
     if (pos.y < WALL_BLOCK_MAX_Y) {
+      const openingAllowed = getIntactFraction() < WALL_OPENING_FRACTION;
       let { lx, lz } = worldToLocal(pos.x, pos.z, msPos.x, msPos.z, msCos, msSin);
       let supported = false;
       for (const tier of MURAL_TIERS) {
         if (pos.y < tier.y - STEP_UP_TOLERANCE) {
-          const push = resolvePushOutOfBox(lx, lz, tier.minX - r, tier.maxX + r, tier.minZ - r, tier.maxZ + r);
-          if (push) {
-            const { dwx, dwz } = localDeltaToWorld(push.dlx, push.dlz, msCos, msSin);
-            applyPushToPlayer(player, dwx, dwz, hero);
-            moved = true;
-            ({ lx, lz } = worldToLocal(pos.x, pos.z, msPos.x, msPos.z, msCos, msSin));
+          const tierBoxes =
+            tier.y === 2.12 && openingAllowed
+              ? [
+                  [tier.minX - r, -WALL_OPENING_HALF_W + r, tier.minZ - r, tier.maxZ + r],
+                  [WALL_OPENING_HALF_W - r, tier.maxX + r, tier.minZ - r, tier.maxZ + r],
+                ]
+              : [
+                  [tier.minX - r, tier.maxX + r, tier.minZ - r, tier.maxZ + r],
+                ];
+          for (const [minX, maxX, minZ, maxZ] of tierBoxes) {
+            const push = resolvePushOutOfBox(lx, lz, minX, maxX, minZ, maxZ);
+            if (push) {
+              const { dwx, dwz } = localDeltaToWorld(push.dlx, push.dlz, msCos, msSin);
+              applyPushToPlayer(player, dwx, dwz, hero);
+              moved = true;
+              ({ lx, lz } = worldToLocal(pos.x, pos.z, msPos.x, msPos.z, msCos, msSin));
+              break;
+            }
           }
           continue;
         }
@@ -1624,7 +1637,6 @@ export function createMuralMission({
       }
 
       // 2. Narrowed portrait-wall OBB so the 1.52 m front plinth ledge stays walkable (opening allowed < 30% intact).
-      const openingAllowed = getIntactFraction() < WALL_OPENING_FRACTION;
       const wallBoxes = openingAllowed
         ? [
             [WALL_LOCAL_MIN_X - r, -WALL_OPENING_HALF_W + r, WALL_LOCAL_MIN_Z - r, WALL_LOCAL_MAX_Z + r],
