@@ -1,6 +1,14 @@
 import { buildingPalette } from '../world/appearance.js';
 import { isWalking } from '../world/roads.js';
-const GREEN = { forest: '#587b58', wood: '#587b58', orchard: '#829c63', garden: '#74985f', park: '#87a777', pitch: '#b3bc88' };
+const GREEN = { forest: '#1d3c2b', wood: '#1d3c2b', orchard: '#2a5637', garden: '#2f613d', park: '#346d46', pitch: '#3e804b' };
+const BUILDING_MAP_COLORS = Object.freeze({
+  academic: '#d4b26f',
+  residential: '#c17459',
+  civic: '#73a8ab',
+  worship: '#62ba93',
+  construction: '#968673',
+  unclassified: '#bdb69c',
+});
 const CARDINALS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 
 /** Camera/player look direction is (-sin(yaw), -cos(yaw)); -Z is North (0°), +X is East (90°). */
@@ -60,44 +68,56 @@ export class Minimap {
   paintBase() {
     const g = this.base.getContext('2d'), b = this.data.bounds;
     const sx = this.base.width / (b.maxX - b.minX), sz = this.base.height / (b.maxZ - b.minZ);
-    g.fillStyle = '#a7b28b'; g.fillRect(0, 0, this.base.width, this.base.height);
-    const draw = (polygons, color, stroke) => {
-      if (!polygons?.length) return;
+    g.fillStyle = '#182c26'; g.fillRect(0, 0, this.base.width, this.base.height);
+    const trace = (polygons) => {
       g.beginPath();
       for (const polygon of polygons) for (const ring of polygon) {
         ring.forEach(([x, z], i) => { const u = (x - b.minX) * sx, v = (z - b.minZ) * sz; i ? g.lineTo(u, v) : g.moveTo(u, v); });
         g.closePath();
       }
-      g.fillStyle = color; g.fill('evenodd');
-      if (stroke) { g.strokeStyle = stroke; g.lineWidth = 1.2; g.stroke(); }
     };
-    draw(this.data.campus.polygons, '#b2bf93', '#dfb65c');
-    for (const green of this.data.greens) draw(green.polygons, GREEN[green.kind] || '#a4b980');
-    for (const water of this.data.water) draw(water.polygons, '#559b9f', '#377e82');
-    for (const road of this.data.roads.filter(isWalking)) draw(road.polygons, '#ddcba5');
-    for (const road of this.data.roads.filter(r => !isWalking(r))) draw(road.polygons, '#475253');
-    for (const bridge of this.data.bridges) draw(bridge.polygons, '#e0c68b');
-    for (const building of this.data.buildings) draw(building.polygons, buildingPalette(building).map, '#596052');
-    g.fillStyle = '#547447';
-    for (const tree of this.data.trees) { g.beginPath(); g.arc((tree.x - b.minX) * sx, (tree.z - b.minZ) * sz, 4, 0, Math.PI * 2); g.fill(); }
+    const draw = (polygons, color, stroke, lineWidth = 1.2) => {
+      if (!polygons?.length) return;
+      trace(polygons);
+      g.fillStyle = color; g.fill('evenodd');
+      if (stroke) { g.strokeStyle = stroke; g.lineWidth = lineWidth; g.stroke(); }
+    };
+    draw(this.data.campus.polygons, '#244734', '#eab859', 2.2);
+    for (const green of this.data.greens) {
+      draw(green.polygons, GREEN[green.kind] || '#2d5b3b', green.kind === 'pitch' ? '#63a96f' : null, 1.4);
+    }
+    for (const water of this.data.water) draw(water.polygons, '#236f8a', '#48a7c4', 1.4);
+    for (const road of this.data.roads.filter(isWalking)) draw(road.polygons, '#9e9376');
+    const asphaltRoads = this.data.roads.filter(r => !isWalking(r));
+    g.strokeStyle = '#101d1a'; g.lineWidth = 3.2; g.lineJoin = 'round';
+    for (const road of asphaltRoads) { if (road.polygons?.length) { trace(road.polygons); g.stroke(); } }
+    for (const road of asphaltRoads) draw(road.polygons, '#4e5e60');
+    for (const bridge of this.data.bridges) draw(bridge.polygons, '#c9b07a', '#6d5a35', 1.2);
+    for (const building of this.data.buildings) {
+      const kind = buildingPalette(building).kind;
+      draw(building.polygons, BUILDING_MAP_COLORS[kind] ?? BUILDING_MAP_COLORS.unclassified, '#14241e', 1.3);
+    }
+    g.fillStyle = '#3d7846';
+    for (const tree of this.data.trees) { g.beginPath(); g.arc((tree.x - b.minX) * sx, (tree.z - b.minZ) * sz, 3.8, 0, Math.PI * 2); g.fill(); }
   }
   draw(position, yaw, { van, vans, shuttles = [], ambulance = null, pedestrians = [], driving = false } = {}) {
     const g = this.ctx, b = this.data.bounds, n = this.size, half = this.span / 2;
     const sx = this.base.width / (b.maxX - b.minX), sz = this.base.height / (b.maxZ - b.minZ);
-    g.fillStyle = '#b9c49b'; g.fillRect(0, 0, n, n);
+    g.fillStyle = '#182c26'; g.fillRect(0, 0, n, n);
     // Keep the map north-up: negative world Z always points toward the top.
     g.drawImage(this.base, (position.x - half - b.minX) * sx, (position.z - half - b.minZ) * sz,
       this.span * sx, this.span * sz, 0, 0, n, n);
-    g.strokeStyle = '#244b3e12'; g.lineWidth = 1;
+    g.strokeStyle = '#e8eed61e'; g.lineWidth = 1;
     for (let p = n / 4; p < n; p += n / 4) { g.beginPath(); g.moveTo(p, 0); g.lineTo(p, n); g.moveTo(0, p); g.lineTo(n, p); g.stroke(); }
     const gate = mapToMinimap([this.data.spawn.x, this.data.spawn.z], position, this.span, n);
     if (gate.x > 15 && gate.x < n - 15 && gate.y > 15 && gate.y < n - 15) {
-      g.strokeStyle = '#244b3e'; g.lineWidth = 1.5; g.strokeRect(gate.x - 4, gate.y - 4, 8, 8);
+      g.fillStyle = '#142d25cc'; g.fillRect(gate.x - 4.5, gate.y - 4.5, 9, 9);
+      g.strokeStyle = '#eab859'; g.lineWidth = 1.8; g.strokeRect(gate.x - 4.5, gate.y - 4.5, 9, 9);
     }
     for (const pedestrian of pedestrians) {
       const p = mapToMinimap([pedestrian.position.x, pedestrian.position.z], position, this.span, n);
       if (p.x < 3 || p.y < 3 || p.x > n - 3 || p.y > n - 3) continue;
-      g.fillStyle = pedestrian.health < 75 ? '#a45532' : '#315356'; g.beginPath(); g.arc(p.x, p.y, 2, 0, Math.PI * 2); g.fill();
+      g.fillStyle = pedestrian.health < 75 ? '#ff8a5b' : '#dceee3'; g.beginPath(); g.arc(p.x, p.y, 2.2, 0, Math.PI * 2); g.fill();
     }
     for (const marker of vans ?? (van ? [van] : [])) {
       if (driving && marker === van) continue;
@@ -127,8 +147,8 @@ export class Minimap {
       }
     }
     g.save(); g.translate(n / 2, n / 2); g.rotate(-yaw);
-    g.shadowColor = '#182c2560'; g.shadowBlur = 7;
+    g.shadowColor = '#07140fa8'; g.shadowBlur = 7;
     g.beginPath(); g.moveTo(0, -10); g.lineTo(7, 8); g.lineTo(0, 4); g.lineTo(-7, 8); g.closePath();
-    g.fillStyle = driving ? '#b4ecb4' : '#f4c064'; g.fill(); g.shadowBlur = 0; g.strokeStyle = '#20382c'; g.lineWidth = 2; g.stroke(); g.restore();
+    g.fillStyle = driving ? '#9ef0a5' : '#f4c064'; g.fill(); g.shadowBlur = 0; g.strokeStyle = '#10211b'; g.lineWidth = 2.2; g.stroke(); g.restore();
   }
 }
