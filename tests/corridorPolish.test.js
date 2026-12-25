@@ -17,6 +17,8 @@ import {
   MAIN_GATE_PLASTER_MIN_ROUGHNESS,
   MAIN_GATE_SIGN_EMISSIVE_DAY,
   MAIN_GATE_SIGN_Z_OFFSET,
+  MAIN_GATE_WINDOW_GLASS_Z_OFFSET,
+  MAIN_GATE_WINDOW_GRILLE_Z_OFFSET,
   MAIN_GATE_SURROUNDINGS_GLB_RELATIVE_PATH,
   DIANA_CHATTAR_GLB_RELATIVE_PATH,
   applyGlbPolishRules,
@@ -77,6 +79,11 @@ function makeMockMainGateGltf() {
   scene.add(makeMesh('COL_pillar_VR_in'));
   scene.add(makeMesh('VehArch_L_Col_01'));
   scene.add(makeMesh('Floodlight_L_Bulb', { emissiveIntensity: 2.5 }));
+  const leftGlass = makeMesh('Center_WinGlass_-1.3_1.15', { x: -1.3, y: 1.62, z: -1.18 });
+  leftGlass.material.name = 'Gate_WindowGlass';
+  leftGlass.material.side = THREE.DoubleSide;
+  scene.add(leftGlass);
+  scene.add(makeMesh('Center_WinGrilleV_-1.3_1.15_0.00', { x: -1.3, y: 1.62, z: -1.205 }));
   return { scene, animations: [] };
 }
 
@@ -230,6 +237,15 @@ test('applyGlbPolishRules hides COL_*/mural decks, shifts Diana_Island1_Lawn, ga
   assert.equal(mg.scene.getObjectByName('COL_pillar_VR_in').visible, false);
   assert.equal(mg.scene.getObjectByName('VehArch_L_Col_01').castShadow, true);
   assert.equal(mg.scene.getObjectByName('Floodlight_L_Bulb').material.emissiveIntensity, 0.85);
+  const leftGlass = mg.scene.getObjectByName('Center_WinGlass_-1.3_1.15');
+  const leftGrille = mg.scene.getObjectByName('Center_WinGrilleV_-1.3_1.15_0.00');
+  assert.ok(Math.abs(leftGlass.position.z - (-1.18 - MAIN_GATE_WINDOW_GLASS_Z_OFFSET)) < 1e-6);
+  assert.ok(Math.abs(leftGrille.position.z - (-1.205 - MAIN_GATE_WINDOW_GRILLE_Z_OFFSET)) < 1e-6);
+  assert.equal(leftGlass.receiveShadow, false);
+  assert.equal(leftGlass.material.side, THREE.FrontSide);
+  assert.equal(leftGlass.material.polygonOffset, true);
+  applyGlbPolishRules('main-gate', mg.scene, CORRIDOR_PERF_PRESETS.desktop);
+  assert.ok(Math.abs(leftGlass.position.z - (-1.18 - MAIN_GATE_WINDOW_GLASS_Z_OFFSET)) < 1e-6);
 
   const surrStats = applyGlbPolishRules('main-gate-surroundings', surr.scene, CORRIDOR_PERF_PRESETS.desktop);
   assert.equal(surrStats.hiddenCount, 2);
@@ -484,8 +500,8 @@ test('In-flight dispose releases late-arriving GLBs and restores backed-up mater
   const [r1, r2] = await Promise.all([gateP, dianaP]);
   assert.equal(r1.status, 'disposed');
   assert.equal(r2.status, 'disposed');
-  assert.equal(disposedLateGeos, 23, 'every late-arriving geometry disposed');
-  assert.equal(disposedLateMats, 23, 'every late-arriving material disposed');
+  assert.equal(disposedLateGeos, 25, 'every late-arriving geometry disposed');
+  assert.equal(disposedLateMats, 25, 'every late-arriving material disposed');
   assert.equal(polish.glbMainGateGroup.children.length, 0);
   assert.equal(polish.glbDianaGroup.children.length, 0);
 });

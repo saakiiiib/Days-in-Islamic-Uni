@@ -1,6 +1,7 @@
 import { Raycaster, Vector3 } from 'three';
 
 export const rectanglesOverlap = (a, b, gap = 6) => a.left < b.right + gap && a.right + gap > b.left && a.top < b.bottom + gap && a.bottom + gap > b.top;
+export const LABEL_NEAR_HIDE_M = 18;
 
 /** Pure selection/layout is also used by the tests; all names come from map metadata. */
 export function selectLabels(anchors, camera, player, { width, height, inspection = false, avoid = [], occluded = () => false } = {}) {
@@ -9,6 +10,7 @@ export function selectLabels(anchors, camera, player, { width, height, inspectio
   for (const anchor of anchors) {
     const distance = Math.hypot(anchor.x - player.x, anchor.z - player.z);
     if (!inspection && distance > 300) continue;
+    if (!inspection && distance < LABEL_NEAR_HIDE_M) continue;
     const world = new Vector3(anchor.x, anchor.y, anchor.z);
     if (world.clone().sub(camera.position).dot(forward) <= 0) continue;
     const p = world.clone().project(camera);

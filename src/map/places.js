@@ -24,7 +24,11 @@ export function interiorAnchor(polygons) {
   return null;
 }
 
-export function deduplicatePlaces(places, radius = 80) {
+export const PLACE_DEDUP_RADIUS_M = 100;
+export const DIANA_CHATTAR_FOCUS = Object.freeze({ x: 262.0, y: 3.5, z: -59.81 });
+export const DIANA_CHATTAR_INSPECTION = Object.freeze({ distance: 118, pitch: 0.84 });
+
+export function deduplicatePlaces(places, radius = PLACE_DEDUP_RADIUS_M) {
   const output = [];
   for (const place of places) {
     const existing = output.find(p => p.name.toLowerCase() === place.name.toLowerCase() && Math.hypot(p.x - place.x, p.z - place.z) < radius);
@@ -32,6 +36,30 @@ export function deduplicatePlaces(places, radius = 80) {
     else output.push({ ...place, sourceIds: [...place.sourceIds] });
   }
   return output;
+}
+
+export function isDianaChattarPlace(place) {
+  const text = `${place?.name ?? ''} ${place?.displayName ?? ''} ${place?.names?.en ?? ''} ${place?.names?.bn ?? ''}`;
+  return /diana\s*chattar|ডায়না চত্বর/i.test(text);
+}
+
+/** Keep both OSM island IDs searchable, but aim labels/Find at the east D-end plaza. */
+export function applyCanonicalPlaceFocus(places) {
+  return places.map(place => {
+    if (!isDianaChattarPlace(place)) return place;
+    return { ...place, x: DIANA_CHATTAR_FOCUS.x, y: DIANA_CHATTAR_FOCUS.y, z: DIANA_CHATTAR_FOCUS.z };
+  });
+}
+
+export function inspectionFocusForPlace(place) {
+  const diana = isDianaChattarPlace(place);
+  return {
+    x: place.x,
+    y: Math.max(0, (place.y ?? 3.5) - 3.5),
+    z: place.z,
+    distance: diana ? DIANA_CHATTAR_INSPECTION.distance : 160,
+    pitch: diana ? DIANA_CHATTAR_INSPECTION.pitch : null,
+  };
 }
 
 export function buildPlaceMetadata(map, nodes, positions) {
@@ -69,5 +97,5 @@ export function buildPlaceMetadata(map, nodes, positions) {
       buildingOsmType: type === 'buildings' ? feature.osmType : null,
       buildingId: type === 'buildings' ? feature.id : null, x: point[0], y: (type === 'buildings' ? feature.height : 0) + 3.5, z: point[1] });
   }
-  return { entrances, places: enrichPlaceNames(deduplicatePlaces(places)) };
+  return { entrances, places: applyCanonicalPlaceFocus(enrichPlaceNames(deduplicatePlaces(places))) };
 }

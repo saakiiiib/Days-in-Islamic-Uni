@@ -21,6 +21,7 @@ import { createWorldAssetPipeline } from './world/assets.js';
 import { loadCampusPreparation, requestCampusPreparation } from './world/prepared.js';
 import { CAMPUS_MAP_SHA256, CAMPUS_MAP_BYTES } from './generated/campus-source.js';
 import { MAIN_GATE_CONFIG } from './world/mainGate.js';
+import { inspectionFocusForPlace } from './map/places.js';
 import { CampusVisibility } from './activity/visibility.js';
 import { GateMenuCamera, CameraHandoff } from './ui/gateCamera.js';
 import { createMuralMission } from './bongo/muralMission.js';
@@ -547,8 +548,11 @@ async function initialize() {
     landmarkPhotoCard = mountLandmarkPhotoCard({ parent: $('app') });
     placeSearch = mountPlaceSearch({ places: mapData.places, parent: $('app'), onSelect: place => {
       input.clear(); inspection.clear();
-      inspection.target.set(place.x, Math.max(0, place.y - 3.5), place.z);
-      inspection.distance = 160; inspection.adjusted = true; inspection.apply();
+      const focus = inspectionFocusForPlace(place);
+      inspection.target.set(focus.x, focus.y, focus.z);
+      inspection.distance = focus.distance;
+      if (focus.pitch != null) inspection.pitch = focus.pitch;
+      inspection.adjusted = true; inspection.apply();
       setPlaceSearchVisible(false); canvas.focus({ preventScroll: true }); labels.elapsed = 1;
       landmarkPhotoCard?.hide();
       hud.toast(place.displayName ?? place.name, 4000);
