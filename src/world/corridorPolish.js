@@ -15,6 +15,9 @@ export const DIANA_CHATTAR_GROUND_PATTERN = /Asphalt|Lawn|Grass|Walkway|Dropoff/
 export const MAIN_GATE_SIGN_DECAL_PATTERN = /^(Center_SignFront|Center_PlaquePhoto)$/i;
 export const MAIN_GATE_SIGN_Z_OFFSET = 0.015;
 export const MAIN_GATE_SIGN_EMISSIVE_DAY = 0.22;
+export const MAIN_GATE_PLASTER_MATERIAL_PATTERN = /^Gate_WeatheredPlaster$/i;
+export const MAIN_GATE_PLASTER_MIN_ROUGHNESS = 0.88;
+export const MAIN_GATE_PLASTER_MAX_ENV_INTENSITY = 0.25;
 export const DECORATIVE_SHADOW_SKIP_PATTERN =
   /Hedge|Bush|Shrub|Foliage|Frond|Petal|Leaf|Leaves|Grass|Lawn|Bollard|Bench|Post|Rail|Insulator|Curb|SignReveal|Flower|Blossom/i;
 
@@ -266,6 +269,16 @@ export function applyGlbPolishRules(kind, sceneRoot, preset = CORRIDOR_PERF_PRES
           else mat.emissive = new THREE.Color(0xffffff);
           mat.emissiveIntensity = MAIN_GATE_SIGN_EMISSIVE_DAY;
         }
+      }
+      if (kind === 'main-gate' && mat.isMeshStandardMaterial && MAIN_GATE_PLASTER_MATERIAL_PATTERN.test(mat.name || '')) {
+        // Keep matte plaster roughness >= 0.88 without scaling down a calibrated roughnessMap.
+        if (mat.roughnessMap) {
+          mat.roughness = 1.0;
+        } else if ((mat.roughness ?? 0) < MAIN_GATE_PLASTER_MIN_ROUGHNESS) {
+          mat.roughness = MAIN_GATE_PLASTER_MIN_ROUGHNESS;
+        }
+        mat.envMapIntensity = Math.min(mat.envMapIntensity ?? MAIN_GATE_PLASTER_MAX_ENV_INTENSITY, MAIN_GATE_PLASTER_MAX_ENV_INTENSITY);
+        mat.needsUpdate = true;
       }
     }
 
