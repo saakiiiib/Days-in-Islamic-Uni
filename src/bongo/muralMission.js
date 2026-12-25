@@ -451,6 +451,10 @@ export function createMuralMission({
   function setStaticMuralVisible(visible) {
     const staticMural = scene?.getObjectByName?.(STATIC_MURAL_NAME);
     if (staticMural) staticMural.visible = visible;
+    const legacyAnchor = scene?.getObjectByName?.('zero-point-mural-anchor');
+    if (legacyAnchor) legacyAnchor.visible = visible;
+    const legacyDecal = scene?.getObjectByName?.('zero-point-mural-decal');
+    if (legacyDecal) legacyDecal.visible = visible;
   }
 
   function getIntactFraction() {

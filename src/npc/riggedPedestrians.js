@@ -51,6 +51,102 @@ const MATERIAL_TEX_KEYS = [
   'lightMap',
 ];
 
+const HERO_OUTFIT_MATERIAL_PATTERN = /^Hero_(PanjabiCotton|KeffiyehScarf|ScarfTassel|CharcoalTrousers|Skin|HairBeard|SneakerUpper|SneakerSole|Button)$/;
+
+/**
+ * Distinct Islamic University Bangladesh outfit palettes applied to rigged pedestrians.
+ * Only named student-hero.glb materials are cloned/tinted so generic test mocks keep
+ * sharing their template materials unchanged.
+ */
+export const RIGGED_OUTFIT_PALETTES = Object.freeze([
+  Object.freeze({ panjabi: 0x264869, trousers: 0xe6dfd0, scarf: null,       showScarf: false, skin: 0xc28a62, hair: 0x1b1714, shoe: 0x2b2d34, sole: 0xd8d3c8, button: 0xd8c698 }), // Deep navy panjabi + cream pajama
+  Object.freeze({ panjabi: 0x466341, trousers: 0x2a2f36, scarf: 0xd8ccb4,   showScarf: true,  skin: 0xa87049, hair: 0x1e1915, shoe: 0x3b2c23, sole: 0xcfc8ba, button: 0xc8be9e }), // Olive kurta + cream scarf
+  Object.freeze({ panjabi: 0x7a2b36, trousers: 0xe8e1d2, scarf: null,       showScarf: false, skin: 0x99603b, hair: 0x181412, shoe: 0x23252a, sole: 0xdad5ca, button: 0xe2c78c }), // Maroon panjabi + ivory pajama
+  Object.freeze({ panjabi: 0x4d82ad, trousers: 0x202b3b, scarf: 0xedf0f2,   showScarf: true,  skin: 0xb9825a, hair: 0x221b16, shoe: 0x333942, sole: 0xe0ddd5, button: 0xdce4ea }), // Sky blue panjabi + navy trousers
+  Object.freeze({ panjabi: 0x216b6f, trousers: 0x625a4c, scarf: null,       showScarf: false, skin: 0x8d5635, hair: 0x141210, shoe: 0x2f2924, sole: 0xd2cbc0, button: 0xbfb49b }), // Deep teal panjabi + khaki trousers
+  Object.freeze({ panjabi: 0xc4943a, trousers: 0x2b2622, scarf: 0x3b3532,   showScarf: true,  skin: 0xcc9770, hair: 0x241d18, shoe: 0x423025, sole: 0xddd7cb, button: 0x5c4223 }), // Mustard ochre panjabi + dark scarf
+  Object.freeze({ panjabi: 0x4e5c6b, trousers: 0x1e2228, scarf: null,       showScarf: false, skin: 0xb07850, hair: 0x2a231e, shoe: 0x262930, sole: 0xd4d0c7, button: 0xbac4cf }), // Slate panjabi + charcoal trousers
+  Object.freeze({ panjabi: 0x608264, trousers: 0xc9bfa8, scarf: 0x2e4a34,   showScarf: true,  skin: 0xa16a43, hair: 0x1a1512, shoe: 0x493529, sole: 0xe2ddd2, button: 0xd9d2be }), // Sage green panjabi + sand trousers
+  Object.freeze({ panjabi: 0x9b4f36, trousers: 0x282b30, scarf: null,       showScarf: false, skin: 0xc78f66, hair: 0x1c1613, shoe: 0x2a2623, sole: 0xd8d2c6, button: 0xd4b995 }), // Terracotta panjabi + charcoal trousers
+  Object.freeze({ panjabi: 0x644363, trousers: 0x232d3d, scarf: 0xe0d6e0,   showScarf: true,  skin: 0x915b39, hair: 0x171412, shoe: 0x242730, sole: 0xd9d6d0, button: 0xcbb8ca }), // Dusty plum panjabi + navy trousers
+  Object.freeze({ panjabi: 0xebe4d4, trousers: 0x3a4738, scarf: 0x9e3434,   showScarf: true,  skin: 0xb57c53, hair: 0x201915, shoe: 0x3a2e25, sole: 0xdfd8c8, button: 0xcabca0 }), // Classic cream panjabi + red scarf
+  Object.freeze({ panjabi: 0x9e8969, trousers: 0x27313d, scarf: null,       showScarf: false, skin: 0xaa734b, hair: 0x2e2925, shoe: 0x312c27, sole: 0xd5cfc2, button: 0xd6c8b0 }), // Warm sand panjabi + navy trousers
+]);
+
+const DEFAULT_WALK_SPEED_SCALE_FALLBACK = RIGGED_DEFAULT_WALK_REF_SPEED;
+
+function pickOutfitIndex(agentId, instances) {
+  const used = new Set();
+  for (const inst of instances.values()) {
+    if (Number.isInteger(inst.outfitIndex)) used.add(inst.outfitIndex);
+  }
+  const base = Math.abs((Number(agentId) || 0) * 5 + 1) % RIGGED_OUTFIT_PALETTES.length;
+  for (let step = 0; step < RIGGED_OUTFIT_PALETTES.length; step++) {
+    const candidate = (base + step) % RIGGED_OUTFIT_PALETTES.length;
+    if (!used.has(candidate)) return candidate;
+  }
+  return base;
+}
+
+function applyOutfitMaterials(clonedScene, palette) {
+  const clonedBySource = new Map();
+  const ownedMaterials = [];
+  let applied = false;
+
+  clonedScene.traverse(node => {
+    if (!node.isMesh || !node.material) return;
+    const isArray = Array.isArray(node.material);
+    const list = isArray ? node.material : [node.material];
+    const nextList = list.map(srcMat => {
+      if (!srcMat?.isMeshStandardMaterial || !HERO_OUTFIT_MATERIAL_PATTERN.test(srcMat.name || '')) {
+        return srcMat;
+      }
+      applied = true;
+      if (clonedBySource.has(srcMat)) return clonedBySource.get(srcMat);
+      const mat = srcMat.clone();
+      const name = srcMat.name || '';
+      if (name === 'Hero_PanjabiCotton') {
+        mat.color?.setHex?.(palette.panjabi);
+        mat.roughness = 0.88;
+      } else if (name === 'Hero_CharcoalTrousers') {
+        // Drop dark charcoal base map so cream/navy/khaki/slate trousers tint accurately while retaining normal detail
+        mat.map = null;
+        mat.color?.setHex?.(palette.trousers);
+        mat.roughness = 0.90;
+      } else if (name === 'Hero_KeffiyehScarf') {
+        mat.visible = Boolean(palette.showScarf);
+        if (palette.scarf != null) mat.color?.setHex?.(palette.scarf);
+      } else if (name === 'Hero_ScarfTassel') {
+        mat.visible = Boolean(palette.showScarf);
+        if (palette.scarf != null) mat.color?.setHex?.(palette.scarf);
+      } else if (name === 'Hero_Skin') {
+        mat.map = null;
+        mat.color?.setHex?.(palette.skin);
+        mat.roughness = 0.78;
+      } else if (name === 'Hero_HairBeard') {
+        mat.map = null;
+        mat.color?.setHex?.(palette.hair);
+        mat.roughness = 0.92;
+      } else if (name === 'Hero_SneakerUpper') {
+        mat.color?.setHex?.(palette.shoe);
+      } else if (name === 'Hero_SneakerSole') {
+        mat.color?.setHex?.(palette.sole);
+      } else if (name === 'Hero_Button') {
+        mat.color?.setHex?.(palette.button);
+      }
+      mat.needsUpdate = true;
+      clonedBySource.set(srcMat, mat);
+      ownedMaterials.push(mat);
+      return mat;
+    });
+    if (applied) {
+      node.material = isArray ? nextList : nextList[0];
+    }
+  });
+
+  return ownedMaterials;
+}
+
 export function resolveRiggedPedestrianUrl(baseURL) {
   const envBase =
     baseURL ??
@@ -268,6 +364,8 @@ export class RiggedPedestrianLod {
 
   createInstance(agent) {
     const clonedScene = cloneSkinned(this.template.scene);
+    const outfitIndex = pickOutfitIndex(agent.id, this.instances);
+    const ownedMaterials = applyOutfitMaterials(clonedScene, RIGGED_OUTFIT_PALETTES[outfitIndex]);
     const skeletons = new Set();
     clonedScene.traverse(node => {
       if (node.isSkinnedMesh && node.skeleton) skeletons.add(node.skeleton);
@@ -291,6 +389,8 @@ export class RiggedPedestrianLod {
 
     const instance = {
       id: agent.id,
+      outfitIndex,
+      ownedMaterials,
       root,
       scene: clonedScene,
       mixer,
@@ -383,8 +483,12 @@ export class RiggedPedestrianLod {
     instance.currentAction = null;
     instance.currentClip = null;
 
-    // Release only per-instance skeleton GPU state (boneTexture); never touch shared
-    // geometries, materials, or textures still referenced by the template or other clones.
+    // Release only per-instance skeleton GPU state (boneTexture) and per-instance outfit
+    // material clones; never touch shared template geometries, materials, or textures.
+    for (const mat of instance.ownedMaterials ?? []) {
+      mat.dispose?.();
+    }
+    if (instance.ownedMaterials) instance.ownedMaterials.length = 0;
     for (const skeleton of instance.skeletons) {
       skeleton.dispose?.();
     }

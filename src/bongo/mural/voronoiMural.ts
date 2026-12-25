@@ -449,7 +449,12 @@ export class VoronoiMuralSystem implements MuralSystem {
           if (!g.getAttribute('normal')) g.computeVertexNormals();
           sourceParts.push({ slot, geometry: g });
 
-          pushGeometryIntoBucket(buckets[slot], g, nodePos, id);
+          pushGeometryIntoBucket(
+            buckets[slot],
+            g,
+            slot === 0 ? new THREE.Vector3(nodePos.x, nodePos.y, nodePos.z + 0.012) : nodePos,
+            id
+          );
 
           // Concrete hull EXCLUDES Slot 2 Rebar_Steel so rebar stubs never bloat the convex hull
           if (slot !== 2) {
@@ -524,7 +529,10 @@ export class VoronoiMuralSystem implements MuralSystem {
     const sunDir = new THREE.Vector3(0.70, 0.62, 0.36).normalize();
 
     const slot0Mat = new THREE.ShaderMaterial({
-      side: THREE.DoubleSide,
+      side: THREE.FrontSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
       uniforms: {
         uPhoto: { value: photoTex },
         uSeamCracks: { value: seamCracksTex },
@@ -577,9 +585,11 @@ export class VoronoiMuralSystem implements MuralSystem {
           // uSpray is CanvasTexture (flipY=true), whereas glTF vUv has v=0 at top
           vec4 spray = texture2D(uSpray, vec2(vUv.x, 1.0 - vUv.y));
 
-          // Seam cracks nearly invisible when undamaged (alpha * 0.04), ramping sharply to dark jagged cracks
-          float crackRamp = pow(clamp(vDamage, 0.0, 1.0), 0.72);
-          float seamAlpha = seam.a * mix(0.04, 0.96, crackRamp);
+          // Seam cracks nearly invisible when undamaged (alpha * 0.02), ramping sharply to dark jagged cracks.
+          // Guard pow() away from 0.0 to avoid undefined NaN/black-speckle output on strict GLSL drivers.
+          float dmg = clamp(vDamage, 0.0, 1.0);
+          float crackRamp = dmg > 0.001 ? pow(dmg, 0.72) : 0.0;
+          float seamAlpha = seam.a * mix(0.02, 0.96, crackRamp);
           vec3 base = mix(photo, seam.rgb * 0.22, seamAlpha);
           vec3 spallTint = vec3(0.18, 0.16, 0.14);
           base = mix(base, spallTint, vDamage * 0.34);
@@ -601,7 +611,8 @@ export class VoronoiMuralSystem implements MuralSystem {
           vec3 H = normalize(L + V);
           float specPow = mix(84.0, 14.0, roughness);
           float specStrength = mix(0.18, 0.02, roughness);
-          float spec = pow(max(dot(N, H), 0.0), specPow) * specStrength * ndl;
+          float ndh = max(dot(N, H), 0.0);
+          float spec = ndh > 0.0001 ? pow(ndh, specPow) * specStrength * ndl : 0.0;
 
           gl_FragColor = vec4(albedo * (skyAmbient + groundBounce + sunLight) + vec3(spec), 1.0);
         }
@@ -610,6 +621,9 @@ export class VoronoiMuralSystem implements MuralSystem {
 
     const slot1Mat = new THREE.ShaderMaterial({
       side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: 2,
+      polygonOffsetUnits: 2,
       uniforms: {
         uConcrete: { value: concreteAlbedo },
         uHasMap: { value: concreteAlbedo ? 1.0 : 0.0 },
@@ -704,7 +718,8 @@ export class VoronoiMuralSystem implements MuralSystem {
           float ndl = max(dot(N, L), 0.0);
           float hemi = 0.5 + 0.5 * N.y;
           vec3 H = normalize(L + V);
-          float spec = pow(max(dot(N, H), 0.0), 32.0) * 0.45 * ndl;
+          float ndh = max(dot(N, H), 0.0);
+          float spec = ndh > 0.0001 ? pow(ndh, 32.0) * 0.45 * ndl : 0.0;
           vec3 light = vec3(0.28, 0.34, 0.42) * hemi + vec3(0.14, 0.12, 0.10) * (1.0 - hemi) + vec3(1.1, 1.02, 0.92) * ndl;
           gl_FragColor = vec4(uColor * light + vec3(spec), 1.0);
         }
@@ -714,6 +729,9 @@ export class VoronoiMuralSystem implements MuralSystem {
     // Shared materials for detached flying/fallen Voronoi shards (keeps spray paint!)
     this.detachedFrontMat = new THREE.ShaderMaterial({
       side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
       uniforms: {
         uPhoto: { value: photoTex },
         uSeamCracks: { value: seamCracksTex },
@@ -752,7 +770,8 @@ export class VoronoiMuralSystem implements MuralSystem {
           float ndl = max(dot(N, L), 0.0);
           float hemi = 0.5 + 0.5 * N.y;
           vec3 H = normalize(L + V);
-          float spec = pow(max(dot(N, H), 0.0), 42.0) * mix(0.14, 0.02, 0.5) * ndl;
+          float ndh = max(dot(N, H), 0.0);
+          float spec = ndh > 0.0001 ? pow(ndh, 42.0) * mix(0.14, 0.02, 0.5) * ndl : 0.0;
           vec3 light = vec3(0.32, 0.38, 0.46) * hemi + vec3(0.16, 0.14, 0.11) * (1.0 - hemi) + vec3(1.12, 1.04, 0.92) * ndl;
           gl_FragColor = vec4(albedo * light + vec3(spec), 1.0);
         }

@@ -162,10 +162,12 @@ test('1. far pedestrian stays instanced; near pedestrian switches to skeleton-cl
   assert.equal(lod.isRigged(farB.id), false);
   assert.equal(lod.group.children.length, 2);
 
-  // Two near agents were omitted from instanced batches; two far agents remain instanced (count=2 boxes*parts).
-  const totalSlotsPerAgent = crowd.group.children.map(b => b.instanceMatrix.count / 4);
+  // Two near agents were omitted from instanced batches; two far agents remain instanced.
+  const farSlotsByType = ['box', 'head', 'hair'].map(
+    type => crowd.renderer.slots[type].filter(slot => slot.agent === farA || slot.agent === farB).length
+  );
   crowd.group.children.forEach((batch, i) => {
-    assert.equal(batch.count, totalSlotsPerAgent[i] * 2);
+    assert.equal(batch.count, farSlotsByType[i]);
   });
 
   // Skeleton-aware cloning: distinct Skeleton & Bones per pedestrian, shared geometry/material/texture.
