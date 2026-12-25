@@ -16,7 +16,7 @@ import { hornAudio } from '../audio/horn.js';
 
 /** All moving campus entities share this fixed-step, explicitly suspended simulation. */
 export class CampusSimulation {
-  constructor(mapData, collisionGroup, { renderCrowd = true, scenery = null, preparedData = null, characterType = 'student' } = {}) {
+  constructor(mapData, collisionGroup, { renderCrowd = true, scenery = null, preparedData = null, characterType = 'student', touch = false, riggedPedestrians = false, riggedOptions = null } = {}) {
     this.map = mapData; this.suspended = false; this.yieldingForPedestrian = false; this.events = []; this.lastCollision = null;
     this.queries = new CampusQueries(mapData, { obstacles: scenery?.obstacles ?? [] });
     this.queries.preparedVehicleNetwork = preparedData?.vehicleNetwork;
@@ -60,7 +60,11 @@ export class CampusSimulation {
       ...this.shuttles.map(s => ({ ...s.position, radius: 4 })),
       { ...this.bus.position, radius: 7 },
     ];
-    this.crowd = new PedestrianSystem(mapData, this.queries, this.graph, { count: 30, render: renderCrowd, avoid: avoidList });
+    const resolvedRiggedOptions = riggedPedestrians
+      ? { touch, ...(riggedOptions ?? {}) }
+      : riggedOptions;
+    this.crowd = new PedestrianSystem(mapData, this.queries, this.graph, { count: 30, render: renderCrowd, avoid: avoidList, riggedOptions: resolvedRiggedOptions });
+    this.riggedCrowdGroup = this.crowd.riggedGroup;
     this.impacts = new ImpactSystem(this.crowd);
     this.occupants = new VanOccupants(this.vans, this.player, { render: renderCrowd, shuttles: this.shuttles });
     this.driverController.startServices?.();
@@ -170,6 +174,7 @@ export class CampusSimulation {
     if (this.bus) this.bus.dispose();
     if (this.ambulance) this.ambulance.dispose();
     this.crowd.dispose();
+    if (this.riggedCrowdGroup) this.riggedCrowdGroup.clear();
     this.fleetGroup.clear();
     if (this.shuttleGroup) this.shuttleGroup.clear();
     if (this.busGroup) this.busGroup.clear();

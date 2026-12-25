@@ -1166,11 +1166,19 @@ export function buildMonumentsPlaza(mapData = {}) {
 
   let elapsed = 0;
   let disposed = false;
+  let zeroPointSuppressed = false;
+  function setZeroPointMuralSuppressed(suppressed) {
+    zeroPointSuppressed = Boolean(suppressed);
+    if (!disposed) mural.group.visible = !zeroPointSuppressed;
+    return zeroPointSuppressed;
+  }
 
   return {
     group,
     placements: Object.freeze(placements),
     diagnostics,
+    get zeroPointMuralSuppressed() { return zeroPointSuppressed; },
+    setZeroPointMuralSuppressed,
     update(dt) {
       if (disposed) return;
       const step = Number.isFinite(dt) && dt > 0 ? dt : 0;

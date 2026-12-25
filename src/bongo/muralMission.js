@@ -25,7 +25,7 @@ export const MURAL_PRELOAD_DIST = 52;
 export const MURAL_WAKE_DIST = 42;
 export const MURAL_SLEEP_DIST = 75;
 export const SWING_COOLDOWN = 0.55;
-export const SWING_REACH = 3.2;
+export const SWING_REACH = 2.5;
 export const HEAVY_SWING_CADENCE = 3;
 export const NORMAL_SHATTER_PARAMS = Object.freeze({ radiusM: 0.72, forceScale: 1.45, baseDamage: 260 });
 export const HEAVY_SHATTER_PARAMS = Object.freeze({ radiusM: 0.85, forceScale: 1.85, baseDamage: 340 });
@@ -39,6 +39,8 @@ export const SPRAY_GROUND_DIAMETER_M = 0.42;
 export const DEFAULT_SPRAY_COLOR = '#dc2626';
 export const EXCAV_PITCH_MIN = -0.4;
 export const EXCAV_PITCH_MAX = 1.0;
+export const EXCAV_BOOM_ADJUST_RATE = 1.05;
+export const EXCAVATOR_REACH = 8.5;
 export const EXCAVATOR_BOARD_RADIUS = 5.0;
 export const EXCAVATOR_ATTACK_ORDER = Object.freeze(['wall_smash', 'high_rip', 'scoop']);
 export const EXCAVATOR_SHATTER_PARAMS = Object.freeze({ radiusM: 1.05, forceScale: 1.55, baseDamage: 320 });
@@ -81,28 +83,46 @@ const DEFAULT_MS_POS = Object.freeze({
   portraitBaseY: MURAL_PORTRAIT_BASE_Y,
 });
 
-// Mural-local OBB bounds matching mural-structure.glb plinth/wall footprint.
-const PLINTH_LOCAL_MIN_X = -4.46;
-const PLINTH_LOCAL_MAX_X = 4.46;
-const PLINTH_LOCAL_MIN_Z = -1.56;
-const PLINTH_LOCAL_MAX_Z = 1.82;
+// Mural-local tier & portrait-wall bounds matching mural-structure.glb geometry.
+const MURAL_TIER_PAD = 0.14;
+const STEP_UP_TOLERANCE = 0.30;
+const MURAL_TIERS = Object.freeze([
+  Object.freeze({ y: 2.12, minX: -3.15, maxX: 3.15, minZ: -0.83, maxZ: 0.89 }),
+  Object.freeze({ y: 1.52, minX: -4.46, maxX: 4.46, minZ: -1.56, maxZ: 1.82 }),
+  Object.freeze({ y: 0.60, minX: -5.532, maxX: 5.532, minZ: -2.282, maxZ: 3.482 }),
+  Object.freeze({ y: 0.40, minX: -5.982, maxX: 5.982, minZ: -2.632, maxZ: 3.932 }),
+  Object.freeze({ y: 0.20, minX: -6.432, maxX: 6.432, minZ: -2.982, maxZ: 4.382 }),
+]);
+const WALL_LOCAL_MIN_X = -3.15;
+const WALL_LOCAL_MAX_X = 3.15;
+const WALL_LOCAL_MIN_Z = -0.83;
+const WALL_LOCAL_MAX_Z = 0.89;
 const WALL_OPENING_HALF_W = MURAL_PORTRAIT_W * 0.5;
 const WALL_BLOCK_MAX_Y = 10.6;
+const MURAL_PORTRAIT_H = 7.92;
+const EXCAV_FALLBACK_PEAK_T = 0.52;
+const EXCAV_ATTACK_FALLBACK_DURATION = 1.6;
 const TABLE_BLOCK_MAX_Y = 1.4;
 const EXCAVATOR_BLOCK_MAX_Y = 3.2;
 const EXCAVATOR_TRACK_HALF_W = 2.98 * 0.5;
 const EXCAVATOR_TRACK_HALF_L = 4.45 * 0.5;
 const DEFAULT_CAPSULE_RADIUS = 0.32;
 const CENTER_NDC = new THREE.Vector2(0, 0);
-const ELEVATION_PROBE_OFFSETS = Object.freeze([0.65, 1.45, 2.25, 3.05]);
+const MAX_OVERHEAD_REACH_Y = 2.45;
+const ELEVATION_PROBE_OFFSETS = Object.freeze([1.35, 1.75, 2.10, 2.45]);
+const DAYS_PLAYER_NAMES = new Set(['Student', 'HujurStudent', 'NiqabStudent']);
 
 function getGroundHeightLocal(lx, lz) {
-  const pad = 0.14;
-  if (lx >= -3.15 - pad && lx <= 3.15 + pad && lz >= -0.83 - pad && lz <= 0.89 + pad) return 2.12;
-  if (lx >= -4.46 - pad && lx <= 4.46 + pad && lz >= -1.56 - pad && lz <= 1.82 + pad) return 1.52;
-  if (lx >= -5.532 - pad && lx <= 5.532 + pad && lz >= -2.282 - pad && lz <= 3.482 + pad) return 0.60;
-  if (lx >= -5.982 - pad && lx <= 5.982 + pad && lz >= -2.632 - pad && lz <= 3.932 + pad) return 0.40;
-  if (lx >= -6.432 - pad && lx <= 6.432 + pad && lz >= -2.982 - pad && lz <= 4.382 + pad) return 0.20;
+  for (const tier of MURAL_TIERS) {
+    if (
+      lx >= tier.minX - MURAL_TIER_PAD &&
+      lx <= tier.maxX + MURAL_TIER_PAD &&
+      lz >= tier.minZ - MURAL_TIER_PAD &&
+      lz <= tier.maxZ + MURAL_TIER_PAD
+    ) {
+      return tier.y;
+    }
+  }
   return 0.0;
 }
 
@@ -201,6 +221,20 @@ function applyPushToPlayer(player, dwx, dwz, hero) {
   }
 }
 
+function setPlayerY(player, y, hero) {
+  const r = player.capsule?.radius ?? DEFAULT_CAPSULE_RADIUS;
+  const h = player.config?.height ?? 1.75;
+  player.position.y = y;
+  if (player.capsule?.start) player.capsule.start.y = y + r;
+  if (player.capsule?.end) player.capsule.end.y = y + h - r;
+  if (player.group?.position) player.group.position.y = y;
+  if (player.velocity && player.velocity.y < 0) player.velocity.y = 0;
+  player.grounded = true;
+  if (hero?.group?.visible) {
+    hero.syncTransform(player);
+  }
+}
+
 /**
  * Lazy-loaded breakable IU Zero-Point mural mission zone (Phase 4: playable Beco excavator,
  * tool table pickup, hammer, breaker, spray can, and dynamic mission HUD).
@@ -260,6 +294,7 @@ export function createMuralMission({
   let physicsAccum = 0;
   let loadPromise = null;
   let playerHiddenByHero = false;
+  let lastPlayerGroup = null;
 
   let unlocked = false;
   let activeTool = 'none'; // 'none' | 'hammer' | 'breaker' | 'spray'
@@ -270,6 +305,9 @@ export function createMuralMission({
   let excavPitchMax = EXCAV_PITCH_MAX;
   let excavAimYaw = EXCAVATOR_START_POS.yaw;
   let excavAimPitch = 0.08;
+  let excavBoomAdjust = 0;
+  let excavPendingAttack = null;
+  let excavImpactSeq = 0;
   let excavAttackIdx = 0;
   let excavCamInitialized = false;
   const excavDriveInput = { throttle: 0, steer: 0 };
@@ -296,6 +334,7 @@ export function createMuralMission({
   let hero = null;
   let toolTable = null;
   let sprayableMeshes = [];
+  const externalSprayableMeshes = new Set();
   let hud = null;
 
   function syncPlacement(deps) {
@@ -433,6 +472,7 @@ export function createMuralMission({
       nearExcavator: isNearExcavator(),
       inExcavator: drivingExcavator,
       boomDeg: Math.round(THREE.MathUtils.radToDeg(boomRad)),
+      highRipReady: Boolean(drivingExcavator && excavAimPitch > 0.55),
     });
   }
 
@@ -504,11 +544,31 @@ export function createMuralMission({
         : excavAimPitch > 0.55
           ? 'high_rip'
           : EXCAVATOR_ATTACK_ORDER[excavAttackIdx % EXCAVATOR_ATTACK_ORDER.length];
+    const prevImpactSeq = excavImpactSeq;
     if (!beco.triggerAttack?.(kind)) return false;
     if (!kindOverride && excavAimPitch <= 0.55) excavAttackIdx++;
+    const duration =
+      Number.isFinite(beco.attack?.duration) && beco.attack.duration > 0
+        ? beco.attack.duration
+        : EXCAV_ATTACK_FALLBACK_DURATION;
+    excavPendingAttack = {
+      type: kind,
+      elapsed: 0,
+      duration,
+      hitFired: excavImpactSeq !== prevImpactSeq,
+    };
 
     void sound?.unlockAndPreload?.();
     sound?.playHammerHit?.(1.2);
+    return true;
+  }
+
+  function setExcavatorBoomInput(dir) {
+    if (!loaded || !awake || suspended || !drivingExcavator || !beco) {
+      excavBoomAdjust = 0;
+      return false;
+    }
+    excavBoomAdjust = Number.isFinite(dir) ? Math.sign(dir) : 0;
     return true;
   }
 
@@ -516,8 +576,10 @@ export function createMuralMission({
     if (!loaded || !awake || suspended || !drivingExcavator || !beco) return false;
     const dx = Number.isFinite(look.dx) ? look.dx : 0;
     const dy = Number.isFinite(look.dy) ? look.dy : 0;
-    excavAimYaw -= dx * 0.0032;
-    excavAimPitch = THREE.MathUtils.clamp(excavAimPitch - dy * 0.003, excavPitchMin, excavPitchMax);
+    const yawScale = touch ? 0.0038 : 0.0032;
+    const pitchScale = touch ? 0.0052 : 0.003;
+    excavAimYaw -= dx * yawScale;
+    excavAimPitch = THREE.MathUtils.clamp(excavAimPitch - dy * pitchScale, excavPitchMin, excavPitchMax);
     return true;
   }
 
@@ -589,9 +651,29 @@ export function createMuralMission({
     // Guard: ONLY gates mural HUD/input — NEVER calls simulation.setSuspended().
     if (suspended) {
       setUsing(false);
+      excavBoomAdjust = 0;
       resetExcavDriveInput();
     }
     syncHud();
+  }
+
+  function hideOrphanedPlayerGroups(activePlayerGroup) {
+    if (lastPlayerGroup && lastPlayerGroup !== activePlayerGroup) {
+      lastPlayerGroup.visible = false;
+      if (lastPlayerGroup.parent && scene?.remove && lastPlayerGroup.parent === scene) {
+        scene.remove(lastPlayerGroup);
+      } else {
+        lastPlayerGroup.removeFromParent?.();
+      }
+    }
+    if (Array.isArray(scene?.children)) {
+      for (const child of scene.children) {
+        if (!child || child === activePlayerGroup || child === hero?.group) continue;
+        if (DAYS_PLAYER_NAMES.has(child.name)) {
+          child.visible = false;
+        }
+      }
+    }
   }
 
   function syncHeroVisibility() {
@@ -603,7 +685,9 @@ export function createMuralMission({
       }
       if (usingTool) usingTool = false;
       if (playerGroup) playerGroup.visible = false;
+      hideOrphanedPlayerGroups(playerGroup);
       playerHiddenByHero = true;
+      lastPlayerGroup = playerGroup;
       return;
     }
 
@@ -617,6 +701,7 @@ export function createMuralMission({
         playerGroup.visible = false;
         playerHiddenByHero = true;
       }
+      hideOrphanedPlayerGroups(playerGroup);
     } else {
       if (hero && (hero.group.visible || hero.isSwinging || hero.isUsingTool)) {
         hero.setVisible(false);
@@ -629,6 +714,7 @@ export function createMuralMission({
         playerHiddenByHero = false;
       }
     }
+    lastPlayerGroup = playerGroup;
   }
 
   function boardExcavator() {
@@ -639,6 +725,8 @@ export function createMuralMission({
     hero?.cancelSwing?.();
     drivingExcavator = true;
     beco.active = true;
+    excavBoomAdjust = 0;
+    excavPendingAttack = null;
     resetExcavDriveInput();
     excavAimYaw = (beco.yaw ?? 0) + (beco.hydraulics?.turretYaw ?? 0);
     excavAimPitch = THREE.MathUtils.clamp(excavAimPitch, excavPitchMin, excavPitchMax);
@@ -656,6 +744,8 @@ export function createMuralMission({
     if (!drivingExcavator) return false;
     drivingExcavator = false;
     if (beco) beco.active = false;
+    excavBoomAdjust = 0;
+    excavPendingAttack = null;
     resetExcavDriveInput();
     excavCamInitialized = false;
 
@@ -712,6 +802,7 @@ export function createMuralMission({
       if (simulation?.player?.group) simulation.player.group.visible = true;
       playerHiddenByHero = false;
     }
+    lastPlayerGroup = null;
     physics = null;
     beco = null;
     mural = null;
@@ -728,6 +819,8 @@ export function createMuralMission({
     activeTool = 'none';
     usingTool = false;
     drivingExcavator = false;
+    excavBoomAdjust = 0;
+    excavPendingAttack = null;
     excavAttackIdx = 0;
     excavCamInitialized = false;
     resetExcavDriveInput();
@@ -756,6 +849,8 @@ export function createMuralMission({
     }
     awake = false;
     physicsAccum = 0;
+    excavBoomAdjust = 0;
+    excavPendingAttack = null;
     setUsing(false);
     // Keep muralGroup.visible = true so the breakable mural (and its broken state)
     // stays visible from afar; pause Rapier stepping/updates, hide HUD, restore campus player.
@@ -817,6 +912,8 @@ export function createMuralMission({
 
   function applyExcavatorImpact(ev) {
     if (!mural) return false;
+    excavImpactSeq++;
+    if (excavPendingAttack) excavPendingAttack.hitFired = true;
     const attackType = ev?.attackType ?? '';
     const isHighRip = attackType === 'high_rip' || /HighReach/i.test(attackType);
     const params = isHighRip ? EXCAVATOR_HIGH_RIP_SHATTER_PARAMS : EXCAVATOR_SHATTER_PARAMS;
@@ -838,6 +935,43 @@ export function createMuralMission({
     sound?.playRubbleImpact?.(460 + totalLost * 25);
     syncHud();
     return true;
+  }
+
+  function tryExcavatorFallbackHit(attackType) {
+    if (!mural?.raycastIntactBlock || !beco?.root?.position) return false;
+    const bp = beco.root.position;
+    const distToMural = Math.min(
+      Math.hypot(bp.x - muralFront.x, bp.z - muralFront.z),
+      Math.hypot(bp.x - muralCenter.x, bp.z - muralCenter.z)
+    );
+    if (distToMural > EXCAVATOR_REACH) return false;
+
+    const by = bp.y ?? 0;
+    const sinYaw = Math.sin(excavAimYaw);
+    const cosYaw = Math.cos(excavAimYaw);
+    const cosPitch = Math.cos(excavAimPitch);
+    const maxDist = EXCAVATOR_REACH + 2.0;
+
+    tmpOrigin.set(bp.x, by + 2.4, bp.z);
+    tmpDir.set(sinYaw * cosPitch, Math.sin(excavAimPitch), cosYaw * cosPitch).normalize();
+    raycaster.set(tmpOrigin, tmpDir);
+    let hit = mural.raycastIntactBlock(raycaster, maxDist);
+
+    if (!hit) {
+      const span = Math.max(1e-4, excavPitchMax - excavPitchMin);
+      const u = THREE.MathUtils.clamp((excavAimPitch - excavPitchMin) / span, 0, 1);
+      const minTargetY = Math.max(1.2, msPos.portraitBaseY - 0.4);
+      const targetY = THREE.MathUtils.lerp(minTargetY, msPos.portraitBaseY + MURAL_PORTRAIT_H, u);
+      tmpOrigin.set(bp.x, targetY, bp.z);
+      tmpDir.set(sinYaw, 0, cosYaw);
+      raycaster.set(tmpOrigin, tmpDir);
+      hit = mural.raycastIntactBlock(raycaster, maxDist);
+    }
+
+    if (!hit?.point) return false;
+    const hitHorizDist = Math.hypot(hit.point.x - bp.x, hit.point.z - bp.z);
+    if (hitHorizDist > EXCAVATOR_REACH + 1.5) return false;
+    return applyExcavatorImpact({ attackType, point: hit.point });
   }
 
   async function performLoad() {
@@ -1016,6 +1150,7 @@ export function createMuralMission({
           onCycleTool: () => cycleTool(),
           onUseChange: (active) => setUsing(active),
           onSmash: () => triggerExcavatorSmash(),
+          onBoomAdjust: (dir) => setExcavatorBoomInput(dir),
           onExitExcavator: () => exitExcavator({ teleportToExit: true, notify: true }),
           onReset: () => reset(),
         });
@@ -1120,8 +1255,10 @@ export function createMuralMission({
       if (align < 0.35) return null;
     }
 
+    const maxProbeY = playerPos.y + MAX_OVERHEAD_REACH_Y;
     for (const dy of ELEVATION_PROBE_OFFSETS) {
-      const ry = Math.max(playerPos.y + 1.35, msPos.portraitBaseY + dy);
+      const ry = playerPos.y + dy;
+      if (ry < msPos.portraitBaseY || ry > maxProbeY + 1e-6) continue;
       tmpOrigin.set(playerPos.x, ry, playerPos.z);
       tmpDir.set(dirX, 0, dirZ);
       raycaster.set(tmpOrigin, tmpDir);
@@ -1215,8 +1352,11 @@ export function createMuralMission({
       : null;
 
     let surfaceHit = null;
-    if (sprayableMeshes.length > 0) {
-      const hits = raycaster.intersectObjects(sprayableMeshes, false);
+    const allSprayables = externalSprayableMeshes.size > 0
+      ? [...sprayableMeshes, ...externalSprayableMeshes]
+      : sprayableMeshes;
+    if (allSprayables.length > 0) {
+      const hits = raycaster.intersectObjects(allSprayables, false);
       if (hits.length > 0 && isWithinDirectReach(playerPos, hits[0], SPRAY_REACH)) {
         surfaceHit = hits[0];
       }
@@ -1328,7 +1468,16 @@ export function createMuralMission({
       setUsing(false);
     }
     if (suspended && drivingExcavator) {
+      excavBoomAdjust = 0;
       resetExcavDriveInput();
+    }
+
+    if (drivingExcavator && !suspended && excavBoomAdjust !== 0) {
+      excavAimPitch = THREE.MathUtils.clamp(
+        excavAimPitch + excavBoomAdjust * EXCAV_BOOM_ADJUST_RATE * safeDt,
+        excavPitchMin,
+        excavPitchMax
+      );
     }
 
     if (usingTool && unlocked && !drivingVan && !drivingExcavator && !suspended) {
@@ -1363,6 +1512,21 @@ export function createMuralMission({
             }
           : { throttle: 0, steer: 0 };
       beco.update(safeDt, becoInput, hitTargets);
+      if (drivingExcavator && !suspended && excavPendingAttack) {
+        if (excavPendingAttack.hitFired) {
+          if (!beco.attack?.active) excavPendingAttack = null;
+        } else {
+          excavPendingAttack.elapsed += safeDt;
+          if (
+            excavPendingAttack.elapsed >= excavPendingAttack.duration * EXCAV_FALLBACK_PEAK_T ||
+            !beco.attack?.active
+          ) {
+            tryExcavatorFallbackHit(excavPendingAttack.type);
+            excavPendingAttack.hitFired = true;
+            if (!beco.attack?.active) excavPendingAttack = null;
+          }
+        }
+      }
       if (
         drivingExcavator &&
         !suspended &&
@@ -1430,20 +1594,63 @@ export function createMuralMission({
     const r = player.capsule?.radius ?? DEFAULT_CAPSULE_RADIUS;
     let moved = false;
 
-    // 1. Mural plinth / portrait wall OBB (central opening allowed once intact < 30%).
+    // 1. Mural steps & plinth tiers: vertical support (auto-step / jump landing) + horizontal push-out below lip.
     if (pos.y < WALL_BLOCK_MAX_Y) {
-      const { lx, lz } = worldToLocal(pos.x, pos.z, msPos.x, msPos.z, msCos, msSin);
       const openingAllowed = getIntactFraction() < WALL_OPENING_FRACTION;
-      const boxes = openingAllowed
+      let { lx, lz } = worldToLocal(pos.x, pos.z, msPos.x, msPos.z, msCos, msSin);
+      let supported = false;
+      for (const tier of MURAL_TIERS) {
+        if (pos.y < tier.y - STEP_UP_TOLERANCE) {
+          const tierBoxes =
+            tier.y === 2.12 && openingAllowed
+              ? [
+                  [tier.minX - r, -WALL_OPENING_HALF_W + r, tier.minZ - r, tier.maxZ + r],
+                  [WALL_OPENING_HALF_W - r, tier.maxX + r, tier.minZ - r, tier.maxZ + r],
+                ]
+              : [
+                  [tier.minX - r, tier.maxX + r, tier.minZ - r, tier.maxZ + r],
+                ];
+          for (const [minX, maxX, minZ, maxZ] of tierBoxes) {
+            const push = resolvePushOutOfBox(lx, lz, minX, maxX, minZ, maxZ);
+            if (push) {
+              const { dwx, dwz } = localDeltaToWorld(push.dlx, push.dlz, msCos, msSin);
+              applyPushToPlayer(player, dwx, dwz, hero);
+              moved = true;
+              ({ lx, lz } = worldToLocal(pos.x, pos.z, msPos.x, msPos.z, msCos, msSin));
+              break;
+            }
+          }
+          continue;
+        }
+        const onTier =
+          lx >= tier.minX - MURAL_TIER_PAD &&
+          lx <= tier.maxX + MURAL_TIER_PAD &&
+          lz >= tier.minZ - MURAL_TIER_PAD &&
+          lz <= tier.maxZ + MURAL_TIER_PAD;
+        if (!onTier || supported) continue;
+        supported = true;
+        const vy = player.velocity?.y ?? 0;
+        if (pos.y < tier.y && vy <= 0) {
+          setPlayerY(player, tier.y, hero);
+          moved = true;
+        } else if (Math.abs(pos.y - tier.y) <= 1e-6) {
+          if (player.velocity && player.velocity.y < 0) player.velocity.y = 0;
+          player.grounded = true;
+        }
+        break;
+      }
+
+      // 2. Narrowed portrait-wall OBB so the 1.52 m front plinth ledge stays walkable (opening allowed < 30% intact).
+      const wallBoxes = openingAllowed
         ? [
-            [PLINTH_LOCAL_MIN_X - r, -WALL_OPENING_HALF_W + r, PLINTH_LOCAL_MIN_Z - r, PLINTH_LOCAL_MAX_Z + r],
-            [WALL_OPENING_HALF_W - r, PLINTH_LOCAL_MAX_X + r, PLINTH_LOCAL_MIN_Z - r, PLINTH_LOCAL_MAX_Z + r],
+            [WALL_LOCAL_MIN_X - r, -WALL_OPENING_HALF_W + r, WALL_LOCAL_MIN_Z - r, WALL_LOCAL_MAX_Z + r],
+            [WALL_OPENING_HALF_W - r, WALL_LOCAL_MAX_X + r, WALL_LOCAL_MIN_Z - r, WALL_LOCAL_MAX_Z + r],
           ]
         : [
-            [PLINTH_LOCAL_MIN_X - r, PLINTH_LOCAL_MAX_X + r, PLINTH_LOCAL_MIN_Z - r, PLINTH_LOCAL_MAX_Z + r],
+            [WALL_LOCAL_MIN_X - r, WALL_LOCAL_MAX_X + r, WALL_LOCAL_MIN_Z - r, WALL_LOCAL_MAX_Z + r],
           ];
 
-      for (const [minX, maxX, minZ, maxZ] of boxes) {
+      for (const [minX, maxX, minZ, maxZ] of wallBoxes) {
         const push = resolvePushOutOfBox(lx, lz, minX, maxX, minZ, maxZ);
         if (push) {
           const { dwx, dwz } = localDeltaToWorld(push.dlx, push.dlz, msCos, msSin);
@@ -1454,7 +1661,7 @@ export function createMuralMission({
       }
     }
 
-    // 2. Rotated tool-table OBB (matches TOOL_TABLE footprint when mounted).
+    // 3. Rotated tool-table OBB (matches TOOL_TABLE footprint when mounted).
     if (toolTable && pos.y < TABLE_BLOCK_MAX_Y) {
       const tx = toolTable.x ?? tablePos.x;
       const tz = toolTable.z ?? tablePos.z;
@@ -1472,7 +1679,7 @@ export function createMuralMission({
       }
     }
 
-    // 3. Parked Beco excavator tracks OBB (when mounted and player is on foot).
+    // 4. Parked Beco excavator tracks OBB (when mounted and player is on foot).
     if (beco?.root?.position && pos.y < EXCAVATOR_BLOCK_MAX_Y) {
       const bx = beco.root.position.x;
       const bz = beco.root.position.z;
@@ -1493,6 +1700,18 @@ export function createMuralMission({
     return moved;
   }
 
+  function registerSprayableMeshes(meshes = []) {
+    for (const m of meshes) {
+      if (m?.isMesh) externalSprayableMeshes.add(m);
+    }
+    return externalSprayableMeshes.size;
+  }
+
+  function unregisterSprayableMeshes(meshes = []) {
+    for (const m of meshes) externalSprayableMeshes.delete(m);
+    return externalSprayableMeshes.size;
+  }
+
   return {
     group: muralGroup,
     load,
@@ -1500,13 +1719,17 @@ export function createMuralMission({
     tryInteract,
     exitExcavator,
     applyExcavatorLook,
+    setExcavatorBoomInput,
     setExcavatorControls,
     syncSeatedPlayer,
+    syncHeroVisibility,
     triggerExcavatorSmash,
     selectTool,
     cycleTool,
     setUsing,
     setSuspended,
+    registerSprayableMeshes,
+    unregisterSprayableMeshes,
     swing,
     reset,
     block,

@@ -24,6 +24,7 @@ import { MAIN_GATE_CONFIG } from './world/mainGate.js';
 import { CampusVisibility } from './activity/visibility.js';
 import { GateMenuCamera, CameraHandoff } from './ui/gateCamera.js';
 import { createMuralMission } from './bongo/muralMission.js';
+import { createCorridorPolish } from './world/corridorPolish.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('game');
@@ -38,6 +39,7 @@ let reactions, ambient, campusHubs = [];
 let touch, shadowElapsed = Infinity;
 let visibility;
 let muralMission;
+let corridorPolish;
 let gateCamera, gateFrameDirty = true, liveLandingPreview = false;
 const handoff = new CameraHandoff();
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -77,6 +79,7 @@ function resize() {
 }
 function syncTouch() {
   document.body.dataset.gameState = state;
+  document.body.classList.toggle('excavator-driving', Boolean(muralMission?.isDrivingExcavator));
   if (!['playing', 'inspection'].includes(state)) setPlaceSearchVisible(false);
   if (!touch) return;
   touch.setMode(inspectionSession.active ? 'inspection' : simulation.session.driving ? 'van' : 'foot');
@@ -157,6 +160,7 @@ function resetPlayer() {
   if (inspectionSession.active) { inspectionSession.exit(); syncView(); }
   muralMission?.exitExcavator?.({ teleportToExit: false, notify: false });
   simulation.reset(MAIN_GATE_CONFIG.exteriorSpawn); simulation.setSuspended(false); chase.setDriving(false); chase.reset(MAIN_GATE_CONFIG.exteriorSpawn); accumulator = 0;
+  muralMission?.syncHeroVisibility?.();
   muralMission?.setSuspended?.(false);
   reactions?.reset();
   input.clear(); syncTouch();
@@ -250,6 +254,7 @@ function applyLighting() {
   sun.position.copy(sun.target.position).add(sunOffset);
   atmosphere?.apply(config);
   world?.waveCResources?.applyTimeOfDay?.(config);
+  corridorPolish?.applyTimeOfDay?.(config);
   const emissiveBoost = config.emissiveBoost ?? 0;
   if (world?.materials?.windows) {
     world.materials.windows.emissive?.setHex(0xffc978);
@@ -357,6 +362,7 @@ function tick(t) {
     if (!muralMission?.isDrivingExcavator) chase.updateTravel(0, simulation.entity);
     world.update(elapsed, simulation.entity.position);
     world.scenery?.update(simulation.entity.position);
+    corridorPolish?.update?.(simulation.entity.position, elapsed);
     muralMission?.update(elapsed);
     sun.target.position.set(Math.round(simulation.entity.position.x * 8) / 8, 0, Math.round(simulation.entity.position.z * 8) / 8);
     sun.position.copy(sun.target.position).add(sunOffset);
@@ -391,6 +397,7 @@ function tick(t) {
     atmosphere?.update(elapsed);
     atmosphere?.follow(activeCamera.position);
     renderer.setScissorTest(false); renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
+    muralMission?.syncHeroVisibility?.();
     renderer.render(scene, activeCamera);
     labels.update(elapsed, activeCamera, simulation.entity.position, { inspection: inspectionSession.active, visible: !handoff.active && ['playing', 'inspection'].includes(state), width: window.innerWidth, height: window.innerHeight });
   }
@@ -439,7 +446,7 @@ async function initialize() {
     performance.mark('campus-world-ready');
     progress('Starting traffic, characters and collision systems…');
     await paint();
-    simulation = new CampusSimulation(mapData, world.collisionGroup, { scenery: world.scenery, preparedData, characterType: landing.selection.value }); player = simulation.player;
+    simulation = new CampusSimulation(mapData, world.collisionGroup, { scenery: world.scenery, preparedData, characterType: landing.selection.value, touch: device.touch, riggedPedestrians: true, riggedOptions: { baseURL: import.meta.env.BASE_URL } }); player = simulation.player;
     simulation.setSuspended(true);
     player.teleport(MAIN_GATE_CONFIG.exteriorSpawn, MAIN_GATE_CONFIG.exteriorSpawn.yaw);
     visibility = new CampusVisibility([player.world, player.sceneryWorld]);
@@ -450,7 +457,7 @@ async function initialize() {
     renderer.shadowMap.autoUpdate = !device.touch; renderer.shadowMap.needsUpdate = true;
     scene = new THREE.Scene(); scene.background = new THREE.Color(lightingConfig.skyColor);
     gameplayFog = new THREE.Fog(lightingConfig.fog.color, lightingConfig.fog.near, lightingConfig.fog.far); scene.fog = gameplayFog;
-    scene.add(world.group, player.group, simulation.fleetGroup, simulation.shuttleGroup, simulation.busGroup, simulation.ambulanceGroup, simulation.occupants.group, simulation.crowd.group, simulation.sideCharactersGroup);
+    scene.add(world.group, player.group, simulation.fleetGroup, simulation.shuttleGroup, simulation.busGroup, simulation.ambulanceGroup, simulation.occupants.group, simulation.crowd.group, ...(simulation.riggedCrowdGroup ? [simulation.riggedCrowdGroup] : []), simulation.sideCharactersGroup);
     camera = new THREE.PerspectiveCamera(60, 1, .08, 3500);
     gateCamera = new GateMenuCamera();
     gateCamera.camera.far = 3500; gateCamera.camera.updateProjectionMatrix();
@@ -477,6 +484,49 @@ async function initialize() {
             z: player.position.z,
             yaw: muralMission?.excavatorAimYaw ?? chase.yaw,
           });
+        }
+      },
+    });
+    corridorPolish = createCorridorPolish({
+      scene,
+      world,
+      mapData,
+      queries: simulation.queries,
+      touch: device.touch,
+      baseURL: import.meta.env.BASE_URL,
+      onSprayableChange: (op, meshes) => {
+        if (op === 'add') muralMission?.registerSprayableMeshes?.(meshes);
+        else if (op === 'remove') muralMission?.unregisterSprayableMeshes?.(meshes);
+      },
+      onStatusChange: (kind, status) => {
+        if (kind === 'main-gate') {
+          if (status === 'loaded') {
+            canvas.dataset.gateSource = 'bongo-glb';
+            corridorPolish?.applyTimeOfDay?.(lightingConfig);
+            gateFrameDirty = true;
+            if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
+          } else if (status === 'failed' && typeof world.mainGate?.loadExternalModel === 'function') {
+            canvas.dataset.gateSource = 'loading-fallback-v4';
+            world.mainGate.loadExternalModel({
+              baseURL: import.meta.env.BASE_URL,
+              onLoad: () => {
+                canvas.dataset.gateSource = 'glb-v4';
+                gateFrameDirty = true;
+                if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
+              },
+              onError: () => {
+                canvas.dataset.gateSource = 'fallback';
+              },
+            });
+          }
+        } else if (kind === 'diana-chattar') {
+          canvas.dataset.dianaSource =
+            status === 'loaded' ? 'bongo-glb' : status === 'failed' ? 'procedural-fallback' : 'loading';
+          if (status === 'loaded') {
+            corridorPolish?.applyTimeOfDay?.(lightingConfig);
+            gateFrameDirty = true;
+            if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
+          }
         }
       },
     });
@@ -536,8 +586,11 @@ async function initialize() {
     chase.reset(MAIN_GATE_CONFIG.exteriorSpawn);
     startupStage = 'materials';
     progress('Finishing opening-view materials…', latestAssetProgress);
-    if (typeof world.mainGate?.loadExternalModel === 'function') {
-      canvas.dataset.gateSource = 'loading';
+    canvas.dataset.gateSource = 'loading';
+    canvas.dataset.dianaSource = 'idle';
+    if (corridorPolish) {
+      corridorPolish.loadMainGatePack();
+    } else if (typeof world.mainGate?.loadExternalModel === 'function') {
       world.mainGate.loadExternalModel({
         baseURL: import.meta.env.BASE_URL,
         onLoad: () => {
@@ -617,6 +670,7 @@ async function initialize() {
       canvas.dataset.cameraHeading = (inspectionSession.active ? inspection.yaw : muralMission?.isDrivingExcavator ? muralMission.excavatorAimYaw : chase.yaw).toFixed(3);
       canvas.dataset.nearbyNpcs = visibility.stats.npcNearby ?? 0;
       canvas.dataset.visibleNpcs = visibility.stats.npcVisible ?? 0;
+      canvas.dataset.riggedNpcs = simulation.crowd.riggedLod?.activeCount ?? 0;
       canvas.dataset.visibleVans = visibility.stats.vanVisible ?? 0;
       canvas.dataset.movingVans = visibility.stats.vanMoving ?? 0;
     }, 250);
@@ -642,6 +696,7 @@ let selectionVersion = 0, selectionWarmup = Promise.resolve();
 landing.selection.subscribe(type => {
   if (!player) return;
   player.setCharacterType(type);
+  muralMission?.syncHeroVisibility?.();
   gateFrameDirty = true;
   canvas.dataset.character = player.characterType;
   if (state !== 'ready') return;

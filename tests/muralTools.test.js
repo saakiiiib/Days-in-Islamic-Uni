@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import {
   MURAL_CENTER,
@@ -408,4 +409,18 @@ test('Step 3 setSuspended() gates mural HUD/input only and NEVER suspends Days s
   } finally {
     locked.dispose();
   }
+});
+
+test('Playtest Fix 1d: portrait HUD CSS avoids orientation-hint/location/touch-actions overlaps and adds BOOM/HIGH buttons', () => {
+  const src = readFileSync(new URL('../src/bongo/muralHud.js', import.meta.url), 'utf8');
+  assert.match(src, /left:\s*0;\s*right:\s*0;/);
+  assert.doesNotMatch(src, /#[\s\S]*?transform:\s*translateX\(-50%\)/);
+  assert.match(src, /@media\s*\(orientation:\s*portrait\)/);
+  assert.match(src, /body\.touch-device\s+#\$\{HUD_ROOT_ID\}[\s\S]*?top:\s*calc\(max\(7px,\s*env\(safe-area-inset-top\)\)\s*\+\s*178px\)/);
+  assert.match(src, /body\.touch-device\s+#\$\{HUD_ROOT_ID\}\s+\.mural-hud__touch[\s\S]*?bottom:\s*calc\(max\(18px,\s*env\(safe-area-inset-bottom\)\)\s*\+\s*236px\)/);
+  assert.match(src, /body\.touch-device\.excavator-driving\s+#touch-controls\s+\.touch-actions/);
+  assert.match(src, /body\.touch-device\s+#\$\{HUD_ROOT_ID\}\s+\.mural-hud__tool\s+kbd\s*\{\s*display:\s*none;/);
+  assert.match(src, /BOOM \+/);
+  assert.match(src, /BOOM -/);
+  assert.match(src, /'HIGH'/);
 });

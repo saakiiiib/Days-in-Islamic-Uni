@@ -1,5 +1,6 @@
 import { Group, Vector3, MathUtils } from 'three';
 import { CrowdRenderer } from './crowdRenderer.js';
+import { RiggedPedestrianLod } from './riggedPedestrians.js';
 import { worldToLocal } from '../navigation/campusQueries.js';
 import { CampusActivity } from './activity.js';
 import { buildCrowdRouting } from './routing.js';
@@ -42,7 +43,7 @@ export function applyImpact(agent, { speed = 0, normal = { x: 0, z: 0 }, vanId =
 }
 
 export class PedestrianSystem {
-  constructor(map, queries, graph, { count = 30, render = true, avoid = [] } = {}) {
+  constructor(map, queries, graph, { count = 30, render = true, avoid = [], riggedLod = null, riggedOptions = null } = {}) {
     graph = buildCrowdRouting(graph);
     this.queries = queries; this.graph = graph; this.agents = []; this.time = 0; this.events = [];
     const nodes = graph.nodes.filter(n => n.neighbors.length);
@@ -58,8 +59,10 @@ export class PedestrianSystem {
         passTime: 0, blockedTime: 0, blockedReason: null, avoidSpeed: 0 });
     }
     this.activity.attach(this.agents);
-    this.renderer = render ? new CrowdRenderer(this.agents) : null;
+    this.riggedLod = render ? (riggedLod ?? (riggedOptions ? new RiggedPedestrianLod(riggedOptions) : null)) : null;
+    this.renderer = render ? new CrowdRenderer(this.agents, { riggedLod: this.riggedLod }) : null;
     this.group = this.renderer?.group ?? new Group(); this.group.name = 'campus-pedestrians';
+    this.riggedGroup = this.riggedLod?.group ?? null;
   }
   reverse(agent) {
     const from = agent.current; agent.current = agent.target; agent.target = from; agent.progress = 1 - agent.progress;

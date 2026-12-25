@@ -632,10 +632,50 @@ export function buildScenery(map, options = {}) {
     }
   }
 
-  collisionGroup.updateMatrixWorld(true);
+  const dianaMatrixBackups = [];
+  const zeroScaleMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
+  const tmpRestoreMatrix = new THREE.Matrix4();
+  let dianaSuppressed = false;
   let disposed = false;
+  function setDianaChattarVisualsSuppressed(suppressed) {
+    const next = Boolean(suppressed);
+    if (next === dianaSuppressed || disposed) return dianaSuppressed;
+    dianaSuppressed = next;
+    if (next) {
+      dianaMatrixBackups.length = 0;
+      for (const mesh of meshes) {
+        if (!mesh.isInstancedMesh) continue;
+        const list = mesh.userData.props ?? [];
+        let changed = false;
+        for (let i = 0; i < list.length; i++) {
+          const prop = list[i];
+          if (!prop?.id || !/^scenery:lamp:diana:/i.test(prop.id)) continue;
+          const saved = new THREE.Matrix4();
+          mesh.getMatrixAt(i, saved);
+          dianaMatrixBackups.push({ mesh, index: i, matrix: saved });
+          mesh.setMatrixAt(i, zeroScaleMatrix);
+          changed = true;
+        }
+        if (changed) mesh.instanceMatrix.needsUpdate = true;
+      }
+    } else {
+      const touched = new Set();
+      for (const entry of dianaMatrixBackups) {
+        tmpRestoreMatrix.copy(entry.matrix);
+        entry.mesh.setMatrixAt(entry.index, tmpRestoreMatrix);
+        touched.add(entry.mesh);
+      }
+      dianaMatrixBackups.length = 0;
+      for (const mesh of touched) mesh.instanceMatrix.needsUpdate = true;
+    }
+    return dianaSuppressed;
+  }
+
+  collisionGroup.updateMatrixWorld(true);
   return {
     group, lightGroup, collisionGroup, obstacles: props, meshes,
+    get dianaChattarSuppressed() { return dianaSuppressed; },
+    setDianaChattarVisualsSuppressed,
     boundaryEvidence: { ...structuredClone(CAMPUS_BOUNDARY_EVIDENCE),
       illustrativeFenceCount: props.filter(p => p.kind === 'fence' && p.source === 'illustrative').length,
       illustrativeFenceStatus: 'existing-art-not-verified-wall', physicalPerimeterVerified: false },
@@ -687,6 +727,7 @@ export function buildScenery(map, options = {}) {
       if (disposed) return;
       disposed = true;
       meshes.forEach(mesh => mesh.dispose());
+      dianaMatrixBackups.length = 0;
       prototypes.forEach(g => g.dispose()); this.importedBench?.geometry.dispose(); this.importedBench?.material.dispose();
       bulbGeometry?.dispose(); bulbMaterial?.dispose();
       poolGeometry?.dispose(); poolMaterial?.dispose(); poolTexture?.dispose();

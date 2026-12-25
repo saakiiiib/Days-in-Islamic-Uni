@@ -427,9 +427,17 @@ test('Step 4 real assets: beco-excavator.glb has Beco_Idle, Beco_WallSmash, Beco
   }
 });
 
-test('Step 8B GLB budget: public/assets/models/*.glb total <= 9.5 MB (>=50% reduction), 936 shards keep unit scale and Float32 POSITION', () => {
+const CORRIDOR_GLBS = new Set([
+  'main-gate.glb',
+  'main-gate-surroundings.glb',
+  'diana-chattar.glb',
+]);
+
+test('Step 8B GLB budget: 9 mural GLBs (excluding corridor GLBs) total <= 9.5 MB (>=50% reduction), 936 shards keep unit scale and Float32 POSITION', () => {
   const modelsDir = new URL('../public/assets/models/', import.meta.url);
-  const glbFiles = readdirSync(modelsDir).filter((name) => name.endsWith('.glb')).sort();
+  const glbFiles = readdirSync(modelsDir)
+    .filter((name) => name.endsWith('.glb') && !CORRIDOR_GLBS.has(name))
+    .sort();
   assert.equal(glbFiles.length, 9, `expected 9 mural GLBs, found ${glbFiles.length}`);
 
   let totalBytes = 0;
