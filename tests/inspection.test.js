@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { InspectionCamera, InspectionSession } from '../src/player/inspection.js';
 import { InputController, ThirdPersonCamera, PlayerController } from '../src/player/index.js';
-import { selectLabels, rectanglesOverlap } from '../src/ui/labels.js';
+import { selectLabels, rectanglesOverlap, LABEL_NEAR_HIDE_M } from '../src/ui/labels.js';
 
 const bounds = { minX: -543, maxX: 543, minZ: -696, maxZ: 696 };
 function surfaces() {
@@ -111,4 +111,15 @@ test('nearby labels enforce range, occlusion, HUD avoidance, overlap rejection a
   }
   const inspection = selectLabels(anchors, camera, { x: 0, z: 0 }, { ...options, inspection: true });
   assert.ok(inspection.length > 6 && inspection.length <= 18);
+});
+
+test('gameplay labels hide when the player is close enough to cover landmark signs', () => {
+  const camera = new THREE.PerspectiveCamera(60, 1.6, .1, 3500); camera.position.set(0, 8, 18); camera.lookAt(0, 3, 0); camera.updateMatrixWorld();
+  const anchors = [{ id: 'gate', name: 'Main Gate', kind: 'entrance', x: 0, y: 3, z: 0 }];
+  const close = selectLabels(anchors, camera, { x: 0, z: 5 }, { width: 1600, height: 1000 });
+  assert.equal(close.length, 0);
+  const farther = selectLabels(anchors, camera, { x: 0, z: LABEL_NEAR_HIDE_M + 4 }, { width: 1600, height: 1000 });
+  assert.equal(farther.length, 1);
+  const inspect = selectLabels(anchors, camera, { x: 0, z: 5 }, { width: 1600, height: 1000, inspection: true });
+  assert.equal(inspect.length, 1);
 });

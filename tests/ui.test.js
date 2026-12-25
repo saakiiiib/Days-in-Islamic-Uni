@@ -142,3 +142,13 @@ test('minimap uses high-contrast cartographic colors aligned with dark HUD card'
   const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
   assert.match(css, /#minimap\{[^}]*background:#182c26/);
 });
+
+test('location status card uses a translucent HUD panel instead of an unstyled overlay', () => {
+  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  const touch = readFileSync(new URL('../src/ui/touch.css', import.meta.url), 'utf8');
+  assert.match(css, /\.location-banner\{[^}]*background:#17362fe6/);
+  assert.match(css, /\.location-banner\{[^}]*border:1px solid #e2e9d144/);
+  assert.doesNotMatch(css, /\.location-banner\{[^}]*background:#94ad99/);
+  assert.match(css, /\.location-banner\.is-faded\{opacity:\.88\}/);
+  assert.match(touch, /body\.touch-device \.location-banner\{[^}]*max-width:190px/);
+});

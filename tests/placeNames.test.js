@@ -46,6 +46,10 @@ test('search matches English/Bangla/current/raw/historical names and never inven
   }
   assert.ok(searchPlaces(places, 'Deshratna Sheikh Hasina').some(p => p.buildingId === '532464846'));
   assert.ok(searchPlaces(places, 'জুলাই-৩৬').some(p => p.buildingId === '532464846'));
+  const dianaHits = searchPlaces(places, 'Diana Chattar');
+  assert.equal(dianaHits.length, 1);
+  assert.ok(dianaHits[0].sourceIds.includes('greens:1317423287') && dianaHits[0].sourceIds.includes('greens:1317423288'));
+  assert.equal(searchPlaces(places, 'ডায়না চত্বর').length, 1);
   assert.deepEqual(searchPlaces(places, 'Kobi Golam Mostafa'), []);
   assert.deepEqual(searchPlaces(places, 'Shahid Abrar Fahad'), []);
   assert.equal(JSON.stringify(places), before);
