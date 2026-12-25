@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { buildMapData, parseOsm, pointToSegmentDistance, bufferPaths } from '../src/map/index.js';
 import { CampusQueries } from '../src/navigation/campusQueries.js';
 import { buildPedestrianGraph } from '../src/navigation/graph.js';
-import { PedestrianSystem, applyImpact } from '../src/npc/pedestrians.js';
+import { PedestrianSystem, PEDESTRIAN_MIN_SPACING, applyImpact } from '../src/npc/pedestrians.js';
 import { createVanFleet } from '../src/vehicle/fleet.js';
 
 const map = buildMapData(parseOsm(readFileSync(new URL('../public/data/map.osm', import.meta.url), 'utf8')));
@@ -198,5 +198,36 @@ test('an approaching van cannot replace an active collision stumble with a near 
   crowd.update(1 / 60, [van]);
   assert.equal(agent.reactionState, 'stumble');
   assert.equal(crowd.drainEvents().filter(event => event.npcId === agent.id && event.type === 'nearMiss').length, 0);
+  crowd.dispose();
+});
+
+test('pedestrians keep >= PEDESTRIAN_MIN_SPACING (0.72m), avoid static obstacles and player without near-miss alerts, and clearAround honors spawn points', () => {
+  const path = [[-32, 0], [32, 0]];
+  const localMap = { bounds: { minX: -40, maxX: 40, minZ: -10, maxZ: 10 }, spawn: { x: -80, z: 0, yaw: 0 },
+    roads: [{ id: 'walk', kind: 'path', width: 2.4, paths: [path], polygons: bufferPaths([path], 2.4) }] };
+  const q = new CampusQueries(localMap), g = buildPedestrianGraph(localMap, q);
+  const obstacle = { id: 'tool-table', x: 0, z: 0, radius: 0.9, clearance: 0.42 };
+  const crowd = new PedestrianSystem(localMap, q, g, { count: 2, render: false, obstacles: [obstacle] });
+  const a = crowd.agents[0], b = crowd.agents[1];
+  const edge = g.edges.find(e => [g.nodes[e.a].x, g.nodes[e.b].x].sort((u, v) => u - v).join(',') === '-8,0');
+  const from = g.nodes[edge.a].x < 0 ? edge.a : edge.b, to = from === edge.a ? edge.b : edge.a;
+  a.current = from; a.target = to; a.progress = 0.6; a.previous = -1; a.idleTime = 0;
+  a.edge = g.nodes[from].neighbors.find(n => n.to === to); a.position.set(-3.2, 0, 0);
+  b.current = to; b.target = from; b.progress = 0.6; b.previous = -1; b.idleTime = 0;
+  b.edge = g.nodes[to].neighbors.find(n => n.to === from); b.position.set(3.2, 0, 0);
+
+  const player = { position: { x: -1.8, y: 0, z: 0 } };
+  for (let i = 0; i < 240; i++) {
+    crowd.update(1 / 60, [], { player });
+    assert.ok(Math.hypot(a.position.x - obstacle.x, a.position.z - obstacle.z) >= obstacle.radius + obstacle.clearance - 1e-6);
+    assert.ok(Math.hypot(a.position.x - player.position.x, a.position.z - player.position.z) >= PEDESTRIAN_MIN_SPACING - 1e-6);
+    assert.ok(Math.hypot(a.position.x - b.position.x, a.position.z - b.position.z) >= PEDESTRIAN_MIN_SPACING - 1e-6);
+  }
+  assert.equal(crowd.drainEvents().length, 0);
+
+  // clearAround with extraAvoid moves walkers off a player spawn point.
+  const spawn = { x: a.position.x, z: a.position.z, radius: 1.8 };
+  crowd.clearAround([], [spawn]);
+  assert.ok(Math.hypot(a.position.x - spawn.x, a.position.z - spawn.z) >= spawn.radius);
   crowd.dispose();
 });

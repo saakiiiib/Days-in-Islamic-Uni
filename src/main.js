@@ -24,7 +24,7 @@ import { MAIN_GATE_CONFIG } from './world/mainGate.js';
 import { inspectionFocusForPlace } from './map/places.js';
 import { CampusVisibility } from './activity/visibility.js';
 import { GateMenuCamera, CameraHandoff } from './ui/gateCamera.js';
-import { createMuralMission } from './bongo/muralMission.js';
+import { createMuralMission, blockStaticMural } from './bongo/muralMission.js';
 import { createCorridorPolish } from './world/corridorPolish.js';
 
 const $ = id => document.getElementById(id);
@@ -120,6 +120,7 @@ async function play() {
     const atGate = (landing.spawnLocation?.value ?? 'main-gate') === 'main-gate';
     if (!atGate) {
       player.teleport(spawn, spawn.yaw);
+      simulation.crowd.clearAround?.(simulation.allVehicles, [{ x: spawn.x, z: spawn.z, radius: 1.8 }]);
       sun.target.position.set(spawn.x, 0, spawn.z);
       sun.position.copy(sun.target.position).add(sunOffset);
       sun.shadow.needsUpdate = true;
@@ -312,7 +313,8 @@ function tick(t) {
         muralMission.syncSeatedPlayer();
       } else {
         const event = simulation.update(STEP, controls, chase.yaw);
-        muralMission?.block(player);
+        if (muralMission?.isAwake) muralMission.block(player);
+        else if (!simulation.session.driving) blockStaticMural(player);
         if (event.message) {
           if (device.touch && event.changed) {
             $('toast').hidden = true;
@@ -365,6 +367,8 @@ function tick(t) {
     world.scenery?.update(simulation.entity.position);
     corridorPolish?.update?.(simulation.entity.position, elapsed);
     muralMission?.update(elapsed);
+    const excavObs = muralMission?.getExcavatorObstacle?.();
+    if (excavObs) simulation.setExcavatorObstacle?.(excavObs);
     sun.target.position.set(Math.round(simulation.entity.position.x * 8) / 8, 0, Math.round(simulation.entity.position.z * 8) / 8);
     sun.position.copy(sun.target.position).add(sunOffset);
     hud.update(elapsed, simulation.entity, renderer, fps, { simulation, visibility: visibility.sample(elapsed, simulation, simulation.entity.position), headingYaw: muralMission?.isDrivingExcavator ? muralMission.excavatorAimYaw : chase.yaw });

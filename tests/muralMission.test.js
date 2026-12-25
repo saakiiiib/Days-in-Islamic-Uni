@@ -4,6 +4,10 @@ import * as THREE from 'three';
 import {
   MURAL_CENTER,
   MURAL_FRONT,
+  HERO_HORIZONTAL_RADIUS,
+  STATIC_MURAL_ANCHOR_NAME,
+  STATIC_MURAL_PLACEMENT,
+  blockStaticMural,
   PHYSICS_STEP,
   PHYSICS_MAX_SUBSTEPS,
   SWING_REACH,
@@ -740,6 +744,86 @@ test('Playtest Fix 1b: auto-steps 0.20/0.40/0.60m, jumps onto 1.52m plinth and 2
     assert.equal(h.player.grounded, true);
     assert.ok(Math.abs(h.player.capsule.start.y - (2.12 + 0.32)) < 1e-6);
     assert.ok(Math.abs(h.mission.hero.group.position.y - 2.12) < 1e-6);
+  } finally {
+    h.dispose();
+  }
+});
+
+test('Playtest Fix 2: mural overlap prevention covers side stele/pillar, hero shoulder clearance, wake push-out, static mural fallback, and decal hide', async () => {
+  const h = createHarness({
+    startPos: { x: MURAL_CENTER.x, y: 0, z: MURAL_CENTER.z },
+    withHero: true,
+  });
+  try {
+    const staticAnchor = new THREE.Group();
+    staticAnchor.name = STATIC_MURAL_ANCHOR_NAME;
+    staticAnchor.visible = true;
+    h.scene.add(staticAnchor);
+
+    // Before wake, blockStaticMural keeps the player outside zero-point-mural footprint.
+    assert.equal(blockStaticMural(h.player), true);
+    const sdx = h.player.position.x - STATIC_MURAL_PLACEMENT.x;
+    const sdz = h.player.position.z - STATIC_MURAL_PLACEMENT.z;
+    const sLx = sdx * Math.cos(STATIC_MURAL_PLACEMENT.yaw) - sdz * Math.sin(STATIC_MURAL_PLACEMENT.yaw);
+    const sLz = sdx * Math.sin(STATIC_MURAL_PLACEMENT.yaw) + sdz * Math.cos(STATIC_MURAL_PLACEMENT.yaw);
+    assert.ok(
+      Math.abs(sLx) >= STATIC_MURAL_PLACEMENT.halfW + HERO_HORIZONTAL_RADIUS - 1e-6 ||
+      Math.abs(sLz) >= STATIC_MURAL_PLACEMENT.halfD + HERO_HORIZONTAL_RADIUS - 1e-6
+    );
+
+    // High above the static mural roof, blockStaticMural is a no-op.
+    const highPos = {
+      position: new THREE.Vector3(STATIC_MURAL_PLACEMENT.x, 7.5, STATIC_MURAL_PLACEMENT.z),
+      capsule: { radius: 0.32, start: new THREE.Vector3(), end: new THREE.Vector3() },
+      group: { position: new THREE.Vector3() },
+      velocity: new THREE.Vector3(),
+      config: { height: 1.75 },
+    };
+    assert.equal(blockStaticMural(highPos), false);
+
+    // Move player strictly inside the solid plinth/wall before wake completes.
+    const insideWall = localToWorld(0, 0.2);
+    h.movePlayer(insideWall.x, insideWall.z, 0.0);
+    await h.mission.load();
+    assert.equal(h.mission.isAwake, true);
+    assert.equal(h.staticMural.visible, false);
+    assert.equal(staticAnchor.visible, false);
+
+    // Wake immediately pushed the hero outside the plinth/wall with zero overlap.
+    const wdx = h.player.position.x - MS_POS.x;
+    const wdz = h.player.position.z - MS_POS.z;
+    const wLz = wdx * Math.sin(MS_POS.yaw) + wdz * Math.cos(MS_POS.yaw);
+    assert.ok(Math.abs(wLz) >= 1.82 + HERO_HORIZONTAL_RADIUS - 1e-6 || h.player.position.y >= 1.52);
+
+    // Side monuments (left stele & right pillar) stay solid on the 1.52 m plinth even when portrait < 30% intact.
+    h.mural.intactCount = Math.floor(h.mural.total * 0.2);
+    const insideLeftStele = localToWorld(-3.8, 0.0);
+    h.movePlayer(insideLeftStele.x, insideLeftStele.z, 1.52);
+    assert.equal(h.mission.block(h.player), true);
+    const ldx = h.player.position.x - MS_POS.x;
+    const ldz = h.player.position.z - MS_POS.z;
+    const pushedLeftLz = ldx * Math.sin(MS_POS.yaw) + ldz * Math.cos(MS_POS.yaw);
+    assert.ok(pushedLeftLz >= 0.38 + HERO_HORIZONTAL_RADIUS - 1e-6 || pushedLeftLz <= -0.30 - HERO_HORIZONTAL_RADIUS + 1e-6);
+
+    const insideRightPillar = localToWorld(3.6, 0.0);
+    h.movePlayer(insideRightPillar.x, insideRightPillar.z, 1.52);
+    assert.equal(h.mission.block(h.player), true);
+    const rdx = h.player.position.x - MS_POS.x;
+    const rdz = h.player.position.z - MS_POS.z;
+    const pushedRightLz = rdx * Math.sin(MS_POS.yaw) + rdz * Math.cos(MS_POS.yaw);
+    assert.ok(pushedRightLz >= 0.36 + HERO_HORIZONTAL_RADIUS - 1e-6 || pushedRightLz <= -0.36 - HERO_HORIZONTAL_RADIUS + 1e-6);
+
+    // Hero shoulder clearance radius (0.36 m) exceeds capsule radius (0.32 m) at the intact front wall.
+    h.mural.intactCount = h.mural.total;
+    const nearWall = localToWorld(0, 1.0);
+    h.movePlayer(nearWall.x, nearWall.z, 1.52);
+    assert.equal(h.mission.block(h.player), true);
+    const fdx = h.player.position.x - MS_POS.x;
+    const fdz = h.player.position.z - MS_POS.z;
+    const pushedFrontLz = fdx * Math.sin(MS_POS.yaw) + fdz * Math.cos(MS_POS.yaw);
+    assert.ok(pushedFrontLz >= 0.89 + HERO_HORIZONTAL_RADIUS - 1e-6);
+    assert.equal(h.mission.hero.group.position.x, h.player.position.x);
+    assert.equal(h.mission.hero.group.position.z, h.player.position.z);
   } finally {
     h.dispose();
   }

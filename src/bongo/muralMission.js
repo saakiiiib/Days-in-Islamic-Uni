@@ -55,6 +55,16 @@ export const PHYSICS_STEP = 1 / 60;
 export const PHYSICS_MAX_SUBSTEPS = 3;
 export const WALL_OPENING_FRACTION = 0.30;
 export const STATIC_MURAL_NAME = 'zero-point-mural';
+export const STATIC_MURAL_ANCHOR_NAME = 'zero-point-mural-anchor';
+export const STATIC_MURAL_PLACEMENT = Object.freeze({
+  x: 259.71,
+  z: -59.81,
+  yaw: 1.515,
+  halfW: 4.0,
+  halfD: 2.0,
+  maxY: 7.0,
+});
+export const HERO_HORIZONTAL_RADIUS = 0.36;
 
 export const MURAL_PERF_PRESETS = Object.freeze({
   desktop: Object.freeze({
@@ -97,6 +107,11 @@ const WALL_LOCAL_MIN_X = -3.15;
 const WALL_LOCAL_MAX_X = 3.15;
 const WALL_LOCAL_MIN_Z = -0.83;
 const WALL_LOCAL_MAX_Z = 0.89;
+// Flanking monuments sitting on the 1.52 m plinth tier (matching mural-structure.glb COL_Mural_Stele_Left & COL_Mural_Pillar_Right).
+const MURAL_SIDE_WALL_BOXES = Object.freeze([
+  Object.freeze([-4.54, -3.12, -0.30, 0.38]),
+  Object.freeze([3.22, 3.96, -0.36, 0.36]),
+]);
 const WALL_OPENING_HALF_W = MURAL_PORTRAIT_W * 0.5;
 const WALL_BLOCK_MAX_Y = 10.6;
 const MURAL_PORTRAIT_H = 7.92;
@@ -233,6 +248,31 @@ function setPlayerY(player, y, hero) {
   if (hero?.group?.visible) {
     hero.syncTransform(player);
   }
+}
+
+export function blockStaticMural(player) {
+  const pos = player?.position;
+  if (!pos || pos.y >= STATIC_MURAL_PLACEMENT.maxY) return false;
+  const r = Math.max(player.capsule?.radius ?? DEFAULT_CAPSULE_RADIUS, HERO_HORIZONTAL_RADIUS);
+  const c = Math.cos(STATIC_MURAL_PLACEMENT.yaw);
+  const s = Math.sin(STATIC_MURAL_PLACEMENT.yaw);
+  const dx = pos.x - STATIC_MURAL_PLACEMENT.x;
+  const dz = pos.z - STATIC_MURAL_PLACEMENT.z;
+  const lx = dx * c - dz * s;
+  const lz = dx * s + dz * c;
+  const push = resolvePushOutOfBox(
+    lx,
+    lz,
+    -STATIC_MURAL_PLACEMENT.halfW - r,
+    STATIC_MURAL_PLACEMENT.halfW + r,
+    -STATIC_MURAL_PLACEMENT.halfD - r,
+    STATIC_MURAL_PLACEMENT.halfD + r
+  );
+  if (!push) return false;
+  const dwx = push.dlx * c + push.dlz * s;
+  const dwz = -push.dlx * s + push.dlz * c;
+  applyPushToPlayer(player, dwx, dwz, null);
+  return true;
 }
 
 /**
@@ -451,6 +491,8 @@ export function createMuralMission({
   function setStaticMuralVisible(visible) {
     const staticMural = scene?.getObjectByName?.(STATIC_MURAL_NAME);
     if (staticMural) staticMural.visible = visible;
+    const staticAnchor = scene?.getObjectByName?.(STATIC_MURAL_ANCHOR_NAME);
+    if (staticAnchor) staticAnchor.visible = visible;
   }
 
   function getIntactFraction() {
@@ -831,6 +873,53 @@ export function createMuralMission({
     setStaticMuralVisible(true);
   }
 
+  function resolveWakeOverlap(player) {
+    const pos = player?.position;
+    if (!loaded || !awake || !pos || simulation?.session?.driving || drivingExcavator) return false;
+    if (pos.y >= WALL_BLOCK_MAX_Y) return false;
+    const r = player.capsule?.radius ?? DEFAULT_CAPSULE_RADIUS;
+    const wallR = Math.max(r, hero ? HERO_HORIZONTAL_RADIUS : 0);
+    const openingAllowed = getIntactFraction() < WALL_OPENING_FRACTION;
+    let { lx, lz } = worldToLocal(pos.x, pos.z, msPos.x, msPos.z, msCos, msSin);
+    let moved = false;
+    // Push clear of solid plinth/wall/side monuments only when strictly inside their footprint
+    // so players standing safely on the outer steps (outside 1.82) are not lifted or flung off.
+    const solidBoxes = [];
+    if (pos.y < 1.52 - STEP_UP_TOLERANCE && lx > -4.46 && lx < 4.46 && lz > -1.56 && lz < 1.82) {
+      solidBoxes.push([-4.46 - wallR, 4.46 + wallR, -1.56 - wallR, 1.82 + wallR]);
+    }
+    const checkStrictWall = (minX, maxX, minZ, maxZ) => {
+      if (lx > minX && lx < maxX && lz > minZ && lz < maxZ) {
+        solidBoxes.push([minX - wallR, maxX + wallR, minZ - wallR, maxZ + wallR]);
+      }
+    };
+    if (openingAllowed) {
+      checkStrictWall(WALL_LOCAL_MIN_X, -WALL_OPENING_HALF_W, WALL_LOCAL_MIN_Z, WALL_LOCAL_MAX_Z);
+      checkStrictWall(WALL_OPENING_HALF_W, WALL_LOCAL_MAX_X, WALL_LOCAL_MIN_Z, WALL_LOCAL_MAX_Z);
+    } else {
+      checkStrictWall(WALL_LOCAL_MIN_X, WALL_LOCAL_MAX_X, WALL_LOCAL_MIN_Z, WALL_LOCAL_MAX_Z);
+    }
+    for (const [minX, maxX, minZ, maxZ] of MURAL_SIDE_WALL_BOXES) {
+      checkStrictWall(minX, maxX, minZ, maxZ);
+    }
+    for (const [minX, maxX, minZ, maxZ] of solidBoxes) {
+      const push = resolvePushOutOfBox(lx, lz, minX, maxX, minZ, maxZ);
+      if (push) {
+        const { dwx, dwz } = localDeltaToWorld(push.dlx, push.dlz, msCos, msSin);
+        applyPushToPlayer(player, dwx, dwz, hero);
+        moved = true;
+        ({ lx, lz } = worldToLocal(pos.x, pos.z, msPos.x, msPos.z, msCos, msSin));
+      }
+    }
+    if (moved) {
+      const groundY = getGroundHeightLocal(lx, lz);
+      if (pos.y < groundY) {
+        setPlayerY(player, groundY, hero);
+      }
+    }
+    return moved;
+  }
+
   function wake() {
     if (!loaded || awake) return;
     awake = true;
@@ -838,6 +927,8 @@ export function createMuralMission({
     muralGroup.visible = true;
     mural?.setVisible?.(true);
     setStaticMuralVisible(false);
+    // Push player clear of solid plinth/wall immediately if they reached the mural before async load finished.
+    resolveWakeOverlap(simulation?.player);
     syncHeroVisibility();
     syncHud();
   }
@@ -1592,6 +1683,7 @@ export function createMuralMission({
     if (!pos) return false;
 
     const r = player.capsule?.radius ?? DEFAULT_CAPSULE_RADIUS;
+    const wallR = Math.max(r, hero?.group?.visible ? HERO_HORIZONTAL_RADIUS : 0);
     let moved = false;
 
     // 1. Mural steps & plinth tiers: vertical support (auto-step / jump landing) + horizontal push-out below lip.
@@ -1604,11 +1696,11 @@ export function createMuralMission({
           const tierBoxes =
             tier.y === 2.12 && openingAllowed
               ? [
-                  [tier.minX - r, -WALL_OPENING_HALF_W + r, tier.minZ - r, tier.maxZ + r],
-                  [WALL_OPENING_HALF_W - r, tier.maxX + r, tier.minZ - r, tier.maxZ + r],
+                  [tier.minX - wallR, -WALL_OPENING_HALF_W + wallR, tier.minZ - wallR, tier.maxZ + wallR],
+                  [WALL_OPENING_HALF_W - wallR, tier.maxX + wallR, tier.minZ - wallR, tier.maxZ + wallR],
                 ]
               : [
-                  [tier.minX - r, tier.maxX + r, tier.minZ - r, tier.maxZ + r],
+                  [tier.minX - wallR, tier.maxX + wallR, tier.minZ - wallR, tier.maxZ + wallR],
                 ];
           for (const [minX, maxX, minZ, maxZ] of tierBoxes) {
             const push = resolvePushOutOfBox(lx, lz, minX, maxX, minZ, maxZ);
@@ -1643,11 +1735,11 @@ export function createMuralMission({
       // 2. Narrowed portrait-wall OBB so the 1.52 m front plinth ledge stays walkable (opening allowed < 30% intact).
       const wallBoxes = openingAllowed
         ? [
-            [WALL_LOCAL_MIN_X - r, -WALL_OPENING_HALF_W + r, WALL_LOCAL_MIN_Z - r, WALL_LOCAL_MAX_Z + r],
-            [WALL_OPENING_HALF_W - r, WALL_LOCAL_MAX_X + r, WALL_LOCAL_MIN_Z - r, WALL_LOCAL_MAX_Z + r],
+            [WALL_LOCAL_MIN_X - wallR, -WALL_OPENING_HALF_W + wallR, WALL_LOCAL_MIN_Z - wallR, WALL_LOCAL_MAX_Z + wallR],
+            [WALL_OPENING_HALF_W - wallR, WALL_LOCAL_MAX_X + wallR, WALL_LOCAL_MIN_Z - wallR, WALL_LOCAL_MAX_Z + wallR],
           ]
         : [
-            [WALL_LOCAL_MIN_X - r, WALL_LOCAL_MAX_X + r, WALL_LOCAL_MIN_Z - r, WALL_LOCAL_MAX_Z + r],
+            [WALL_LOCAL_MIN_X - wallR, WALL_LOCAL_MAX_X + wallR, WALL_LOCAL_MIN_Z - wallR, WALL_LOCAL_MAX_Z + wallR],
           ];
 
       for (const [minX, maxX, minZ, maxZ] of wallBoxes) {
@@ -1656,7 +1748,19 @@ export function createMuralMission({
           const { dwx, dwz } = localDeltaToWorld(push.dlx, push.dlz, msCos, msSin);
           applyPushToPlayer(player, dwx, dwz, hero);
           moved = true;
+          ({ lx, lz } = worldToLocal(pos.x, pos.z, msPos.x, msPos.z, msCos, msSin));
           break;
+        }
+      }
+
+      // 2b. Flanking left stele & right pillar on the 1.52 m plinth remain solid even when portrait is breached.
+      for (const [minX, maxX, minZ, maxZ] of MURAL_SIDE_WALL_BOXES) {
+        const push = resolvePushOutOfBox(lx, lz, minX - wallR, maxX + wallR, minZ - wallR, maxZ + wallR);
+        if (push) {
+          const { dwx, dwz } = localDeltaToWorld(push.dlx, push.dlz, msCos, msSin);
+          applyPushToPlayer(player, dwx, dwz, hero);
+          moved = true;
+          ({ lx, lz } = worldToLocal(pos.x, pos.z, msPos.x, msPos.z, msCos, msSin));
         }
       }
     }
@@ -1671,7 +1775,7 @@ export function createMuralMission({
       const halfW = tablePos.w * 0.5;
       const halfD = tablePos.d * 0.5;
       const { lx, lz } = worldToLocal(pos.x, pos.z, tx, tz, tc, ts);
-      const push = resolvePushOutOfBox(lx, lz, -halfW - r, halfW + r, -halfD - r, halfD + r);
+      const push = resolvePushOutOfBox(lx, lz, -halfW - wallR, halfW + wallR, -halfD - wallR, halfD + wallR);
       if (push) {
         const { dwx, dwz } = localDeltaToWorld(push.dlx, push.dlz, tc, ts);
         applyPushToPlayer(player, dwx, dwz, hero);
@@ -1689,7 +1793,7 @@ export function createMuralMission({
       const halfW = beco.trackHalfW ?? EXCAVATOR_TRACK_HALF_W;
       const halfL = beco.trackHalfL ?? EXCAVATOR_TRACK_HALF_L;
       const { lx, lz } = worldToLocal(pos.x, pos.z, bx, bz, bc, bs);
-      const push = resolvePushOutOfBox(lx, lz, -halfW - r, halfW + r, -halfL - r, halfL + r);
+      const push = resolvePushOutOfBox(lx, lz, -halfW - wallR, halfW + wallR, -halfL - wallR, halfL + wallR);
       if (push) {
         const { dwx, dwz } = localDeltaToWorld(push.dlx, push.dlz, bc, bs);
         applyPushToPlayer(player, dwx, dwz, hero);
@@ -1712,6 +1816,17 @@ export function createMuralMission({
     return externalSprayableMeshes.size;
   }
 
+  function getExcavatorObstacle() {
+    if (!beco?.root?.position) return null;
+    return {
+      x: beco.root.position.x,
+      z: beco.root.position.z,
+      yaw: beco.yaw ?? EXCAVATOR_START_POS.yaw,
+      halfW: beco.trackHalfW ?? EXCAVATOR_TRACK_HALF_W,
+      halfL: beco.trackHalfL ?? EXCAVATOR_TRACK_HALF_L,
+    };
+  }
+
   return {
     group: muralGroup,
     load,
@@ -1730,6 +1845,7 @@ export function createMuralMission({
     setSuspended,
     registerSprayableMeshes,
     unregisterSprayableMeshes,
+    getExcavatorObstacle,
     swing,
     reset,
     block,

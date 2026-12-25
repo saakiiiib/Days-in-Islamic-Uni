@@ -7,8 +7,13 @@ import { buildCrowdRouting } from './routing.js';
 
 const approach = (a, b, rate) => a < b ? Math.min(b, a + rate) : Math.max(b, a - rate);
 const MAX_OFFSET = .78;
+// Exceeds max-scaled student (~0.666 m) and rigged student-hero (~0.699 m) widths so peers never overlap.
+export const PEDESTRIAN_MIN_SPACING = .72;
+const PEDESTRIAN_PASS_OFFSET = .52;
+const STATIC_OBSTACLE_CLEARANCE = .42;
 const fleetOf = value => (Array.isArray(value) ? value : value ? [value] : []).filter(Boolean);
 const vanDistance = (van, x, z) => typeof van.distanceFrom === 'function' ? van.distanceFrom(x, z) : Math.hypot(x - van.position.x, z - van.position.z);
+const obstacleDistance = (obs, x, z) => typeof obs.distanceFrom === 'function' ? obs.distanceFrom(x, z) : Math.hypot(x - obs.x, z - obs.z) - (obs.radius ?? 0);
 const offsetFits = (agent, dx, dz) => Math.hypot(agent.offset.x + dx, agent.offset.z + dz) <= MAX_OFFSET + 1e-8;
 function random(agent) { agent.seed = (Math.imul(agent.seed, 1664525) + 1013904223) >>> 0; return agent.seed / 4294967296; }
 
@@ -43,9 +48,10 @@ export function applyImpact(agent, { speed = 0, normal = { x: 0, z: 0 }, vanId =
 }
 
 export class PedestrianSystem {
-  constructor(map, queries, graph, { count = 30, render = true, avoid = [], riggedLod = null, riggedOptions = null } = {}) {
+  constructor(map, queries, graph, { count = 30, render = true, avoid = [], obstacles = [], riggedLod = null, riggedOptions = null } = {}) {
     graph = buildCrowdRouting(graph);
     this.queries = queries; this.graph = graph; this.agents = []; this.time = 0; this.events = [];
+    this.obstacles = Array.isArray(obstacles) ? obstacles.filter(Boolean) : [];
     const nodes = graph.nodes.filter(n => n.neighbors.length);
     if (!nodes.length) throw new Error('The supplied map has no safe pedestrian routes.');
     this.activity = new CampusActivity(map, queries, graph, { count, avoid });
@@ -64,9 +70,27 @@ export class PedestrianSystem {
     this.group = this.renderer?.group ?? new Group(); this.group.name = 'campus-pedestrians';
     this.riggedGroup = this.riggedLod?.group ?? null;
   }
-  reverse(agent) {
+  reverse(agent, fleet = null, obstacles = this.obstacles, playerPos = null) {
     const from = agent.current; agent.current = agent.target; agent.target = from; agent.progress = 1 - agent.progress;
     agent.edge = this.graph.nodes[agent.current].neighbors.find(n => n.to === agent.target);
+    if (!fleet) return;
+    // After reversing, the former right-hand lane becomes the oncoming left lane;
+    // nudge safely back across toward the new right lane to prevent multi-agent chain jams.
+    const a = this.graph.nodes[agent.current], b = this.graph.nodes[agent.target];
+    if (!a || !b) return;
+    const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+    const rx = -(b.z - a.z) / len, rz = (b.x - a.x) / len;
+    const side = agent.offset.x * rx + agent.offset.z * rz;
+    if (side >= -.02) return;
+    const want = Math.min(PEDESTRIAN_PASS_OFFSET, -side) - side;
+    for (let s = want; s > .04; s *= .5) {
+      const dx = rx * s, dz = rz * s;
+      if (offsetFits(agent, dx, dz) && this.safeMove(agent, agent.position.x + dx, agent.position.z + dz, fleet, obstacles, playerPos)) {
+        agent.offset.x += dx; agent.offset.z += dz;
+        agent.passTime = Math.max(agent.passTime, 1.2);
+        break;
+      }
+    }
   }
   nextEdge(agent) {
     const node = this.graph.nodes[agent.current], options = node.neighbors.filter(n => n.to !== agent.previous);
@@ -156,25 +180,40 @@ export class PedestrianSystem {
     }
     this.renderer?.update(0);
   }
+  setObstacles(obstacles = []) {
+    this.obstacles = Array.isArray(obstacles) ? obstacles.filter(Boolean) : [];
+  }
   drainEvents() { return this.events.splice(0); }
-  update(dt, vanOrArray = null) {
+  update(dt, vanOrArray = null, { obstacles = this.obstacles, player = null } = {}) {
     if (!Number.isFinite(dt) || dt <= 0) return;
     const duration = Math.min(.1, dt), ticks = Math.ceil(duration * 60), fleet = fleetOf(vanOrArray);
+    const activeObstacles = Array.isArray(obstacles) ? obstacles.filter(Boolean) : [];
+    const playerPos = player?.position ?? null;
     for (let tick = 0; tick < ticks; tick++) {
       const subDt = duration / ticks; this.time += subDt;
       this.activity.update(this.time, fleet);
-      for (const agent of this.agents) this.step(agent, subDt, fleet);
+      for (const agent of this.agents) this.step(agent, subDt, fleet, activeObstacles, playerPos);
     }
   }
-  safeMove(agent, x, z, fleet = []) {
+  safeMove(agent, x, z, fleet = [], obstacles = this.obstacles, playerPos = null) {
     if (!this.graph.segmentWalkable([agent.position.x, agent.position.z], [x, z], .28)) return false;
-    if (this.agents.some(other => other !== agent && Math.hypot(other.position.x - x, other.position.z - z) < .52)) return false;
+    if (this.agents.some(other => other !== agent && Math.hypot(other.position.x - x, other.position.z - z) < PEDESTRIAN_MIN_SPACING)) return false;
+    if (playerPos) {
+      const nextDist = Math.hypot(playerPos.x - x, playerPos.z - z);
+      const curDist = Math.hypot(playerPos.x - agent.position.x, playerPos.z - agent.position.z);
+      if (nextDist < PEDESTRIAN_MIN_SPACING && nextDist <= curDist + 1e-5) return false;
+    }
+    if (obstacles.some(obs => {
+      const clearance = obs.clearance ?? STATIC_OBSTACLE_CLEARANCE;
+      const nextDist = obstacleDistance(obs, x, z);
+      return nextDist < clearance && nextDist <= obstacleDistance(obs, agent.position.x, agent.position.z) + 1e-5;
+    })) return false;
     if (fleet.some(van => vanDistance(van, x, z) < .55 &&
       vanDistance(van, x, z) <= vanDistance(van, agent.position.x, agent.position.z) + 1e-5)) return false;
     agent.position.set(x, this.queries.groundHeight(x, z), z);
     return true;
   }
-  step(agent, dt, fleet) {
+  step(agent, dt, fleet, obstacles = this.obstacles, playerPos = null) {
     const nodes = this.graph.nodes;
     agent.idleTime = Math.max(0, agent.idleTime - dt); agent.passTime = Math.max(0, agent.passTime - dt); agent.yielding = false;
     if (agent.blockedReason) agent.blockedTime += dt;
@@ -214,13 +253,13 @@ export class PedestrianSystem {
       if (!legacy && proximity < 2.1) {
         const dx = agent.position.x - van.position.x, dz = agent.position.z - van.position.z, d = Math.hypot(dx, dz) || 1;
         const sx = dx / d * .35 * dt, sz = dz / d * .35 * dt;
-        if (offsetFits(agent, sx, sz) && this.safeMove(agent, agent.position.x + sx, agent.position.z + sz, fleet)) { agent.offset.x += sx; agent.offset.z += sz; }
+        if (offsetFits(agent, sx, sz) && this.safeMove(agent, agent.position.x + sx, agent.position.z + sz, fleet, obstacles, playerPos)) { agent.offset.x += sx; agent.offset.z += sz; }
       }
     }
     const impulseLength = Math.hypot(agent.impulse.x, agent.impulse.z);
     if (impulseLength > .002) {
       const dx = agent.impulse.x * Math.min(1, dt * 7), dz = agent.impulse.z * Math.min(1, dt * 7);
-      if (offsetFits(agent, dx, dz) && this.safeMove(agent, agent.position.x + dx, agent.position.z + dz, fleet)) {
+      if (offsetFits(agent, dx, dz) && this.safeMove(agent, agent.position.x + dx, agent.position.z + dz, fleet, obstacles, playerPos)) {
         agent.offset.x += dx; agent.offset.z += dz; agent.impulse.x -= dx; agent.impulse.z -= dz;
       } else { agent.impulse.x = 0; agent.impulse.z = 0; }
     }
@@ -231,7 +270,7 @@ export class PedestrianSystem {
     if (!sample || this.time - sample.time >= 3) {
       if (sample && !agent.reactionTime && !agent.yielding && this.time >= (agent.socialUntil ?? 0)
         && this.time > (agent.retreatUntil ?? 0) && Math.hypot(agent.position.x - sample.x, agent.position.z - sample.z) < .2) {
-        this.reverse(agent); agent.retreatUntil = this.time + 5 + agent.id % 3;
+        this.reverse(agent, fleet, obstacles, playerPos); agent.retreatUntil = this.time + 5 + agent.id % 3;
         agent.idleTime = .1 + agent.id % 4 * .07; agent.routeStallTime = 0;
       }
       agent.motionSample = { x: agent.position.x, z: agent.position.z, time: this.time };
@@ -241,9 +280,9 @@ export class PedestrianSystem {
       const from = nodes[agent.current], to = nodes[agent.target], length = Math.hypot(to.x - from.x, to.z - from.z) || 1;
       const sideX = -(to.z - from.z) / length, sideZ = (to.x - from.x) / length;
       const side = agent.offset.x * sideX + agent.offset.z * sideZ;
-      const desired = (agent.id % 2 ? 1 : -1) * .34, delta = MathUtils.clamp(desired - side, -.7 * dt, .7 * dt);
+      const desired = (agent.id % 2 ? 1 : -1) * .48, delta = MathUtils.clamp(desired - side, -.7 * dt, .7 * dt);
       if (Math.abs(delta) > .001 && offsetFits(agent, sideX * delta, sideZ * delta)
-        && this.safeMove(agent, agent.position.x + sideX * delta, agent.position.z + sideZ * delta, fleet)) {
+        && this.safeMove(agent, agent.position.x + sideX * delta, agent.position.z + sideZ * delta, fleet, obstacles, playerPos)) {
         agent.offset.x += sideX * delta; agent.offset.z += sideZ * delta; agent.avoidSpeed = Math.abs(delta) / dt;
       }
     }
@@ -253,19 +292,31 @@ export class PedestrianSystem {
     if (!agent.reactionTime) agent.reactionState = 'walk';
     const a = nodes[agent.current], b = nodes[agent.target], length = Math.hypot(b.x - a.x, b.z - a.z);
     const progress = Math.min(1, agent.progress + agent.speed * dt / Math.max(.01, length));
-    const retain = agent.passTime > 0 ? 1 : Math.max(0, 1 - dt * 1.8), ox = agent.offset.x * retain, oz = agent.offset.z * retain;
+    const peerNearby = Math.hypot(agent.offset.x, agent.offset.z) > .01
+      && this.agents.some(other => other !== agent && Math.hypot(other.position.x - agent.position.x, other.position.z - agent.position.z) < 2.2);
+    const retain = agent.passTime > 0 || peerNearby ? 1 : Math.max(0, 1 - dt * 1.8), ox = agent.offset.x * retain, oz = agent.offset.z * retain;
     const x = MathUtils.lerp(a.x, b.x, progress) + ox, z = MathUtils.lerp(a.z, b.z, progress) + oz;
-    const blockingPeer = this.agents.find(other => other !== agent && Math.hypot(other.position.x - x, other.position.z - z) < .52);
+    const blockingPeer = this.agents.find(other => other !== agent && Math.hypot(other.position.x - x, other.position.z - z) < PEDESTRIAN_MIN_SPACING);
+    const blockingPlayer = !blockingPeer && playerPos && Math.hypot(playerPos.x - x, playerPos.z - z) < PEDESTRIAN_MIN_SPACING
+      && Math.hypot(playerPos.x - x, playerPos.z - z) <= Math.hypot(playerPos.x - agent.position.x, playerPos.z - agent.position.z) + 1e-5
+      ? { id: -1 }
+      : null;
     const blockingVan = fleet.find(van => vanDistance(van, x, z) < .55);
-    if (blockingPeer || blockingVan || !this.safeMove(agent, x, z, fleet)) {
-      const reason = blockingPeer ? 'peer' : blockingVan ? 'van' : 'geometry';
+    const blockingObstacle = obstacles.find(obs => {
+      const clearance = obs.clearance ?? STATIC_OBSTACLE_CLEARANCE;
+      const nextDist = obstacleDistance(obs, x, z);
+      return nextDist < clearance && nextDist <= obstacleDistance(obs, agent.position.x, agent.position.z) + 1e-5;
+    });
+    const peerBlocker = blockingPeer ?? blockingPlayer;
+    if (peerBlocker || blockingVan || blockingObstacle || !this.safeMove(agent, x, z, fleet, obstacles, playerPos)) {
+      const reason = peerBlocker ? 'peer' : blockingVan ? 'van' : blockingObstacle ? 'obstacle' : 'geometry';
       agent.routeStallTime = (agent.routeStallTime ?? 0) + dt;
       if (agent.blockedReason !== reason) { agent.blockedReason = reason; agent.blockedTime = 0; }
-      if (blockingPeer) {
+      if (peerBlocker) {
         // Crowded junctions can exhaust both bounded sidesteps. Staggered
         // right-of-way breaks that deadlock without moving anyone off pavement.
-        if (this.time > (agent.retreatUntil ?? 0) && agent.routeStallTime > 2 + (agent.id % 5) * .3 && (agent.id > blockingPeer.id || agent.routeStallTime > 5)) {
-          this.reverse(agent); agent.routeStallTime = 0; agent.blockedTime = 0; agent.blockedReason = null;
+        if (this.time > (agent.retreatUntil ?? 0) && Math.max(agent.routeStallTime, agent.blockedTime) > 1.2 + (agent.id % 5) * .2 && (agent.id > peerBlocker.id || Math.max(agent.routeStallTime, agent.blockedTime) > 3.0)) {
+          this.reverse(agent, fleet, obstacles, playerPos); agent.routeStallTime = 0; agent.blockedTime = 0; agent.blockedReason = null;
           agent.passTime = 0; agent.idleTime = .15 + (agent.id % 3) * .1; agent.speed = 0; agent.retreatUntil = this.time + 4;
           return;
         }
@@ -274,10 +325,12 @@ export class PedestrianSystem {
         const rightX = -(b.z - a.z) / length, rightZ = (b.x - a.x) / length;
         const side = agent.offset.x * rightX + agent.offset.z * rightZ;
         for (const direction of [1, -1]) {
-          let shift = Math.min(1.2 * dt, Math.max(0, .48 - side * direction));
+          let shift = Math.min(1.2 * dt, Math.max(0, PEDESTRIAN_PASS_OFFSET - side * direction));
           const sx = rightX * direction, sz = rightZ * direction;
-          while (shift > .01 && !offsetFits(agent, sx * shift, sz * shift)) shift *= .5;
-          if (shift > .01 && this.safeMove(agent, agent.position.x + sx * shift, agent.position.z + sz * shift, fleet)) {
+          while (shift > .01 && (!offsetFits(agent, sx * shift, sz * shift) || !this.safeMove(agent, agent.position.x + sx * shift, agent.position.z + sz * shift, fleet, obstacles, playerPos))) {
+            shift *= .5;
+          }
+          if (shift > .01) {
             agent.offset.x += sx * shift; agent.offset.z += sz * shift;
             agent.passTime = 1.7; agent.blockedTime = 0; agent.blockedReason = null; agent.idleTime = 0; agent.speed = 0;
             agent.avoidSpeed = shift / dt;
@@ -285,18 +338,18 @@ export class PedestrianSystem {
           }
         }
       }
-      if (blockingVan && agent.blockedTime >= 1.2) {
-        this.reverse(agent); agent.blockedTime = 0; agent.blockedReason = null; agent.passTime = 0; agent.idleTime = .15; agent.speed = 0;
+      if ((blockingVan || blockingObstacle) && agent.blockedTime >= 1.2) {
+        this.reverse(agent, fleet, obstacles, playerPos); agent.blockedTime = 0; agent.blockedReason = null; agent.passTime = 0; agent.idleTime = .15; agent.speed = 0;
         return;
       }
       // If the shifted next edge is blocked, unwind the offset along the
       // already checked impact path before trying to advance again.
       const rx = MathUtils.lerp(a.x, b.x, agent.progress) + ox;
       const rz = MathUtils.lerp(a.z, b.z, agent.progress) + oz;
-      if (fleet.every(van => vanDistance(van, rx, rz) >= .55) && this.safeMove(agent, rx, rz, fleet)) {
+      if (fleet.every(van => vanDistance(van, rx, rz) >= .55) && this.safeMove(agent, rx, rz, fleet, obstacles, playerPos)) {
         agent.offset.x = ox; agent.offset.z = oz;
       }
-      agent.speed = 0; agent.idleTime = .3;
+      agent.speed = 0; agent.idleTime = peerBlocker ? .12 : .3;
       return;
     }
     agent.blockedTime = 0; agent.blockedReason = null; agent.routeStallTime = 0;
@@ -317,13 +370,18 @@ export class PedestrianSystem {
       return Math.abs(x) < van.config.halfWidth + .5 && ahead > -.7 && ahead < distance;
     });
   }
-  clearAround(vanOrArray) {
-    // Reset may return the van to a spot a walker has since reached. Move only
+  clearAround(vanOrArray, extraAvoid = []) {
+    // Reset may return the van or player spawn to a spot a walker has since reached. Move only
     // that walker to a nearby safe graph node instead of spawning an overlap.
     const fleet = fleetOf(vanOrArray);
+    const extras = fleetOf(extraAvoid);
+    const clearOfExtras = (x, z, pad = 0) => extras.every(item => Math.hypot(x - item.x, z - item.z) >= (item.radius ?? 1.6) + pad);
     for (const agent of this.agents) {
-      if (fleet.every(van => vanDistance(van, agent.position.x, agent.position.z) >= .8)) continue;
+      const clearVans = fleet.every(van => vanDistance(van, agent.position.x, agent.position.z) >= .8);
+      if (clearVans && clearOfExtras(agent.position.x, agent.position.z)) continue;
       const nodes = this.graph.nodes.filter(n => n.neighbors.length && fleet.every(van => vanDistance(van, n.x, n.z) > 1.2)
+        && clearOfExtras(n.x, n.z, .6)
+        && this.obstacles.every(obs => obstacleDistance(obs, n.x, n.z) > (obs.clearance ?? STATIC_OBSTACLE_CLEARANCE) + .4)
         && this.agents.every(other => other === agent || Math.hypot(other.position.x - n.x, other.position.z - n.z) > 1));
       nodes.sort((a, b) => Math.hypot(a.x - agent.position.x, a.z - agent.position.z) - Math.hypot(b.x - agent.position.x, b.z - agent.position.z));
       const node = nodes[0]; if (!node) continue;

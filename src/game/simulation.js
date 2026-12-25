@@ -12,7 +12,38 @@ import { DriverContinuation } from '../vehicle/driver.js';
 import { DoubleDeckerBus } from '../vehicle/busModel.js';
 import { AmbulanceController } from '../vehicle/ambulance.js';
 import { MAIN_GATE_CONFIG } from '../world/mainGate.js';
+import { MURAL_CENTER, MURAL_FRONT, MURAL_YAW, TOOL_TABLE_POS, EXCAVATOR_START_POS } from '../bongo/muralMission.js';
 import { hornAudio } from '../audio/horn.js';
+
+function makeObbObstacle(id, x, z, yaw, halfW, halfL, clearance = 0.42) {
+  const c = Math.cos(yaw);
+  const s = Math.sin(yaw);
+  return {
+    id,
+    x,
+    z,
+    yaw,
+    clearance,
+    distanceFrom(px, pz) {
+      const dx = px - x;
+      const dz = pz - z;
+      const lx = dx * c - dz * s;
+      const lz = dx * s + dz * c;
+      return Math.hypot(Math.max(0, Math.abs(lx) - halfW), Math.max(0, Math.abs(lz) - halfL));
+    },
+  };
+}
+
+const TOOL_TABLE_YAW = Math.atan2(TOOL_TABLE_POS.faceX - TOOL_TABLE_POS.x, TOOL_TABLE_POS.faceZ - TOOL_TABLE_POS.z);
+const MURAL_STRUCTURE_ORIGIN = {
+  x: MURAL_FRONT.x - 0.21 * Math.sin(MURAL_YAW),
+  z: MURAL_FRONT.z - 0.21 * Math.cos(MURAL_YAW),
+};
+const STATIC_CROWD_OBSTACLES = Object.freeze([
+  makeObbObstacle('zero-point-mural', MURAL_STRUCTURE_ORIGIN.x, MURAL_STRUCTURE_ORIGIN.z, MURAL_YAW, 6.432, 4.382, 0.45),
+  makeObbObstacle('mural-tool-table', TOOL_TABLE_POS.x, TOOL_TABLE_POS.z, TOOL_TABLE_YAW, TOOL_TABLE_POS.w * 0.5, TOOL_TABLE_POS.d * 0.5, 0.42),
+]);
+const DEFAULT_EXCAVATOR_OBSTACLE = makeObbObstacle('beco-excavator', EXCAVATOR_START_POS.x, EXCAVATOR_START_POS.z, EXCAVATOR_START_POS.yaw, 1.49, 2.225, 0.45);
 
 /** All moving campus entities share this fixed-step, explicitly suspended simulation. */
 export class CampusSimulation {
@@ -59,16 +90,38 @@ export class CampusSimulation {
       ...this.vans.map(v => ({ ...v.position, radius: 5 })),
       ...this.shuttles.map(s => ({ ...s.position, radius: 4 })),
       { ...this.bus.position, radius: 7 },
+      { x: MAIN_GATE_CONFIG.exteriorSpawn.x, z: MAIN_GATE_CONFIG.exteriorSpawn.z, radius: 9 },
+      { x: MURAL_CENTER.x, z: MURAL_CENTER.z, radius: 9 },
+      { x: TOOL_TABLE_POS.x, z: TOOL_TABLE_POS.z, radius: 3.2 },
+      { x: EXCAVATOR_START_POS.x, z: EXCAVATOR_START_POS.z, radius: 4.5 },
+      ...this.sideCharacters.characters.map(c => ({ x: c.x, z: c.z, radius: 2.5 })),
     ];
+    this._excavatorObstacle = DEFAULT_EXCAVATOR_OBSTACLE;
     const resolvedRiggedOptions = riggedPedestrians
       ? { touch, ...(riggedOptions ?? {}) }
       : riggedOptions;
-    this.crowd = new PedestrianSystem(mapData, this.queries, this.graph, { count: 30, render: renderCrowd, avoid: avoidList, riggedOptions: resolvedRiggedOptions });
+    this.crowd = new PedestrianSystem(mapData, this.queries, this.graph, {
+      count: 30,
+      render: renderCrowd,
+      avoid: avoidList,
+      obstacles: [...STATIC_CROWD_OBSTACLES, this._excavatorObstacle],
+      riggedOptions: resolvedRiggedOptions,
+    });
     this.riggedCrowdGroup = this.crowd.riggedGroup;
     this.impacts = new ImpactSystem(this.crowd);
     this.occupants = new VanOccupants(this.vans, this.player, { render: renderCrowd, shuttles: this.shuttles });
     this.driverController.startServices?.();
     this.shuttleDriver.startServices?.();
+  }
+  setExcavatorObstacle(obs) {
+    const prev = this._excavatorObstacle;
+    if (obs && prev && Math.abs(prev.x - obs.x) < 0.05 && Math.abs(prev.z - obs.z) < 0.05 && Math.abs((prev.yaw ?? 0) - (obs.yaw ?? 0)) < 0.01) {
+      return;
+    }
+    this._excavatorObstacle = obs
+      ? makeObbObstacle('beco-excavator', obs.x, obs.z, obs.yaw ?? 0, obs.halfW ?? 1.49, obs.halfL ?? 2.225, 0.45)
+      : DEFAULT_EXCAVATOR_OBSTACLE;
+    this.crowd?.setObstacles?.([...STATIC_CROWD_OBSTACLES, this._excavatorObstacle]);
   }
   loadShuttleModels(options = {}) {
     return this._loadShuttleModels?.(options) ?? Promise.resolve({ status: 'skipped' });
@@ -96,7 +149,8 @@ export class CampusSimulation {
     const duration = Math.min(dt, .1), ticks = Math.ceil(duration * 60);
     for (let i = 0; i < ticks; i++) {
       const step = duration / ticks;
-      this.impacts.update(step); this.crowd.update(step, this.allVehicles);
+      this.impacts.update(step);
+      this.crowd.update(step, this.allVehicles, { player: this.session.driving ? null : this.player });
       if (this.session.driving) {
         this.session.van.update(step, input, {
           pedestrians: this.crowd.agents,
@@ -152,7 +206,7 @@ export class CampusSimulation {
     if (this.bus) this.bus.reset();
     if (this.ambulance) this.ambulance.reset();
     this.crowd.resetActivity?.();
-    this.crowd.clearAround(this.allVehicles);
+    this.crowd.clearAround(this.allVehicles, spawn ? [{ x: spawn.x, z: spawn.z, radius: 1.8 }] : []);
     this.impacts.reset();
     this.events.length = 0;
     this.lastCollision = null;
