@@ -442,7 +442,7 @@ async function initialize() {
     performance.mark('campus-world-ready');
     progress('Starting traffic, characters and collision systems…');
     await paint();
-    simulation = new CampusSimulation(mapData, world.collisionGroup, { scenery: world.scenery, preparedData, characterType: landing.selection.value }); player = simulation.player;
+    simulation = new CampusSimulation(mapData, world.collisionGroup, { scenery: world.scenery, preparedData, characterType: landing.selection.value, touch: device.touch, riggedPedestrians: true, riggedOptions: { baseURL: import.meta.env.BASE_URL } }); player = simulation.player;
     simulation.setSuspended(true);
     player.teleport(MAIN_GATE_CONFIG.exteriorSpawn, MAIN_GATE_CONFIG.exteriorSpawn.yaw);
     visibility = new CampusVisibility([player.world, player.sceneryWorld]);
@@ -453,7 +453,7 @@ async function initialize() {
     renderer.shadowMap.autoUpdate = !device.touch; renderer.shadowMap.needsUpdate = true;
     scene = new THREE.Scene(); scene.background = new THREE.Color(lightingConfig.skyColor);
     gameplayFog = new THREE.Fog(lightingConfig.fog.color, lightingConfig.fog.near, lightingConfig.fog.far); scene.fog = gameplayFog;
-    scene.add(world.group, player.group, simulation.fleetGroup, simulation.shuttleGroup, simulation.busGroup, simulation.ambulanceGroup, simulation.occupants.group, simulation.crowd.group, simulation.sideCharactersGroup);
+    scene.add(world.group, player.group, simulation.fleetGroup, simulation.shuttleGroup, simulation.busGroup, simulation.ambulanceGroup, simulation.occupants.group, simulation.crowd.group, ...(simulation.riggedCrowdGroup ? [simulation.riggedCrowdGroup] : []), simulation.sideCharactersGroup);
     camera = new THREE.PerspectiveCamera(60, 1, .08, 3500);
     gateCamera = new GateMenuCamera();
     gateCamera.camera.far = 3500; gateCamera.camera.updateProjectionMatrix();
@@ -620,6 +620,7 @@ async function initialize() {
       canvas.dataset.cameraHeading = (inspectionSession.active ? inspection.yaw : muralMission?.isDrivingExcavator ? muralMission.excavatorAimYaw : chase.yaw).toFixed(3);
       canvas.dataset.nearbyNpcs = visibility.stats.npcNearby ?? 0;
       canvas.dataset.visibleNpcs = visibility.stats.npcVisible ?? 0;
+      canvas.dataset.riggedNpcs = simulation.crowd.riggedLod?.activeCount ?? 0;
       canvas.dataset.visibleVans = visibility.stats.vanVisible ?? 0;
       canvas.dataset.movingVans = visibility.stats.vanMoving ?? 0;
     }, 250);
