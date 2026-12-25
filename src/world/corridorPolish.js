@@ -18,6 +18,10 @@ export const MAIN_GATE_SIGN_EMISSIVE_DAY = 0.22;
 export const MAIN_GATE_PLASTER_MATERIAL_PATTERN = /^Gate_WeatheredPlaster$/i;
 export const MAIN_GATE_PLASTER_MIN_ROUGHNESS = 0.88;
 export const MAIN_GATE_PLASTER_MAX_ENV_INTENSITY = 0.25;
+export const MAIN_GATE_WINDOW_GLASS_PATTERN = /^Center_WinGlass_/i;
+export const MAIN_GATE_WINDOW_GRILLE_PATTERN = /^Center_WinGrille/i;
+export const MAIN_GATE_WINDOW_GLASS_Z_OFFSET = 0.022;
+export const MAIN_GATE_WINDOW_GRILLE_Z_OFFSET = 0.018;
 export const DECORATIVE_SHADOW_SKIP_PATTERN =
   /Hedge|Bush|Shrub|Foliage|Frond|Petal|Leaf|Leaves|Grass|Lawn|Bollard|Bench|Post|Rail|Insulator|Curb|SignReveal|Flower|Blossom/i;
 
@@ -220,12 +224,21 @@ export function applyGlbPolishRules(kind, sceneRoot, preset = CORRIDOR_PERF_PRES
       obj.userData._gateSignOffsetApplied = true;
     }
 
+    const isGateWindowGlass = kind === 'main-gate' && MAIN_GATE_WINDOW_GLASS_PATTERN.test(obj.name);
+    const isGateWindowGrille = kind === 'main-gate' && MAIN_GATE_WINDOW_GRILLE_PATTERN.test(obj.name);
+    if ((isGateWindowGlass || isGateWindowGrille) && !obj.userData._gateWindowOffsetApplied) {
+      // Pull glass/grilles off the booth/frame plane so the left grated pane stops z-fighting.
+      const outward = obj.position.z >= 0 ? 1 : -1;
+      obj.position.z += outward * (isGateWindowGlass ? MAIN_GATE_WINDOW_GLASS_Z_OFFSET : MAIN_GATE_WINDOW_GRILLE_Z_OFFSET);
+      obj.userData._gateWindowOffsetApplied = true;
+    }
+
     let castShadow = true;
     const isGround = Boolean(groundPattern && groundPattern.test(obj.name));
     if (isGround) {
       castShadow = false;
       sprayableMeshes.push(obj);
-    } else if (isGateSignDecal) {
+    } else if (isGateSignDecal || isGateWindowGlass || isGateWindowGrille) {
       castShadow = false;
     } else if (kind === 'diana-chattar') {
       if (obj.geometry?.computeBoundingBox) {
@@ -244,7 +257,7 @@ export function applyGlbPolishRules(kind, sceneRoot, preset = CORRIDOR_PERF_PRES
     }
 
     obj.castShadow = castShadow;
-    obj.receiveShadow = true;
+    obj.receiveShadow = !isGateWindowGlass;
     if (!castShadow) shadowDisabledCount++;
 
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
@@ -269,6 +282,14 @@ export function applyGlbPolishRules(kind, sceneRoot, preset = CORRIDOR_PERF_PRES
           else mat.emissive = new THREE.Color(0xffffff);
           mat.emissiveIntensity = MAIN_GATE_SIGN_EMISSIVE_DAY;
         }
+      }
+      if (isGateWindowGlass && mat.isMeshStandardMaterial) {
+        mat.side = THREE.FrontSide;
+        mat.polygonOffset = true;
+        mat.polygonOffsetFactor = -1;
+        mat.polygonOffsetUnits = -2;
+        mat.depthWrite = true;
+        mat.needsUpdate = true;
       }
       if (kind === 'main-gate' && mat.isMeshStandardMaterial && MAIN_GATE_PLASTER_MATERIAL_PATTERN.test(mat.name || '')) {
         // Keep matte plaster roughness >= 0.88 without scaling down a calibrated roughnessMap.

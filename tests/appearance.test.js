@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import clipping from 'polygon-clipping';
 import * as THREE from 'three';
 import { parseOsm, buildMapData, bufferPaths, pointInMultiPolygon, ringArea } from '../src/map/index.js';
-import { interiorAnchor, deduplicatePlaces, buildPlaceMetadata } from '../src/map/places.js';
+import { interiorAnchor, deduplicatePlaces, buildPlaceMetadata, applyCanonicalPlaceFocus, inspectionFocusForPlace, DIANA_CHATTAR_FOCUS } from '../src/map/places.js';
 import { buildWorld } from '../src/world/buildWorld.js';
 import { buildRoadAppearance, bridgeDeckFootprint, ROAD_LEVELS } from '../src/world/roads.js';
 import { classifyBuilding, buildingPalette } from '../src/world/appearance.js';
@@ -140,6 +140,21 @@ test('courtyard label anchors stay inside the building, and duplicate labels ret
   const sources = [{ id: 'a', name: 'Diana Chattar', sourceIds: ['a'], x: 0, z: 0 }, { id: 'b', name: 'Diana Chattar', sourceIds: ['b'], x: 15, z: 0 }, { id: 'c', name: 'Diana Chattar', sourceIds: ['c'], x: 250, z: 0 }];
   const result = deduplicatePlaces(sources);
   assert.equal(result.length, 2); assert.deepEqual(result[0].sourceIds, ['a', 'b']); assert.deepEqual(sources[0].sourceIds, ['a']);
+});
+
+test('Diana Chattar islands collapse to one searchable plaza anchor', () => {
+  const diana = map.places.filter(p => /diana chattar/i.test(p.name) || /diana chattar/i.test(p.displayName ?? ''));
+  assert.equal(diana.length, 1);
+  assert.ok(diana[0].sourceIds.includes('greens:1317423287'));
+  assert.ok(diana[0].sourceIds.includes('greens:1317423288'));
+  assert.equal(diana[0].x, DIANA_CHATTAR_FOCUS.x);
+  assert.equal(diana[0].z, DIANA_CHATTAR_FOCUS.z);
+  const focused = applyCanonicalPlaceFocus([{ name: 'Diana Chattar', x: 156, y: 3.5, z: -59 }]);
+  assert.equal(focused[0].x, DIANA_CHATTAR_FOCUS.x);
+  const camera = inspectionFocusForPlace(diana[0]);
+  assert.equal(camera.distance, 118);
+  assert.equal(camera.pitch, 0.84);
+  assert.equal(inspectionFocusForPlace({ name: 'Main Gate', x: 1, y: 3, z: 2 }).distance, 160);
 });
 
 test('building entrance association preserves surveyed coordinates and tags', () => {

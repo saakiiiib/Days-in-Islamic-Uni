@@ -60,8 +60,9 @@ body.touch-device .view-menu>summary{min-height:44px;padding:5px 9px;font-size:9
 body.touch-device .view-menu-panel{min-width:165px}
 body.touch-device .view-menu-panel>button span{display:inline}
 body.touch-device .location{left:max(12px,env(safe-area-inset-left));top:calc(max(7px,env(safe-area-inset-top)) + 49px);max-width:190px;pointer-events:none}
+body.touch-device .location-banner{min-width:0;max-width:190px;padding:7px 9px 8px}
 body.touch-device .location .eyebrow{font-size:6px;margin-bottom:3px}
-body.touch-device .location h2{max-width:190px;font-size:18px;line-height:1.05;margin-bottom:4px;text-shadow:0 2px 7px #0c2b22}
+body.touch-device .location h2{max-width:190px;font-size:18px;line-height:1.05;margin-bottom:4px;text-shadow:none}
 body.touch-device .location>span#movement-state{font-size:7px;letter-spacing:.5px}
 body.touch-device #vehicle-guide{margin-top:4px;font-size:7px;letter-spacing:.2px}
 body.touch-device .player-health{width:126px;margin-top:5px;padding:5px 7px;z-index:2}
