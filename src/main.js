@@ -23,6 +23,7 @@ import { CAMPUS_MAP_SHA256, CAMPUS_MAP_BYTES } from './generated/campus-source.j
 import { MAIN_GATE_CONFIG } from './world/mainGate.js';
 import { CampusVisibility } from './activity/visibility.js';
 import { GateMenuCamera, CameraHandoff } from './ui/gateCamera.js';
+import { createMuralMission } from './bongo/muralMission.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('game');
@@ -36,6 +37,7 @@ let simulation;
 let reactions, ambient, campusHubs = [];
 let touch, shadowElapsed = Infinity;
 let visibility;
+let muralMission;
 let gateCamera, gateFrameDirty = true, liveLandingPreview = false;
 const handoff = new CameraHandoff();
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -75,6 +77,7 @@ function resize() {
 }
 function syncTouch() {
   document.body.dataset.gameState = state;
+  document.body.classList.toggle('excavator-driving', Boolean(muralMission?.isDrivingExcavator));
   if (!['playing', 'inspection'].includes(state)) setPlaceSearchVisible(false);
   if (!touch) return;
   touch.setMode(inspectionSession.active ? 'inspection' : simulation.session.driving ? 'van' : 'foot');
@@ -86,6 +89,7 @@ function pause(reason = 'escape') {
   state = 'paused'; accumulator = 0;
   handoff.cancel(); document.body.classList.remove('entering-campus');
   input.setEnabled(false); inspectionSession.suspend(); simulation.setSuspended(true);
+  muralMission?.setSuspended?.(true);
   reactions?.setSuspended(true);
   ambient?.setSuspended(true);
   if (document.pointerLockElement === canvas) document.exitPointerLock();
@@ -102,6 +106,7 @@ async function play() {
   state = inspectionSession.active ? 'inspection' : 'playing'; accumulator = 0; lastTime = performance.now();
   inspectionSession.resume();
   simulation.setSuspended(inspectionSession.active);
+  muralMission?.setSuspended?.(inspectionSession.active);
   reactions?.setSuspended(inspectionSession.active);
   ambient?.setSuspended(inspectionSession.active);
   if (!inspectionSession.active) { reactions?.unlock(); ambient?.unlock(); }
@@ -151,7 +156,10 @@ async function play() {
 function resetPlayer() {
   handoff.cancel(); document.body.classList.remove('entering-campus');
   if (inspectionSession.active) { inspectionSession.exit(); syncView(); }
+  muralMission?.exitExcavator?.({ teleportToExit: false, notify: false });
   simulation.reset(MAIN_GATE_CONFIG.exteriorSpawn); simulation.setSuspended(false); chase.setDriving(false); chase.reset(MAIN_GATE_CONFIG.exteriorSpawn); accumulator = 0;
+  muralMission?.syncHeroVisibility?.();
+  muralMission?.setSuspended?.(false);
   reactions?.reset();
   input.clear(); syncTouch();
   hud.toast('Back at Main Gate. Vans, 3 campus shuttles, and traffic restored.');
@@ -162,6 +170,7 @@ function syncView() {
   if (!active) setPlaceSearchVisible(false);
   scene.fog = active ? null : gameplayFog;
   simulation.setSuspended(active);
+  muralMission?.setSuspended?.(active);
   reactions?.setSuspended(active);
   ambient?.setSuspended(active);
   if (!active && state === 'playing') { reactions?.unlock(); ambient?.unlock(); }
@@ -278,22 +287,36 @@ function tick(t) {
   fps += ((1 / Math.max(.001, elapsed)) - fps) * .06;
   if (state === 'playing') {
     // Consume camera motion once per render; one-shot jump/reset on each physics tick.
-    chase.setDriving(simulation.session.driving);
-    chase.updateTravel(elapsed, simulation.entity, input.consumeLook(elapsed));
+    const look = input.consumeLook(elapsed);
+    if (muralMission?.isDrivingExcavator) {
+      muralMission.applyExcavatorLook(look);
+    } else {
+      chase.setDriving(simulation.session.driving);
+      chase.updateTravel(elapsed, simulation.entity, look);
+    }
     visibility.prepare(camera);
     simulation.crowd.setView?.({ position: simulation.entity.position, camera, visible: visibility.visible });
     accumulator = Math.min(accumulator + elapsed, STEP * 5);
     while (accumulator >= STEP) {
       const controls = input.snapshot();
       if (controls.reset) { resetPlayer(); break; }
-      const event = simulation.update(STEP, controls, chase.yaw);
-      if (event.message) {
-        if (device.touch && event.changed) {
-          $('toast').hidden = true;
-          $('announcer').textContent = simulation.session.driving ? 'Riding behind the driver. Hold Go to accelerate, Brake / Reverse to slow down or reverse, and Exit to jump off at any speed.' : 'You jumped off the van. Use the stick to move after landing.';
-        } else hud.toast(event.message);
+      if (controls.interact && muralMission?.tryInteract?.()) controls.interact = false;
+      if (muralMission?.isDrivingExcavator) {
+        // Guard: keep campus vans/shuttles/bus/ambulance/pedestrians live with neutral {} controls (never setSuspended).
+        muralMission.setExcavatorControls(controls);
+        simulation.update(STEP, {}, chase.yaw);
+        muralMission.syncSeatedPlayer();
+      } else {
+        const event = simulation.update(STEP, controls, chase.yaw);
+        muralMission?.block(player);
+        if (event.message) {
+          if (device.touch && event.changed) {
+            $('toast').hidden = true;
+            $('announcer').textContent = simulation.session.driving ? 'Riding behind the driver. Hold Go to accelerate, Brake / Reverse to slow down or reverse, and Exit to jump off at any speed.' : 'You jumped off the van. Use the stick to move after landing.';
+          } else hud.toast(event.message);
+        }
+        if (event.changed) { input.clear(); chase.setDriving(simulation.session.driving); syncTouch(); }
       }
-      if (event.changed) { input.clear(); chase.setDriving(simulation.session.driving); syncTouch(); }
       accumulator -= STEP;
     }
     simulation.animate(elapsed);
@@ -307,8 +330,9 @@ function tick(t) {
         hud.toast('✚ Student stabilized and transported to IU Medical Centre! 100 HP restored.', 5500);
       }
     }
-    reactions.consume(simEvents, simulation.entity.position, chase.yaw);
-    reactions.update(elapsed, simulation.entity.position, chase.yaw, simulation.crowd.agents);
+    const audioHeading = muralMission?.isDrivingExcavator ? muralMission.excavatorAimYaw : chase.yaw;
+    reactions.consume(simEvents, simulation.entity.position, audioHeading);
+    reactions.update(elapsed, simulation.entity.position, audioHeading, simulation.crowd.agents);
     if (ambient) {
       const entity = simulation.entity;
       const ex = entity.position.x, ez = entity.position.z;
@@ -332,12 +356,13 @@ function tick(t) {
       agent.voicePlaying = String(agent.id) === reactions.active?.npcId;
       if (agent.voicePlaying) agent.lastVoiceAt = simulation.crowd.time;
     }
-    chase.updateTravel(0, simulation.entity);
+    if (!muralMission?.isDrivingExcavator) chase.updateTravel(0, simulation.entity);
     world.update(elapsed, simulation.entity.position);
     world.scenery?.update(simulation.entity.position);
+    muralMission?.update(elapsed);
     sun.target.position.set(Math.round(simulation.entity.position.x * 8) / 8, 0, Math.round(simulation.entity.position.z * 8) / 8);
     sun.position.copy(sun.target.position).add(sunOffset);
-    hud.update(elapsed, simulation.entity, renderer, fps, { simulation, visibility: visibility.sample(elapsed, simulation, simulation.entity.position), headingYaw: chase.yaw });
+    hud.update(elapsed, simulation.entity, renderer, fps, { simulation, visibility: visibility.sample(elapsed, simulation, simulation.entity.position), headingYaw: muralMission?.isDrivingExcavator ? muralMission.excavatorAimYaw : chase.yaw });
   } else if (state === 'inspection') {
     // No physics, character animation or catch-up accumulation in inspection.
     if (touch?.enabled) {
@@ -368,6 +393,7 @@ function tick(t) {
     atmosphere?.update(elapsed);
     atmosphere?.follow(activeCamera.position);
     renderer.setScissorTest(false); renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
+    muralMission?.syncHeroVisibility?.();
     renderer.render(scene, activeCamera);
     labels.update(elapsed, activeCamera, simulation.entity.position, { inspection: inspectionSession.active, visible: !handoff.active && ['playing', 'inspection'].includes(state), width: window.innerWidth, height: window.innerHeight });
   }
@@ -436,6 +462,27 @@ async function initialize() {
     if (world.scenery?.collisionGroup) cameraColliders.add(world.scenery.collisionGroup);
     chase = new TravelCamera(camera, cameraColliders);
     chase.reset(MAIN_GATE_CONFIG.exteriorSpawn);
+    muralMission = createMuralMission({
+      scene,
+      camera,
+      simulation,
+      hudParent: $('app'),
+      touch: device.touch,
+      onToast: (message, duration) => hud?.toast?.(message, duration),
+      onExcavatorChange: (active, { notify = true } = {}) => {
+        input?.clear?.();
+        syncTouch();
+        if (!active && notify && player?.position) {
+          chase?.setDriving?.(false);
+          chase?.reset?.({
+            x: player.position.x,
+            y: player.position.y,
+            z: player.position.z,
+            yaw: muralMission?.excavatorAimYaw ?? chase.yaw,
+          });
+        }
+      },
+    });
     input = new InputController(canvas, { onPause: reason => {
       if (reason === 'escape' && state === 'inspection') toggleInspection();
       else if (reason === 'escape' && state === 'paused') play();
@@ -565,12 +612,12 @@ async function initialize() {
       const entity = simulation.entity;
       canvas.dataset.position = `${entity.position.x.toFixed(2)},${entity.position.y.toFixed(2)},${entity.position.z.toFixed(2)}`;
       canvas.dataset.grounded = String(entity.grounded);
-      canvas.dataset.cameraMode = inspectionSession.active ? 'inspection' : simulation.session.driving ? 'vehicle' : 'student';
+      canvas.dataset.cameraMode = inspectionSession.active ? 'inspection' : muralMission?.isDrivingExcavator ? 'excavator' : simulation.session.driving ? 'vehicle' : 'student';
       canvas.dataset.vehicleSpeed = simulation.van.speed.toFixed(2); canvas.dataset.pedestrians = simulation.crowd.agents.length;
       canvas.dataset.vans = simulation.vans.length; canvas.dataset.shuttles = simulation.shuttles?.length ?? 0; canvas.dataset.durability = simulation.van.durability.toFixed(1);
       canvas.dataset.inputMode = device.touch ? 'touch' : 'desktop';
       canvas.dataset.pixelRatio = renderer.getPixelRatio().toFixed(2);
-      canvas.dataset.cameraHeading = (inspectionSession.active ? inspection.yaw : chase.yaw).toFixed(3);
+      canvas.dataset.cameraHeading = (inspectionSession.active ? inspection.yaw : muralMission?.isDrivingExcavator ? muralMission.excavatorAimYaw : chase.yaw).toFixed(3);
       canvas.dataset.nearbyNpcs = visibility.stats.npcNearby ?? 0;
       canvas.dataset.visibleNpcs = visibility.stats.npcVisible ?? 0;
       canvas.dataset.visibleVans = visibility.stats.vanVisible ?? 0;
@@ -598,6 +645,7 @@ let selectionVersion = 0, selectionWarmup = Promise.resolve();
 landing.selection.subscribe(type => {
   if (!player) return;
   player.setCharacterType(type);
+  muralMission?.syncHeroVisibility?.();
   gateFrameDirty = true;
   canvas.dataset.character = player.characterType;
   if (state !== 'ready') return;
@@ -664,7 +712,29 @@ window.addEventListener('keydown', event => {
     if (event.code === 'KeyL') { event.preventDefault(); toggleLabels(); }
     if (event.code === 'KeyG' && hud?.debug) { event.preventDefault(); toggleAlignment(); }
     if (event.code === 'KeyM') { event.preventDefault(); toggleSound(); }
+    if (event.code === 'KeyF' && state === 'playing') { event.preventDefault(); muralMission?.setUsing?.(true); }
+    if (state === 'playing' && muralMission?.isAwake && !simulation?.session?.driving && !muralMission?.isDrivingExcavator && muralMission?.isUnlocked) {
+      if (event.code === 'Digit1') { event.preventDefault(); muralMission.selectTool('hammer'); }
+      if (event.code === 'Digit2') { event.preventDefault(); muralMission.selectTool('breaker'); }
+      if (event.code === 'Digit3') { event.preventDefault(); muralMission.selectTool('spray'); }
+    }
+    if (event.code === 'Backspace' && state === 'playing' && muralMission?.isAwake) { event.preventDefault(); muralMission.reset(); }
   }
+});
+window.addEventListener('keyup', event => {
+  if (event.code === 'KeyF') muralMission?.setUsing?.(false);
+});
+canvas.addEventListener('mousedown', event => {
+  if (event.button === 0 && state === 'playing' && !simulation?.session?.driving && muralMission?.isAwake && document.pointerLockElement === canvas) {
+    muralMission.setUsing?.(true);
+  }
+});
+window.addEventListener('mouseup', event => {
+  if (event.button === 0) muralMission?.setUsing?.(false);
+});
+window.addEventListener('blur', () => { muralMission?.setUsing?.(false); });
+document.addEventListener('pointerlockchange', () => {
+  if (document.pointerLockElement !== canvas) muralMission?.setUsing?.(false);
 });
 canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); pause('focus'); $('pause-reason').textContent = 'The graphics context was lost. Reload the page to restore the campus.'; });
 initialize();
