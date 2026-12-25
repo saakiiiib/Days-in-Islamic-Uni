@@ -12,6 +12,9 @@ export const DIANA_CHATTAR_GLB_RELATIVE_PATH = 'assets/models/diana-chattar.glb'
 export const DIANA_CHATTAR_HIDE_PATTERN = /^(COL_|Diana_Mural_WhitePlinthDeck|Diana_Mural_TerracottaApron)/i;
 export const MAIN_GATE_SURROUNDINGS_GROUND_PATTERN = /^Floor_|^Highway_Shoulder/i;
 export const DIANA_CHATTAR_GROUND_PATTERN = /Asphalt|Lawn|Grass|Walkway|Dropoff/i;
+export const MAIN_GATE_SIGN_DECAL_PATTERN = /^(Center_SignFront|Center_PlaquePhoto)$/i;
+export const MAIN_GATE_SIGN_Z_OFFSET = 0.015;
+export const MAIN_GATE_SIGN_EMISSIVE_DAY = 0.22;
 export const DECORATIVE_SHADOW_SKIP_PATTERN =
   /Hedge|Bush|Shrub|Foliage|Frond|Petal|Leaf|Leaves|Grass|Lawn|Bollard|Bench|Post|Rail|Insulator|Curb|SignReveal|Flower|Blossom/i;
 
@@ -207,11 +210,20 @@ export function applyGlbPolishRules(kind, sceneRoot, preset = CORRIDOR_PERF_PRES
       obj.userData._dianaLawnOffsetApplied = true;
     }
 
+    const isGateSignDecal = kind === 'main-gate' && MAIN_GATE_SIGN_DECAL_PATTERN.test(obj.name);
+    if (isGateSignDecal && !obj.userData._gateSignOffsetApplied) {
+      // Clear backing plates on 16-bit/distant depth buffers while staying inside Center_SignRoof overhang.
+      obj.position.z += MAIN_GATE_SIGN_Z_OFFSET;
+      obj.userData._gateSignOffsetApplied = true;
+    }
+
     let castShadow = true;
     const isGround = Boolean(groundPattern && groundPattern.test(obj.name));
     if (isGround) {
       castShadow = false;
       sprayableMeshes.push(obj);
+    } else if (isGateSignDecal) {
+      castShadow = false;
     } else if (kind === 'diana-chattar') {
       if (obj.geometry?.computeBoundingBox) {
         tmpBox.setFromObject(obj);
@@ -236,10 +248,24 @@ export function applyGlbPolishRules(kind, sceneRoot, preset = CORRIDOR_PERF_PRES
     for (const mat of mats) {
       if (!mat) continue;
       tuneStandardMaterialPbr(mat);
-      if (isGround && kind === 'main-gate-surroundings') {
+      if (isGround && (kind === 'main-gate-surroundings' || kind === 'diana-chattar')) {
         mat.polygonOffset = true;
         mat.polygonOffsetFactor = -1;
         mat.polygonOffsetUnits = -1;
+      }
+      if (isGateSignDecal) {
+        mat.polygonOffset = true;
+        mat.polygonOffsetFactor = -2;
+        mat.polygonOffsetUnits = -2;
+        if (mat.isMeshStandardMaterial && mat.map) {
+          if (!mat.emissiveMap) {
+            mat.emissiveMap = mat.map;
+            mat.needsUpdate = true;
+          }
+          if (mat.emissive?.setHex) mat.emissive.setHex(0xffffff);
+          else mat.emissive = new THREE.Color(0xffffff);
+          mat.emissiveIntensity = MAIN_GATE_SIGN_EMISSIVE_DAY;
+        }
       }
     }
 
@@ -925,6 +951,7 @@ export function createCorridorPolish({
   let dianaFailedAt = -Infinity;
   let dianaRoot = null;
   const nightGlowMaterials = [];
+  const signBacklightMaterials = [];
 
   const fetchGlb = async (relativePath) => {
     const url = resolveCorridorAssetUrl(relativePath, baseURL);
@@ -949,6 +976,18 @@ export function createCorridorPolish({
       for (const mat of mats) {
         if (mat?.isMeshStandardMaterial && !nightGlowMaterials.includes(mat)) {
           nightGlowMaterials.push(mat);
+        }
+      }
+    });
+  };
+
+  const collectSignBacklightMaterials = (root) => {
+    root.traverse((obj) => {
+      if (!obj.isMesh || !MAIN_GATE_SIGN_DECAL_PATTERN.test(obj.name)) return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const mat of mats) {
+        if (mat?.isMeshStandardMaterial && mat.emissiveMap && !signBacklightMaterials.includes(mat)) {
+          signBacklightMaterials.push(mat);
         }
       }
     });
@@ -1009,6 +1048,7 @@ export function createCorridorPolish({
         glbMainGateGroup.add(mainGateRoot, mainGateSurroundingsRoot);
 
         collectNightGlowMaterials(mainGateRoot);
+        collectSignBacklightMaterials(mainGateRoot);
         trackSprayables(surrStats.sprayableMeshes);
         world?.mainGate?.setProceduralVisualsVisible?.(false);
 
@@ -1087,6 +1127,10 @@ export function createCorridorPolish({
     for (const mat of nightGlowMaterials) {
       mat.emissiveIntensity = target;
     }
+    const signTarget = tod === 'night' ? 0.62 : tod === 'dusk' ? 0.42 : MAIN_GATE_SIGN_EMISSIVE_DAY;
+    for (const mat of signBacklightMaterials) {
+      mat.emissiveIntensity = signTarget;
+    }
   }
 
   function update(playerPos, dt = 0) {
@@ -1125,6 +1169,7 @@ export function createCorridorPolish({
     }
     materialBackups.clear();
     nightGlowMaterials.length = 0;
+    signBacklightMaterials.length = 0;
 
     if (mainGateRoot) { disposeObjectTree(mainGateRoot); mainGateRoot = null; }
     if (mainGateSurroundingsRoot) { disposeObjectTree(mainGateSurroundingsRoot); mainGateSurroundingsRoot = null; }
