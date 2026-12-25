@@ -8,8 +8,9 @@ const BAGS = [0x425e57, 0x6f5845, 0x324759, 0x7c4f38, 0x4b4f54, 0x826d42];
 
 /** Animated rigs are drawn as three instanced primitive batches. */
 export class CrowdRenderer {
-  constructor(agents) {
+  constructor(agents, { riggedLod = null } = {}) {
     this.agents = agents; this.time = 0; this.group = new THREE.Group(); this.group.name = 'campus-pedestrians';
+    this.riggedLod = riggedLod; this.riggedGroup = riggedLod?.group ?? null;
     this.view = null; this.frustum = new THREE.Frustum(); this.projection = new THREE.Matrix4(); this.sphere = new THREE.Sphere(new THREE.Vector3(), 1.2);
     this.renderedAgents = agents.length;
     this.material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .9 });
@@ -59,11 +60,12 @@ export class CrowdRenderer {
       rig.group.rotation.y = rig.renderYaw;
       if (!animate) { rig.group.updateMatrixWorld(true); continue; }
       const animationDt = Math.min(.1, rig.animationElapsed); rig.animationElapsed = 0;
-      const visualSpeed = Math.max(agent.speed, agent.avoidSpeed ?? 0);
-      animateStudent(rig, { speed: visualSpeed, grounded: true, turnRate: agent.turnRate ?? 0, motionState: visualSpeed > .08 ? 'walk' : 'idle' }, this.time + agent.id * .47, animationDt);
       const state = agent.reactionState;
       const target = state === 'fallen' ? 1 : state === 'recover' ? Math.min(1, agent.reactionTime / Math.max(.01, agent.reactionDuration)) : 0;
       rig.reactionBlend = THREE.MathUtils.lerp(rig.reactionBlend ?? 0, target, dt > 0 ? 1 - Math.exp(-12 * Math.min(dt, .1)) : 1);
+      if (this.riggedLod?.isRigged(agent.id)) { rig.group.updateMatrixWorld(true); continue; }
+      const visualSpeed = Math.max(agent.speed, agent.avoidSpeed ?? 0);
+      animateStudent(rig, { speed: visualSpeed, grounded: true, turnRate: agent.turnRate ?? 0, motionState: visualSpeed > .08 ? 'walk' : 'idle' }, this.time + agent.id * .47, animationDt);
       const fallen = rig.reactionBlend;
       const startle = state === 'startled' ? Math.min(1, agent.reactionTime / .3) * (agent.reactionStrength ?? 1) : 0;
       const stumble = state === 'stumble' ? Math.sin((1 - agent.reactionTime / Math.max(.01, agent.reactionDuration)) * Math.PI) * (agent.reactionStrength ?? 1) : 0;
@@ -88,11 +90,25 @@ export class CrowdRenderer {
       rig.head.rotation.y = rig.hair.rotation.y = rig.lookAngle;
       rig.group.updateMatrixWorld(true);
     }
+    const riggedIds = this.riggedLod
+      ? this.riggedLod.update(dt, this.agents, {
+        viewer,
+        isVisible: agent => Boolean(agent.rig?.renderActive),
+        getRenderState: agent => ({
+          renderYaw: agent.rig?.renderYaw ?? agent.yaw,
+          reactionBlend: agent.rig?.reactionBlend ?? 0,
+          reactionState: agent.reactionState,
+          reactionTime: agent.reactionTime,
+          reactionDuration: agent.reactionDuration,
+          reactionStrength: agent.reactionStrength,
+        }),
+      })
+      : null;
     for (const [type, slots] of Object.entries(this.slots)) {
       const batch = this.batches[type];
       let index = 0;
       for (const slot of slots) {
-        if (!slot.agent.rig.renderActive) continue;
+        if (!slot.agent.rig.renderActive || riggedIds?.has(slot.agent.id)) continue;
         slot.matrix.multiplyMatrices(slot.mesh.matrixWorld, slot.scale);
         batch.setMatrixAt(index, slot.matrix); batch.setColorAt(index++, slot.color);
       }
@@ -102,6 +118,7 @@ export class CrowdRenderer {
     }
   }
   dispose() {
+    this.riggedLod?.dispose();
     const geometries = new Set(), materials = new Set([this.material]);
     for (const a of this.agents) a.rig.group.traverse(o => { if (o.geometry) geometries.add(o.geometry); if (o.material) materials.add(o.material); });
     Object.values(this.batches).forEach(batch => geometries.add(batch.geometry));
