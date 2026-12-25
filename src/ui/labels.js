@@ -1,7 +1,49 @@
 import { Raycaster, Vector3 } from 'three';
+import { MAIN_GATE_CONFIG } from '../world/mainGate.js';
 
 export const rectanglesOverlap = (a, b, gap = 6) => a.left < b.right + gap && a.right + gap > b.left && a.top < b.bottom + gap && a.bottom + gap > b.top;
 export const LABEL_NEAR_HIDE_M = 18;
+// Gate-local envelope covering the exterior ISLAMIC UNIVERSITY signboard, roof cornice, and marble plaque.
+export const MAIN_GATE_SIGN_BOUNDS = Object.freeze({
+  minX: -2.29, maxX: 2.29, minY: 0.9, maxY: 4.25, minZ: -1.2, maxZ: 1.35,
+});
+
+function gateLocalCoords(point, gateConfig) {
+  const dx = point.x - gateConfig.position.x, dz = point.z - gateConfig.position.z;
+  const c = Math.cos(gateConfig.yaw), s = Math.sin(gateConfig.yaw);
+  return { x: dx * c - dz * s, z: dx * s + dz * c };
+}
+
+/** Projects the Main Gate center sign/plaque into a screen-space avoid rect while viewing from outside. */
+export function mainGateSignAvoidRect(camera, player, {
+  width, height, inspection = false, gateConfig = MAIN_GATE_CONFIG, bounds = MAIN_GATE_SIGN_BOUNDS,
+} = {}) {
+  if (inspection || !camera || !player || !(width > 0) || !(height > 0)) return null;
+  if (gateLocalCoords(player, gateConfig).z <= 0 || gateLocalCoords(camera.position, gateConfig).z <= bounds.maxZ) return null;
+  const c = Math.cos(gateConfig.yaw), s = Math.sin(gateConfig.yaw);
+  const forward = new Vector3(); camera.getWorldDirection(forward);
+  let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity, visible = false;
+  for (const lx of [bounds.minX, bounds.maxX]) {
+    for (const ly of [bounds.minY, bounds.maxY]) {
+      for (const lz of [bounds.minZ, bounds.maxZ]) {
+        const corner = new Vector3(
+          gateConfig.position.x + lx * c + lz * s,
+          gateConfig.position.y + ly,
+          gateConfig.position.z - lx * s + lz * c,
+        );
+        if (corner.clone().sub(camera.position).dot(forward) <= 0) continue;
+        const p = corner.project(camera);
+        if (p.z < -1 || p.z > 1) continue;
+        visible = true;
+        const sx = (p.x + 1) * width / 2, sy = (1 - p.y) * height / 2;
+        left = Math.min(left, sx); right = Math.max(right, sx);
+        top = Math.min(top, sy); bottom = Math.max(bottom, sy);
+      }
+    }
+  }
+  if (!visible || right <= left || bottom <= top || right < 0 || left > width || bottom < 0 || top > height) return null;
+  return { left, top, right, bottom };
+}
 
 /** Pure selection/layout is also used by the tests; all names come from map metadata. */
 export function selectLabels(anchors, camera, player, { width, height, inspection = false, avoid = [], occluded = () => false } = {}) {
@@ -35,8 +77,9 @@ export function selectLabels(anchors, camera, player, { width, height, inspectio
 }
 
 export class PlaceLabels {
-  constructor(container, anchors, buildingMeshes) {
+  constructor(container, anchors, buildingMeshes, { gateConfig = MAIN_GATE_CONFIG } = {}) {
     this.container = container; this.anchors = anchors; this.buildingMeshes = buildingMeshes;
+    this.gateConfig = gateConfig;
     this.enabled = true; this.elapsed = 1; this.ray = new Raycaster(); this.width = 0; this.height = 0;
     this.pool = Array.from({ length: 18 }, () => {
       const element = container.ownerDocument.createElement('div'); element.className = 'place-label'; element.hidden = true;
@@ -56,7 +99,11 @@ export class PlaceLabels {
     for (const element of this.container.ownerDocument.querySelectorAll('.location,.minimap-card,.speed-card,.controls-strip,.game-header,.view-toolbar,.place-search,.inspection-banner,.interaction-prompt,.player-health,.pedestrian-health,#debug-panel,.attribution,.touch-stick,.touch-actions,.touch-pause,#orientation-hint')) {
       const rect = element.getBoundingClientRect(); if (rect.width && rect.height) avoid.push(rect);
     }
-    if (!inspection) avoid.push({ left: width / 2 - 65, right: width / 2 + 65, top: height * .5, bottom: height * .96 });
+    if (!inspection) {
+      avoid.push({ left: width / 2 - 65, right: width / 2 + 65, top: height * .5, bottom: height * .96 });
+      const signRect = mainGateSignAvoidRect(camera, player, { width, height, inspection, gateConfig: this.gateConfig });
+      if (signRect) avoid.push(signRect);
+    }
     const occluded = anchor => {
       const target = new Vector3(anchor.x, anchor.y, anchor.z), direction = target.sub(camera.position), length = direction.length();
       this.ray.set(camera.position, direction.normalize()); this.ray.near = .1; this.ray.far = Math.max(.1, length - .5);
