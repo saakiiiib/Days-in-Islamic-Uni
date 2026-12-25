@@ -24,6 +24,7 @@ import { MAIN_GATE_CONFIG } from './world/mainGate.js';
 import { CampusVisibility } from './activity/visibility.js';
 import { GateMenuCamera, CameraHandoff } from './ui/gateCamera.js';
 import { createMuralMission } from './bongo/muralMission.js';
+import { createCorridorPolish } from './world/corridorPolish.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('game');
@@ -38,6 +39,7 @@ let reactions, ambient, campusHubs = [];
 let touch, shadowElapsed = Infinity;
 let visibility;
 let muralMission;
+let corridorPolish;
 let gateCamera, gateFrameDirty = true, liveLandingPreview = false;
 const handoff = new CameraHandoff();
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -252,6 +254,7 @@ function applyLighting() {
   sun.position.copy(sun.target.position).add(sunOffset);
   atmosphere?.apply(config);
   world?.waveCResources?.applyTimeOfDay?.(config);
+  corridorPolish?.applyTimeOfDay?.(config);
   const emissiveBoost = config.emissiveBoost ?? 0;
   if (world?.materials?.windows) {
     world.materials.windows.emissive?.setHex(0xffc978);
@@ -359,6 +362,7 @@ function tick(t) {
     if (!muralMission?.isDrivingExcavator) chase.updateTravel(0, simulation.entity);
     world.update(elapsed, simulation.entity.position);
     world.scenery?.update(simulation.entity.position);
+    corridorPolish?.update?.(simulation.entity.position, elapsed);
     muralMission?.update(elapsed);
     sun.target.position.set(Math.round(simulation.entity.position.x * 8) / 8, 0, Math.round(simulation.entity.position.z * 8) / 8);
     sun.position.copy(sun.target.position).add(sunOffset);
@@ -483,6 +487,49 @@ async function initialize() {
         }
       },
     });
+    corridorPolish = createCorridorPolish({
+      scene,
+      world,
+      mapData,
+      queries: simulation.queries,
+      touch: device.touch,
+      baseURL: import.meta.env.BASE_URL,
+      onSprayableChange: (op, meshes) => {
+        if (op === 'add') muralMission?.registerSprayableMeshes?.(meshes);
+        else if (op === 'remove') muralMission?.unregisterSprayableMeshes?.(meshes);
+      },
+      onStatusChange: (kind, status) => {
+        if (kind === 'main-gate') {
+          if (status === 'loaded') {
+            canvas.dataset.gateSource = 'bongo-glb';
+            corridorPolish?.applyTimeOfDay?.(lightingConfig);
+            gateFrameDirty = true;
+            if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
+          } else if (status === 'failed' && typeof world.mainGate?.loadExternalModel === 'function') {
+            canvas.dataset.gateSource = 'loading-fallback-v4';
+            world.mainGate.loadExternalModel({
+              baseURL: import.meta.env.BASE_URL,
+              onLoad: () => {
+                canvas.dataset.gateSource = 'glb-v4';
+                gateFrameDirty = true;
+                if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
+              },
+              onError: () => {
+                canvas.dataset.gateSource = 'fallback';
+              },
+            });
+          }
+        } else if (kind === 'diana-chattar') {
+          canvas.dataset.dianaSource =
+            status === 'loaded' ? 'bongo-glb' : status === 'failed' ? 'procedural-fallback' : 'loading';
+          if (status === 'loaded') {
+            corridorPolish?.applyTimeOfDay?.(lightingConfig);
+            gateFrameDirty = true;
+            if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
+          }
+        }
+      },
+    });
     input = new InputController(canvas, { onPause: reason => {
       if (reason === 'escape' && state === 'inspection') toggleInspection();
       else if (reason === 'escape' && state === 'paused') play();
@@ -539,8 +586,11 @@ async function initialize() {
     chase.reset(MAIN_GATE_CONFIG.exteriorSpawn);
     startupStage = 'materials';
     progress('Finishing opening-view materials…', latestAssetProgress);
-    if (typeof world.mainGate?.loadExternalModel === 'function') {
-      canvas.dataset.gateSource = 'loading';
+    canvas.dataset.gateSource = 'loading';
+    canvas.dataset.dianaSource = 'idle';
+    if (corridorPolish) {
+      corridorPolish.loadMainGatePack();
+    } else if (typeof world.mainGate?.loadExternalModel === 'function') {
       world.mainGate.loadExternalModel({
         baseURL: import.meta.env.BASE_URL,
         onLoad: () => {
