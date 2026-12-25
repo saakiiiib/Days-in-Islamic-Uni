@@ -13,6 +13,8 @@ import {
   DIANA_CHATTAR_LAWN_OFFSET_Y,
   DIANA_CHATTAR_PRELOAD_DIST,
   MAIN_GATE_GLB_RELATIVE_PATH,
+  MAIN_GATE_SIGN_EMISSIVE_DAY,
+  MAIN_GATE_SIGN_Z_OFFSET,
   MAIN_GATE_SURROUNDINGS_GLB_RELATIVE_PATH,
   DIANA_CHATTAR_GLB_RELATIVE_PATH,
   applyGlbPolishRules,
@@ -484,4 +486,68 @@ test('In-flight dispose releases late-arriving GLBs and restores backed-up mater
   assert.equal(disposedLateMats, 23, 'every late-arriving material disposed');
   assert.equal(polish.glbMainGateGroup.children.length, 0);
   assert.equal(polish.glbDianaGroup.children.length, 0);
+});
+
+test('Main Gate signage decals harden depth/shadow/backlight and Diana ground enables polygonOffset', async (t) => {
+  const texSign = new THREE.Texture();
+  const texPlaque = new THREE.Texture();
+  const signMesh = makeMesh('Center_SignFront', { z: 1.218 });
+  signMesh.material.map = texSign;
+  const plaqueMesh = makeMesh('Center_PlaquePhoto', { z: 1.215 });
+  plaqueMesh.material.map = texPlaque;
+  const floodlight = makeMesh('Floodlight_L_Bulb', { emissiveIntensity: 2.5 });
+
+  const gateScene = new THREE.Group();
+  gateScene.add(signMesh, plaqueMesh, floodlight);
+
+  applyGlbPolishRules('main-gate', gateScene, CORRIDOR_PERF_PRESETS.desktop);
+  applyGlbPolishRules('main-gate', gateScene, CORRIDOR_PERF_PRESETS.desktop);
+
+  for (const [mesh, baseZ, tex] of [[signMesh, 1.218, texSign], [plaqueMesh, 1.215, texPlaque]]) {
+    assert.equal(mesh.castShadow, false);
+    assert.ok(Math.abs(mesh.position.z - (baseZ + MAIN_GATE_SIGN_Z_OFFSET)) < 1e-6);
+    assert.equal(mesh.material.polygonOffset, true);
+    assert.equal(mesh.material.polygonOffsetFactor, -2);
+    assert.equal(mesh.material.polygonOffsetUnits, -2);
+    assert.equal(mesh.material.emissiveMap, tex);
+    assert.equal(mesh.material.emissive.getHex(), 0xffffff);
+    assert.equal(mesh.material.emissiveIntensity, MAIN_GATE_SIGN_EMISSIVE_DAY);
+  }
+  assert.equal(floodlight.material.emissiveIntensity, 0.85);
+
+  const diana = makeMockDianaGltf();
+  applyGlbPolishRules('diana-chattar', diana.scene, CORRIDOR_PERF_PRESETS.desktop);
+  for (const name of ['Diana_AsphaltRoad_SCurveNetwork', 'Diana_Central_DirtWalkway', 'Diana_Admin_DropoffBay']) {
+    const mesh = diana.scene.getObjectByName(name);
+    assert.equal(mesh.material.polygonOffset, true);
+    assert.equal(mesh.material.polygonOffsetFactor, -1);
+    assert.equal(mesh.material.polygonOffsetUnits, -1);
+  }
+
+  const polish = createCorridorPolish({
+    scene: new THREE.Scene(),
+    loadGlb: async (rel) => {
+      if (rel === MAIN_GATE_GLB_RELATIVE_PATH) return { scene: gateScene, animations: [] };
+      if (rel === MAIN_GATE_SURROUNDINGS_GLB_RELATIVE_PATH) return makeMockSurroundingsGltf();
+      return null;
+    },
+  });
+  t.after(() => {
+    polish.dispose();
+    diana.scene.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
+  });
+
+  await polish.loadMainGatePack();
+  polish.applyTimeOfDay({ timeOfDay: 'golden', emissiveBoost: 0 });
+  assert.equal(signMesh.material.emissiveIntensity, MAIN_GATE_SIGN_EMISSIVE_DAY);
+  assert.equal(plaqueMesh.material.emissiveIntensity, MAIN_GATE_SIGN_EMISSIVE_DAY);
+  assert.equal(floodlight.material.emissiveIntensity, 0.08);
+
+  polish.applyTimeOfDay({ timeOfDay: 'dusk', emissiveBoost: 1 });
+  assert.equal(signMesh.material.emissiveIntensity, 0.42);
+  assert.equal(floodlight.material.emissiveIntensity, 0.65);
+
+  polish.applyTimeOfDay({ timeOfDay: 'night', emissiveBoost: 1 });
+  assert.equal(signMesh.material.emissiveIntensity, 0.62);
+  assert.equal(floodlight.material.emissiveIntensity, 0.85);
 });
