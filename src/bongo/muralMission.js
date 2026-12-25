@@ -334,6 +334,7 @@ export function createMuralMission({
   let hero = null;
   let toolTable = null;
   let sprayableMeshes = [];
+  const externalSprayableMeshes = new Set();
   let hud = null;
 
   function syncPlacement(deps) {
@@ -1351,8 +1352,11 @@ export function createMuralMission({
       : null;
 
     let surfaceHit = null;
-    if (sprayableMeshes.length > 0) {
-      const hits = raycaster.intersectObjects(sprayableMeshes, false);
+    const allSprayables = externalSprayableMeshes.size > 0
+      ? [...sprayableMeshes, ...externalSprayableMeshes]
+      : sprayableMeshes;
+    if (allSprayables.length > 0) {
+      const hits = raycaster.intersectObjects(allSprayables, false);
       if (hits.length > 0 && isWithinDirectReach(playerPos, hits[0], SPRAY_REACH)) {
         surfaceHit = hits[0];
       }
@@ -1696,6 +1700,18 @@ export function createMuralMission({
     return moved;
   }
 
+  function registerSprayableMeshes(meshes = []) {
+    for (const m of meshes) {
+      if (m?.isMesh) externalSprayableMeshes.add(m);
+    }
+    return externalSprayableMeshes.size;
+  }
+
+  function unregisterSprayableMeshes(meshes = []) {
+    for (const m of meshes) externalSprayableMeshes.delete(m);
+    return externalSprayableMeshes.size;
+  }
+
   return {
     group: muralGroup,
     load,
@@ -1712,6 +1728,8 @@ export function createMuralMission({
     cycleTool,
     setUsing,
     setSuspended,
+    registerSprayableMeshes,
+    unregisterSprayableMeshes,
     swing,
     reset,
     block,

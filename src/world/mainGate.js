@@ -2355,6 +2355,15 @@ export function buildMainGate(options = {}) {
     applyTimeOfDay(lastLightingConfig);
   }
 
+  let proceduralVisualsVisible = true;
+  function setProceduralVisualsVisible(visible) {
+    proceduralVisualsVisible = Boolean(visible);
+    glbSlot.visible = proceduralVisualsVisible;
+    for (const child of gateRig.children) {
+      if (child.isMesh) child.visible = proceduralVisualsVisible;
+    }
+  }
+
   function loadExternalModel({ url, baseURL, gltfLoader, onLoad, onError } = {}) {
     if (loadPromise) return loadPromise;
     const resolvedUrl = url ?? resolveMainGateModelUrl(baseURL);
@@ -2370,6 +2379,7 @@ export function buildMainGate(options = {}) {
         const sceneRoot = gltf?.scene;
         if (!sceneRoot) throw new Error('Loaded iu_main_gate_v4_optimized.glb contains no scene');
         configureLoadedGlb(sceneRoot);
+        glbSlot.visible = proceduralVisualsVisible;
         onLoad?.({ root: sceneRoot, kalimaMesh, kalimaMaterial });
         return { status: 'loaded', root: sceneRoot };
       })
@@ -2393,6 +2403,8 @@ export function buildMainGate(options = {}) {
     get glbRoot() { return glbRoot; },
     get kalimaMesh() { return kalimaMesh; },
     get kalimaMaterial() { return kalimaMaterial; },
+    get proceduralVisualsVisible() { return proceduralVisualsVisible; },
+    setProceduralVisualsVisible,
     configureLoadedGlb,
     loadExternalModel,
     applyTimeOfDay,
