@@ -13,6 +13,8 @@ import {
   DIANA_CHATTAR_LAWN_OFFSET_Y,
   DIANA_CHATTAR_PRELOAD_DIST,
   MAIN_GATE_GLB_RELATIVE_PATH,
+  MAIN_GATE_PLASTER_MAX_ENV_INTENSITY,
+  MAIN_GATE_PLASTER_MIN_ROUGHNESS,
   MAIN_GATE_SIGN_EMISSIVE_DAY,
   MAIN_GATE_SIGN_Z_OFFSET,
   MAIN_GATE_SURROUNDINGS_GLB_RELATIVE_PATH,
@@ -550,4 +552,39 @@ test('Main Gate signage decals harden depth/shadow/backlight and Diana ground en
   polish.applyTimeOfDay({ timeOfDay: 'night', emissiveBoost: 1 });
   assert.equal(signMesh.material.emissiveIntensity, 0.62);
   assert.equal(floodlight.material.emissiveIntensity, 0.85);
+});
+
+test('Main Gate Gate_WeatheredPlaster enforces roughness >= 0.88 and restrained envMapIntensity', (t) => {
+  const { gltf } = readGlbJson('../public/assets/models/main-gate.glb');
+  const plasterGlbMat = (gltf.materials ?? []).find((m) => m.name === 'Gate_WeatheredPlaster');
+  assert.ok(plasterGlbMat, 'Gate_WeatheredPlaster material missing from main-gate.glb');
+  assert.equal(plasterGlbMat.pbrMetallicRoughness?.metallicFactor ?? 1, 0);
+  const glbRoughnessFactor = plasterGlbMat.pbrMetallicRoughness?.roughnessFactor ?? 1;
+  assert.ok(glbRoughnessFactor >= MAIN_GATE_PLASTER_MIN_ROUGHNESS);
+
+  const texRough = new THREE.Texture();
+  const mappedArch = makeMesh('VehArch_L_ArchFront', { roughness: 0.72, metalness: 0 });
+  mappedArch.material.name = 'Gate_WeatheredPlaster';
+  mappedArch.material.roughnessMap = texRough;
+  mappedArch.material.envMapIntensity = 1.0;
+
+  const plainArch = makeMesh('PedArch_L_ArchFront', { roughness: 0.72, metalness: 0 });
+  plainArch.material.name = 'Gate_WeatheredPlaster';
+  plainArch.material.envMapIntensity = 1.0;
+
+  const gateScene = new THREE.Group();
+  gateScene.add(mappedArch, plainArch);
+
+  t.after(() => {
+    texRough.dispose();
+    gateScene.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
+  });
+
+  applyGlbPolishRules('main-gate', gateScene, CORRIDOR_PERF_PRESETS.desktop);
+  applyGlbPolishRules('main-gate', gateScene, CORRIDOR_PERF_PRESETS.desktop);
+
+  assert.equal(mappedArch.material.roughness, 1.0);
+  assert.ok(mappedArch.material.envMapIntensity <= MAIN_GATE_PLASTER_MAX_ENV_INTENSITY);
+  assert.ok(plainArch.material.roughness >= MAIN_GATE_PLASTER_MIN_ROUGHNESS);
+  assert.ok(plainArch.material.envMapIntensity <= MAIN_GATE_PLASTER_MAX_ENV_INTENSITY);
 });
