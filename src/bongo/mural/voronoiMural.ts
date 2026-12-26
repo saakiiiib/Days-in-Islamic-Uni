@@ -274,6 +274,9 @@ export class VoronoiMuralSystem implements MuralSystem {
   private readonly sprayCanvas: HTMLCanvasElement;
   private readonly sprayCtx: CanvasRenderingContext2D;
   private readonly sprayTex: THREE.CanvasTexture;
+  private readonly impactCrackCanvas: HTMLCanvasElement;
+  private readonly impactCrackCtx: CanvasRenderingContext2D;
+  private readonly impactCrackTex: THREE.CanvasTexture;
   private readonly wetness: Float32Array;
   private readonly activeDrips: PaintDrip[] = [];
   private readonly wetGridW = 64;
@@ -344,6 +347,14 @@ export class VoronoiMuralSystem implements MuralSystem {
     this.sprayTex = new THREE.CanvasTexture(this.sprayCanvas);
     this.sprayTex.colorSpace = THREE.SRGBColorSpace;
     this.wetness = new Float32Array(this.wetGridW * this.wetGridH);
+
+    // Zero-download procedural radial impact cracks & concrete spall halo overlay
+    this.impactCrackCanvas = document.createElement('canvas');
+    this.impactCrackCanvas.width = 512;
+    this.impactCrackCanvas.height = 768;
+    this.impactCrackCtx = this.impactCrackCanvas.getContext('2d')!;
+    this.impactCrackTex = new THREE.CanvasTexture(this.impactCrackCanvas);
+    this.impactCrackTex.colorSpace = THREE.SRGBColorSpace;
 
     // 936 x 1 RGBA UnsignedByte DataTexture: (visible, damage01, 0, 255)
     this.stateData = new Uint8Array(this.total * 4);
@@ -536,6 +547,7 @@ export class VoronoiMuralSystem implements MuralSystem {
       uniforms: {
         uPhoto: { value: photoTex },
         uSeamCracks: { value: seamCracksTex },
+        uImpactCracks: { value: this.impactCrackTex },
         uSpray: { value: this.sprayTex },
         uShardState: { value: this.stateTex },
         uShardCount: { value: this.total },
@@ -568,6 +580,7 @@ export class VoronoiMuralSystem implements MuralSystem {
       fragmentShader: /* glsl */ `
         uniform sampler2D uPhoto;
         uniform sampler2D uSeamCracks;
+        uniform sampler2D uImpactCracks;
         uniform sampler2D uSpray;
         uniform vec3 uSunDir;
         varying vec2 vUv;
@@ -582,8 +595,10 @@ export class VoronoiMuralSystem implements MuralSystem {
 
           vec3 photo = texture2D(uPhoto, vUv).rgb;
           vec4 seam = texture2D(uSeamCracks, vUv);
-          // uSpray is CanvasTexture (flipY=true), whereas glTF vUv has v=0 at top
-          vec4 spray = texture2D(uSpray, vec2(vUv.x, 1.0 - vUv.y));
+          // CanvasTextures have flipY=true, whereas glTF vUv has v=0 at top
+          vec2 canvasUv = vec2(vUv.x, 1.0 - vUv.y);
+          vec4 impact = texture2D(uImpactCracks, canvasUv);
+          vec4 spray = texture2D(uSpray, canvasUv);
 
           // Seam cracks nearly invisible when undamaged (alpha * 0.02), ramping sharply to dark jagged cracks.
           // Guard pow() away from 0.0 to avoid undefined NaN/black-speckle output on strict GLSL drivers.
@@ -591,13 +606,16 @@ export class VoronoiMuralSystem implements MuralSystem {
           float crackRamp = dmg > 0.001 ? pow(dmg, 0.72) : 0.0;
           float seamAlpha = seam.a * mix(0.02, 0.96, crackRamp);
           vec3 base = mix(photo, seam.rgb * 0.22, seamAlpha);
-          vec3 spallTint = vec3(0.18, 0.16, 0.14);
-          base = mix(base, spallTint, vDamage * 0.34);
-          base *= (1.0 - vDamage * 0.28);
+          vec3 spallTint = vec3(0.32, 0.29, 0.25);
+          base = mix(base, spallTint, vDamage * 0.38);
+          base *= (1.0 - vDamage * 0.18);
+          // Stamp sharp branching radial hammer impact cracks & pale crushed-concrete spall halo
+          base = mix(base, impact.rgb, impact.a);
 
           vec3 albedo = mix(base, spray.rgb, spray.a);
           // Heavy fractures crack through dried spray paint as well
           albedo = mix(albedo, seam.rgb * 0.18, seam.a * crackRamp * spray.a * 0.75);
+          albedo = mix(albedo, impact.rgb, impact.a * spray.a * 0.85);
 
           float roughness = mix(0.54, 0.24, spray.a);
           roughness = mix(roughness, 0.92, vDamage * 0.85);
@@ -735,6 +753,7 @@ export class VoronoiMuralSystem implements MuralSystem {
       uniforms: {
         uPhoto: { value: photoTex },
         uSeamCracks: { value: seamCracksTex },
+        uImpactCracks: { value: this.impactCrackTex },
         uSpray: { value: this.sprayTex },
         uSunDir: { value: sunDir },
       },
@@ -753,6 +772,7 @@ export class VoronoiMuralSystem implements MuralSystem {
       fragmentShader: /* glsl */ `
         uniform sampler2D uPhoto;
         uniform sampler2D uSeamCracks;
+        uniform sampler2D uImpactCracks;
         uniform sampler2D uSpray;
         uniform vec3 uSunDir;
         varying vec2 vUv;
@@ -765,8 +785,11 @@ export class VoronoiMuralSystem implements MuralSystem {
           vec3 L = normalize(uSunDir);
           vec3 photo = texture2D(uPhoto, vUv).rgb;
           vec4 seam = texture2D(uSeamCracks, vUv);
-          vec4 spray = texture2D(uSpray, vec2(vUv.x, 1.0 - vUv.y));
-          vec3 albedo = mix(mix(photo, seam.rgb * 0.22, seam.a * 0.45), spray.rgb, spray.a);
+          vec2 canvasUv = vec2(vUv.x, 1.0 - vUv.y);
+          vec4 impact = texture2D(uImpactCracks, canvasUv);
+          vec4 spray = texture2D(uSpray, canvasUv);
+          vec3 base = mix(mix(photo, seam.rgb * 0.22, seam.a * 0.45), impact.rgb, impact.a);
+          vec3 albedo = mix(base, spray.rgb, spray.a);
           float ndl = max(dot(N, L), 0.0);
           float hemi = 0.5 + 0.5 * N.y;
           vec3 H = normalize(L + V);
@@ -993,6 +1016,8 @@ export class VoronoiMuralSystem implements MuralSystem {
     this.clearDetachedVisuals();
     this.sprayCtx.clearRect(0, 0, this.sprayCanvas.width, this.sprayCanvas.height);
     this.sprayTex.needsUpdate = true;
+    this.impactCrackCtx.clearRect(0, 0, this.impactCrackCanvas.width, this.impactCrackCanvas.height);
+    this.impactCrackTex.needsUpdate = true;
     this.wetness.fill(0);
     this.activeDrips.length = 0;
 
@@ -1337,7 +1362,7 @@ export class VoronoiMuralSystem implements MuralSystem {
       };
     } else {
       const velWeight = 0.35 + 0.65 * Math.max(0, Math.min(1, falloff));
-      const outVel = (1.3 + Math.random() * 1.4) * Math.min(1.65, forceScale) * velWeight;
+      const outVel = (0.95 + Math.random() * 0.95) * Math.min(1.55, forceScale) * velWeight;
       let sx = 0, sy = 0, sz = 0;
       if (impactPoint) {
         const dx = wp.x - impactPoint.x;
@@ -1345,18 +1370,18 @@ export class VoronoiMuralSystem implements MuralSystem {
         const dz = wp.z - impactPoint.z;
         const len = Math.hypot(dx, dy, dz);
         if (len > 1e-4) {
-          const scatter = 0.68 * velWeight * Math.min(1.3, forceScale);
+          const scatter = 0.42 * velWeight * Math.min(1.25, forceScale);
           sx = (dx / len) * scatter;
-          sy = (dy / len) * scatter * 0.6;
+          sy = (dy / len) * scatter * 0.35;
           sz = (dz / len) * scatter;
         }
       }
       imp = {
-        x: (outNormal.x * outVel + sx + (Math.random() - 0.5) * 0.4 * velWeight) * m,
-        y: (0.12 + Math.random() * 0.5) * Math.min(1.4, forceScale) * velWeight * m + sy * m,
-        z: (outNormal.z * outVel + sz + (Math.random() - 0.5) * 0.4 * velWeight) * m,
+        x: (outNormal.x * outVel + sx + (Math.random() - 0.5) * 0.24 * velWeight) * m,
+        y: (0.04 + Math.random() * 0.22) * Math.min(1.2, forceScale) * velWeight * m + sy * m,
+        z: (outNormal.z * outVel + sz + (Math.random() - 0.5) * 0.24 * velWeight) * m,
       };
-      const spin = 2.0 + 4.2 * velWeight;
+      const spin = 1.1 + 2.1 * velWeight;
       ang = {
         x: (Math.random() - 0.5) * spin,
         y: (Math.random() - 0.5) * spin,
@@ -1732,6 +1757,94 @@ export class VoronoiMuralSystem implements MuralSystem {
     }
 
     return null;
+  }
+
+  /** Stamp crisp branching radial fracture lines + pale concrete spall halo at hit UV */
+  addImpactCrack(uv: THREE.Vector2, intensity = 1.0, heavy = false): void {
+    const ctx = this.impactCrackCtx;
+    const w = this.impactCrackCanvas.width;
+    const h = this.impactCrackCanvas.height;
+    if (!ctx || !uv) return;
+
+    const cx = THREE.MathUtils.clamp(uv.x, 0, 1) * w;
+    // raycastIntactBlock sets uv.y=0 at bottom, 1 at top; canvas y=0 is top (matches sprayUV)
+    const cy = (1 - THREE.MathUtils.clamp(uv.y, 0, 1)) * h;
+    const baseR = (heavy ? 78 : 54) * Math.max(0.6, Math.min(1.8, intensity));
+
+    // Crushed concrete pale dust/spall pit around impact centre (reads clearly on dark & light coats)
+    const halo = ctx.createRadialGradient(cx, cy, 2, cx, cy, baseR * 0.68);
+    halo.addColorStop(0.0, heavy ? 'rgba(34, 30, 26, 0.94)' : 'rgba(54, 48, 42, 0.78)');
+    halo.addColorStop(0.26, heavy ? 'rgba(206, 198, 184, 0.82)' : 'rgba(214, 206, 192, 0.62)');
+    halo.addColorStop(0.68, 'rgba(176, 168, 154, 0.26)');
+    halo.addColorStop(1.0, 'rgba(155, 146, 134, 0.0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(cx, cy, baseR * 0.68, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Branching jagged radial fractures radiating outward with pale chipped-plaster bevel rim
+    const rayCount = heavy ? 11 : 8;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const rays: Array<Array<[number, number]>> = [];
+    for (let i = 0; i < rayCount; i++) {
+      let ang = (i / rayCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.42;
+      let px = cx;
+      let py = cy;
+      const segs = heavy ? 6 : 5;
+      const rayLen = baseR * (0.78 + Math.random() * 0.72);
+      const step = rayLen / segs;
+      const mainPts: Array<[number, number]> = [[px, py]];
+      for (let s = 0; s < segs; s++) {
+        ang += (Math.random() - 0.5) * 0.58;
+        px += Math.cos(ang) * step;
+        py += Math.sin(ang) * step;
+        mainPts.push([px, py]);
+        if (s === 2 && Math.random() < 0.78) {
+          let bAng = ang + (Math.random() < 0.5 ? -0.65 : 0.65);
+          let bx = px;
+          let by = py;
+          const bPts: Array<[number, number]> = [[bx, by]];
+          for (let bs = 0; bs < 2; bs++) {
+            bAng += (Math.random() - 0.5) * 0.45;
+            bx += Math.cos(bAng) * step * 0.65;
+            by += Math.sin(bAng) * step * 0.65;
+            bPts.push([bx, by]);
+          }
+          rays.push(bPts);
+        }
+      }
+      rays.push(mainPts);
+    }
+
+    const strokePoly = (pts: Array<[number, number]>, style: string, width: number) => {
+      ctx.strokeStyle = style;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k][0], pts[k][1]);
+      ctx.stroke();
+    };
+    for (const pts of rays) {
+      const isMain = pts.length > 3;
+      strokePoly(pts, heavy ? 'rgba(218, 210, 196, 0.62)' : 'rgba(212, 204, 188, 0.48)', isMain ? (heavy ? 5.6 : 4.2) : (heavy ? 3.4 : 2.6));
+      strokePoly(pts, heavy ? 'rgba(18, 15, 13, 0.96)' : 'rgba(24, 20, 18, 0.92)', isMain ? (heavy ? 2.9 : 2.1) : (heavy ? 1.6 : 1.2));
+    }
+
+    // Concentric stress ring fracture around center pit
+    const ringR = baseR * (0.28 + Math.random() * 0.10);
+    ctx.strokeStyle = 'rgba(214, 206, 192, 0.44)';
+    ctx.lineWidth = heavy ? 3.6 : 2.6;
+    ctx.beginPath();
+    ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(22, 19, 16, 0.80)';
+    ctx.lineWidth = heavy ? 1.9 : 1.3;
+    ctx.beginPath();
+    ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    this.impactCrackTex.needsUpdate = true;
   }
 
   /** Continuous soft aerosol spray with wetness tracking & automatic gravity paint drips */

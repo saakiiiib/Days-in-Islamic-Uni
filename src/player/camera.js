@@ -14,6 +14,19 @@ export class ThirdPersonCamera {
     this.currentDistance = distance;
     this.targetHeight = 1.35;
     this.followRate = 14;
+    this._shakeMag = 0;
+    this._shakeTime = 0;
+    this._shakeDur = 0;
+  }
+
+  shake(magnitude = 0.03, duration = 0.16) {
+    const mag = Math.max(0, Number(magnitude) || 0);
+    const dur = Math.max(0.01, Number(duration) || 0.16);
+    if (mag >= this._shakeMag || this._shakeTime >= this._shakeDur) {
+      this._shakeMag = mag;
+      this._shakeTime = 0;
+      this._shakeDur = dur;
+    }
   }
 
   reset(spawn) {
@@ -52,6 +65,14 @@ export class ThirdPersonCamera {
     else this.currentDistance = MathUtils.lerp(this.currentDistance, allowed, 1 - Math.exp(-5 * Math.max(0, dt)));
     this.camera.position.copy(this.target).addScaledVector(direction, this.currentDistance);
     this.camera.lookAt(this.target);
+    if (this._shakeDur > 0 && this._shakeTime < this._shakeDur) {
+      this._shakeTime += Math.max(0, dt);
+      const decay = Math.max(0, 1 - this._shakeTime / this._shakeDur);
+      const amp = this._shakeMag * decay * decay;
+      this.camera.position.x += Math.sin(this._shakeTime * 115) * amp;
+      this.camera.position.y += Math.cos(this._shakeTime * 145) * amp * 0.85;
+      this.camera.position.z += Math.sin(this._shakeTime * 98 + 1.1) * amp * 0.5;
+    }
     this.camera.updateMatrixWorld();
     this.initialized = true;
   }

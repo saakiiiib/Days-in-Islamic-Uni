@@ -332,6 +332,9 @@ export function createHarness({
     vfxBursts: [],
     vfxPuffs: [],
     vfxSprayMist: [],
+    vfxSparks: [],
+    impactCracks: [],
+    cameraShakes: [],
     vfxUpdates: 0,
     vfxClears: 0,
     soundUnlocks: 0,
@@ -522,6 +525,9 @@ export function createHarness({
       sprayUV(uv, color, radiusPx) {
         calls.sprayUV.push({ uv: uv.clone(), color, radiusPx });
       }
+      addImpactCrack(uv, intensity, heavy) {
+        calls.impactCracks.push({ uv: uv.clone(), intensity, heavy });
+      }
       handlePhysicsImpact() { return null; }
       syncFromPhysics() { calls.muralSyncs++; }
       update() { calls.muralUpdates++; }
@@ -538,6 +544,7 @@ export function createHarness({
       spawnShatterBurst(pos, normal, intensity) { calls.vfxBursts.push({ pos: pos.clone(), normal, intensity }); }
       spawnGroundPuff(pos, strength) { calls.vfxPuffs.push({ pos: pos.clone(), strength }); }
       spawnSprayMist(pos, normal, color) { calls.vfxSprayMist.push({ pos: pos.clone(), normal: normal.clone(), color }); }
+      spawnSparks(pos, normal, count) { calls.vfxSparks.push({ pos: pos.clone(), normal: normal.clone(), count }); }
       update() { calls.vfxUpdates++; }
       clear() { calls.vfxClears++; }
     }
@@ -696,6 +703,7 @@ export function createHarness({
     perfPreset,
     onToast: (message, duration) => calls.toasts.push({ message, duration }),
     onExcavatorChange: (active, meta) => calls.excavatorChanges.push({ active, meta }),
+    onCameraShake: (mag, dur) => calls.cameraShakes.push({ mag, dur }),
   });
 
   function movePlayer(x, z, y = 0) {

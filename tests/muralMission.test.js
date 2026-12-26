@@ -167,16 +167,16 @@ test('swing() enforces awake, on-foot, 3.2m reach, 0.55s cooldown, elevation fal
     assert.equal(h.mission.swing(), false);
     assert.equal(h.calls.shatterAt.length, 0);
 
-    // In-reach direct hit triggers shatterAt(point, 0.72, 1.45, 260), sound, dust, and 0.55 s cooldown.
+    // In-reach direct hit triggers shatterAt(point, 0.78, 1.45, 62), sound, dust, and 0.55 s cooldown.
     h.movePlayer(MURAL_FRONT.x + 1.6, MURAL_FRONT.z);
     h.camera.position.set(MURAL_FRONT.x + 3.0, 3.2, MURAL_FRONT.z);
     h.camera.lookAt(MURAL_FRONT.x, 3.2, MURAL_FRONT.z);
     h.camera.updateMatrixWorld(true);
     assert.equal(h.mission.swing(), true);
     assert.equal(h.calls.shatterAt.length, 1);
-    assert.equal(h.calls.shatterAt[0].radiusM, 0.72);
+    assert.equal(h.calls.shatterAt[0].radiusM, 0.78);
     assert.equal(h.calls.shatterAt[0].forceScale, 1.45);
-    assert.equal(h.calls.shatterAt[0].baseDamage, 260);
+    assert.equal(h.calls.shatterAt[0].baseDamage, 62);
     assert.equal(h.calls.soundUnlocks, 1);
     assert.ok(h.calls.hammerHits.length >= 1);
     assert.ok(h.calls.concreteBreaks.length >= 1);
@@ -191,8 +191,7 @@ test('swing() enforces awake, on-foot, 3.2m reach, 0.55s cooldown, elevation fal
     assert.equal(h.calls.shatterAt.length, 2);
 
     // Third-person elevation fallback: camera pitched downward (below portraitBaseY = 2.50 m)
-    // hits lower portrait height from the 0.60 m top step (0.60 + 2.45 = 3.05 m >= 2.50 m),
-    // not from y = 0 ground (0 + 2.45 = 2.45 m < 2.50 m).
+    // hits lower portrait band (2.50..3.45 m) from the 0.60 m top step (0.60 + 2.85 = 3.45 m).
     fb = createHarness({
       startPos: { x: MURAL_FRONT.x + 1.8, y: 0.60, z: MURAL_FRONT.z },
       breakerNull: true,
@@ -211,7 +210,7 @@ test('swing() enforces awake, on-foot, 3.2m reach, 0.55s cooldown, elevation fal
     fb.camera.lookAt(MURAL_FRONT.x + 1.8, 1.95, MURAL_FRONT.z);
     fb.camera.updateMatrixWorld(true);
     assert.equal(fb.mission.swing(), true);
-    assert.ok(fb.calls.shatterAt[0].point.y >= 2.50 && fb.calls.shatterAt[0].point.y <= 3.05 + 1e-6);
+    assert.ok(fb.calls.shatterAt[0].point.y >= 2.50 && fb.calls.shatterAt[0].point.y <= 3.45 + 1e-6);
   } finally {
     fb?.dispose();
     h?.dispose();
@@ -472,12 +471,12 @@ test('Step 2 timed impact: swing defers shatterAt until t >= 0.47, applies local
     for (let i = 0; i < 5; i++) h.mission.update(0.1);
     assert.equal(h.calls.shatterAt.length, 0);
 
-    // Advance 0.10s (t = 0.50 >= 0.47): fires exactly once with normal params + 0.085s local hitstop.
+    // Advance 0.10s (t = 0.50 >= 0.47): fires exactly once with progressive normal crack params + 0.085s local hitstop.
     h.mission.update(0.1);
     assert.equal(h.calls.shatterAt.length, 1);
-    assert.equal(h.calls.shatterAt[0].radiusM, 0.72);
+    assert.equal(h.calls.shatterAt[0].radiusM, 0.78);
     assert.equal(h.calls.shatterAt[0].forceScale, 1.45);
-    assert.equal(h.calls.shatterAt[0].baseDamage, 260);
+    assert.equal(h.calls.shatterAt[0].baseDamage, 62);
     assert.ok(Math.abs(h.mission.hero.hitstopRemaining - HERO_HITSTOP_NORMAL) < 1e-6);
 
     // Advance through hitstop (0.085s) + remainder of 1.2s clip without double-firing impact.
@@ -506,9 +505,9 @@ test('Step 2 timed impact: swing defers shatterAt until t >= 0.47, applies local
     // +0.05s -> 0.75s / 1.5s = 0.50 >= 0.47 -> fires with heavy shatter params + 0.120s local hitstop.
     h.mission.update(0.05);
     assert.equal(h.calls.shatterAt.length, 3);
-    assert.equal(h.calls.shatterAt[2].radiusM, 0.85);
-    assert.equal(h.calls.shatterAt[2].forceScale, 1.85);
-    assert.equal(h.calls.shatterAt[2].baseDamage, 340);
+    assert.equal(h.calls.shatterAt[2].radiusM, 0.92);
+    assert.equal(h.calls.shatterAt[2].forceScale, 1.75);
+    assert.equal(h.calls.shatterAt[2].baseDamage, 320);
     assert.ok(Math.abs(h.mission.hero.hitstopRemaining - HERO_HITSTOP_HEAVY) < 1e-6);
   } finally {
     h.dispose();
@@ -545,9 +544,9 @@ test('Step 2 graceful fallback: missing all tools keeps Hujur visible and Step 1
         // Step 1 instant-hit swing still works seamlessly.
         assert.equal(h.mission.swing(), true);
         assert.equal(h.calls.shatterAt.length, 1);
-        assert.equal(h.calls.shatterAt[0].radiusM, 0.72);
+        assert.equal(h.calls.shatterAt[0].radiusM, 0.78);
         assert.equal(h.calls.shatterAt[0].forceScale, 1.45);
-        assert.equal(h.calls.shatterAt[0].baseDamage, 260);
+        assert.equal(h.calls.shatterAt[0].baseDamage, 62);
       } else {
         // Optional tools: hammerNull keeps hero tool rig mounted with breaker/spray intact on Hujur.
         assert.equal(h.mission.hero !== null, true);
@@ -564,9 +563,9 @@ test('Step 2 graceful fallback: missing all tools keeps Hujur visible and Step 1
         assert.equal(h.calls.shatterAt.length, 0);
         for (let i = 0; i < 6; i++) h.mission.update(0.1);
         assert.equal(h.calls.shatterAt.length, 1);
-        assert.equal(h.calls.shatterAt[0].radiusM, 0.72);
+        assert.equal(h.calls.shatterAt[0].radiusM, 0.78);
         assert.equal(h.calls.shatterAt[0].forceScale, 1.45);
-        assert.equal(h.calls.shatterAt[0].baseDamage, 260);
+        assert.equal(h.calls.shatterAt[0].baseDamage, 62);
       }
     } finally {
       h.dispose();
@@ -659,14 +658,23 @@ test('Playtest Fix 1b: auto-steps 0.20/0.40/0.60m, jumps onto 1.52m plinth and 2
   try {
     await h.mission.load();
 
-    // Realistic reach cap: from y = 0 ground, elevation fallback cannot hit portrait shards >= 2.50 m (or 5.55 m).
+    // Overhead 0.866 m sledgehammer reach: from y = 0 close to the wall (1.8 m),
+    // player can strike the bottom portrait band (2.50..2.85 m), while 5.55 m stays rejected.
     h.unlockTools({ resetAudio: true });
     h.camera.position.set(MURAL_FRONT.x + 7.5, 2.2, MURAL_FRONT.z);
     h.camera.lookAt(MURAL_FRONT.x + 1.8, 1.35, MURAL_FRONT.z);
     h.camera.updateMatrixWorld(true);
     h.mission.swing();
     for (let i = 0; i < 8; i++) h.mission.update(0.1);
-    assert.equal(h.calls.shatterAt.length, 0);
+    assert.equal(h.calls.shatterAt.length, 1);
+    assert.ok(h.calls.shatterAt[0].point.y >= 2.50 && h.calls.shatterAt[0].point.y <= 2.85 + 1e-6);
+
+    // Out-of-reach (> 2.5 m horizontally, e.g., behind the lower steps) still rejects swings.
+    h.movePlayer(MURAL_FRONT.x + 3.2, MURAL_FRONT.z, 0.0);
+    h.mission.update(0.6);
+    h.mission.swing();
+    for (let i = 0; i < 8; i++) h.mission.update(0.1);
+    assert.equal(h.calls.shatterAt.length, 1);
 
     // Also reject a direct hit 5.55 m above y = 0 ground (outside SWING_REACH = 2.5 m).
     assert.equal(SWING_REACH <= 2.6, true);

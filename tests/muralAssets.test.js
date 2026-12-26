@@ -413,20 +413,41 @@ const CORRIDOR_GLBS = new Set([
   'diana-chattar.glb',
 ]);
 
-test('Step 8B GLB budget: 8 mural GLBs (student-hero.glb removed, corridor GLBs excluded) total <= 9.5 MB, 936 shards keep unit scale and Float32 POSITION', () => {
+const HERO_GLBS = new Set([
+  'hujur-hero.glb',
+]);
+
+test('Step 8B GLB budget: 8 mural GLBs + hujur-hero.glb (student-hero.glb removed, corridor GLBs excluded) total <= 9.5 MB, 936 shards keep unit scale and Float32 POSITION', () => {
   const modelsDir = new URL('../public/assets/models/', import.meta.url);
-  const glbFiles = readdirSync(modelsDir)
+  const allGlbs = readdirSync(modelsDir)
     .filter((name) => name.endsWith('.glb') && !CORRIDOR_GLBS.has(name))
     .sort();
-  assert.equal(glbFiles.includes('student-hero.glb'), false, 'student-hero.glb must be removed');
-  assert.equal(glbFiles.length, 8, `expected 8 mural GLBs, found ${glbFiles.length}`);
+  assert.equal(allGlbs.includes('student-hero.glb'), false, 'student-hero.glb must be removed');
+  const muralGlbs = allGlbs.filter((name) => !HERO_GLBS.has(name));
+  const heroGlbs = allGlbs.filter((name) => HERO_GLBS.has(name));
+  assert.equal(muralGlbs.length, 8, `expected 8 mural GLBs, found ${muralGlbs.length}`);
+  assert.equal(heroGlbs.length, 1, `expected 1 hero GLB (hujur-hero.glb), found ${heroGlbs.length}`);
 
   let totalBytes = 0;
-  for (const name of glbFiles) {
+  for (const name of allGlbs) {
     totalBytes += statSync(new URL(name, modelsDir)).size;
   }
-  assert.ok(totalBytes <= 9_500_000, `expected total mural GLBs <= 9,500,000 B, got ${totalBytes}`);
+  assert.ok(totalBytes <= 9_500_000, `expected total hero + mural GLBs <= 9,500,000 B, got ${totalBytes}`);
   assert.ok(totalBytes <= 19_475_704 * 0.5, `expected >= 50% reduction from 19,475,704 B, got ${totalBytes}`);
+
+  // Verify rescaled sledgehammer.glb & realistic hujur-hero.glb uncompressed budgets
+  const hammerBytes = statSync(new URL('sledgehammer.glb', modelsDir)).size;
+  assert.ok(hammerBytes <= 400_000, `sledgehammer.glb must be <= 400 KB, got ${hammerBytes}`);
+  const { gltf: hammerJson } = readGlbJson('../public/assets/models/sledgehammer.glb');
+  assert.equal((hammerJson.extensionsUsed ?? []).includes('KHR_draco_mesh_compression'), false);
+  assert.equal((hammerJson.extensionsUsed ?? []).includes('EXT_meshopt_compression'), false);
+
+  const heroBytes = statSync(new URL('hujur-hero.glb', modelsDir)).size;
+  assert.ok(heroBytes <= 1_500_000, `hujur-hero.glb must be <= 1.50 MB, got ${heroBytes}`);
+  const { gltf: heroJson } = readGlbJson('../public/assets/models/hujur-hero.glb');
+  assert.equal((heroJson.extensionsUsed ?? []).includes('KHR_draco_mesh_compression'), false);
+  assert.equal((heroJson.extensionsUsed ?? []).includes('EXT_meshopt_compression'), false);
+  assert.ok((heroJson.skins?.[0]?.joints?.length ?? 0) <= 60, 'hero skin joints <= 60');
 
   const manifest = JSON.parse(readFileSync(new URL('../public/assets/models/mural-shards.json', import.meta.url), 'utf8'));
   assert.equal(manifest.count, 936);

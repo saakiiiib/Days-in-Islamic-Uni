@@ -1,6 +1,13 @@
 # Third-party notices
 
-Map data is credited separately in DATA-CREDITS.md. Character models and utility furniture are original procedural geometry. The following environment materials and bench model are bundled locally.
+Map data is credited separately in DATA-CREDITS.md. Procedural fallback character models and utility furniture are original procedural geometry. The following hero base mesh, environment materials, and bench model are bundled locally.
+
+## Realistic Hujur Hero Base Mesh (CC0-1.0)
+
+`public/assets/models/hujur-hero.glb` derives its anatomical adult male base mesh (`GEO-body_male_realistic`, 1.690 m) from **Blender Studio Human Base Meshes bundle v1.4.1** by Dan Ulrich / Blender Studio, released under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/).
+
+- Source URL: https://download.blender.org/demo/asset-bundles/human-base-meshes/human-base-meshes-bundle-v1.4.1.zip
+- Modifications (2026-12-26): occluded interior geometry pruned, feet lifted for 14 mm leather sandals and scaled to keep bare skull at 1.690 m, eyes rebuilt with dark-brown irises, UVs repacked and baked with South Asian/Bengali skin tone, brows, moustache, and trimmed beard, custom tailored white panjabi/thobe, upper-chest red-and-white houndstooth ghutrah with double black agal, brown leather sandals, 46-deform-bone armature + 4 tool sockets, and 11 baked animations exported as uncompressed glTF 2.0 with WebP textures.
 
 ## Phase 3 environment assets (CC0-1.0)
 
