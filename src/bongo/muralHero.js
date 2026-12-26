@@ -8,16 +8,9 @@ export const HERO_RUN_MIN_SPEED = 2.6;
 export const HERO_SWING_FALLBACK_DURATION = 1.2;
 export const HERO_HEAVY_FALLBACK_DURATION = 1.5;
 
-const DEFAULT_WALK_REF_SPEED = 1.7644;
-const DEFAULT_RUN_REF_SPEED = 4.4972;
-
-// Hand_R_Socket has a flipped local frame (~178.6 deg) in student-hero.glb;
-// apply b20c641 heroPhysicsController.ts carry transform when attaching to Hand_R_Socket.
-const HAND_R_CARRY_POS = Object.freeze({ x: 0, y: 0.04, z: 0.01 });
-const HAND_R_CARRY_ROT_X = Math.PI * 0.5;
-const BREAKER_SCALE = 1.1;
-const BREAKER_ROT_X = Math.PI * 0.52;
-const SPRAY_SCALE = 1.65;
+const HAMMER_SCALE = 1.18;
+const BREAKER_SCALE = 1.16;
+const SPRAY_SCALE = 1.72;
 const VALID_TOOLS = new Set(['none', 'hammer', 'breaker', 'spray']);
 
 function enableMeshShadows(objectRoot) {
@@ -35,65 +28,60 @@ function enableMeshShadows(objectRoot) {
   });
 }
 
-function readMetaNumber(meta, key, fallback) {
-  const value = meta?.[key];
-  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+function getCampusScaleCompensation(playerGroup) {
+  if (!playerGroup) return 1;
+  // Find scaled visual child (createHujurCharacter/createNiqabCharacter use scale 0.81)
+  const rigObj = playerGroup.children?.find?.((c) => c?.userData?.campusRig);
+  const s = rigObj?.scale?.x;
+  if (Number.isFinite(s) && s > 0.1) return 1 / s;
+  return 1;
+}
+
+function smoothstep01(t) {
+  const x = THREE.MathUtils.clamp(t, 0, 1);
+  return x * x * (3 - 2 * x);
 }
 
 /**
- * Lightweight visual rig wrapping donor student-hero.glb + hammer/breaker/spray GLBs.
- * Pure JS ESM with zero static .ts or Rapier imports; Days keeps 100% ownership
- * of the player capsule, collisions, and TravelCamera.
+ * Attaches mural demolition tools (sledgehammer, concrete breaker, spray can)
+ * directly to the active campus hero's (upgraded Hujur) Weapon_Socket & Hand_R_Socket
+ * and drives crisp procedural swing/breaker/spray animations with ZERO character swap.
  */
 export function createMuralHero({
-  heroGltf,
+  playerGroup = null,
   hammerGltf = null,
   breakerGltf = null,
   sprayGltf = null,
   initialTool = 'none',
   sprayColor = '#dc2626',
 } = {}) {
-  if (!heroGltf?.scene) return null;
-
-  const heroScene = heroGltf.scene;
-  enableMeshShadows(heroScene);
-
+  // Lightweight non-visual state/transform anchor synced to player yaw+PI.
   const root = new THREE.Group();
-  root.name = 'mural-student-hero';
+  root.name = 'mural-hero-tool-anchor';
   root.visible = false;
-  root.add(heroScene);
 
-  const rigNode = heroScene.getObjectByName?.('StudentRig') ?? heroScene;
-  const rigMeta = rigNode?.userData ?? {};
-  const walkRefSpeed = Math.max(0.05, readMetaNumber(rigMeta, 'walk_anim_ref_speed_mps', DEFAULT_WALK_REF_SPEED));
-  const runRefSpeed = Math.max(0.05, readMetaNumber(rigMeta, 'run_anim_ref_speed_mps', DEFAULT_RUN_REF_SPEED));
-  const normalHitstopSec = readMetaNumber(rigMeta, 'hammer_swing_hitstop_ms', HERO_HITSTOP_NORMAL * 1000) / 1000;
-  const heavyHitstopSec = readMetaNumber(rigMeta, 'hammer_heavy_hitstop_ms', HERO_HITSTOP_HEAVY * 1000) / 1000;
-
-  // Option A (matches b20c641 rig authoring): two-handed tools (hammer, breaker) attach to
-  // Weapon_Socket (fallback Hand_R_Socket); one-handed spray attaches to Hand_R_Socket (fallback Weapon_Socket).
-  const weaponSocket = heroScene.getObjectByName?.('Weapon_Socket') ?? null;
-  const handRSocket = heroScene.getObjectByName?.('Hand_R_Socket') ?? null;
-  const twoHandSocket = weaponSocket ?? handRSocket;
-  const twoHandSocketName = weaponSocket ? 'Weapon_Socket' : handRSocket ? 'Hand_R_Socket' : null;
-  const oneHandSocket = handRSocket ?? weaponSocket;
-  const oneHandSocketName = handRSocket ? 'Hand_R_Socket' : weaponSocket ? 'Weapon_Socket' : null;
+  let attachedPlayerGroup = null;
+  let weaponSocket = null;
+  let handRSocket = null;
+  let campusRig = null;
+  let rightArm = null; // anatomical right arm (leftArmPivot at -X in +Z local space -> screen right)
+  let leftArm = null;  // anatomical left arm (rightArmPivot at +X in +Z local space -> screen left)
+  let torsoObj = null;
+  let scaleComp = 1;
 
   let hammerHolder = null;
+  let hammerInner = null;
   if (hammerGltf?.scene) {
     enableMeshShadows(hammerGltf.scene);
     hammerHolder = new THREE.Group();
     hammerHolder.name = 'mural-hero-sledgehammer';
-    hammerHolder.add(hammerGltf.scene);
-    if (twoHandSocket) {
-      twoHandSocket.add(hammerHolder);
-      if (twoHandSocketName === 'Hand_R_Socket') {
-        hammerHolder.position.set(HAND_R_CARRY_POS.x, HAND_R_CARRY_POS.y, HAND_R_CARRY_POS.z);
-        hammerHolder.rotation.set(HAND_R_CARRY_ROT_X, 0, 0);
-      }
-    } else {
-      heroScene.add(hammerHolder);
-    }
+    hammerInner = hammerGltf.scene;
+    // Handle runs along +Y (grip near y=0.10..0.24, head at y=0.74..0.83 facing ±Z).
+    // When arm hangs downward (-Y) and pitches forward (-X rot), rotating the shaft +PI*0.58
+    // aims the sledgehammer forward-up naturally in front of Hujur's fist.
+    hammerInner.position.set(0, -0.10, 0.02);
+    hammerHolder.rotation.set(Math.PI * 0.56, 0, 0);
+    hammerHolder.add(hammerInner);
   }
 
   let breakerHolder = null;
@@ -103,57 +91,37 @@ export function createMuralHero({
     breakerHolder = new THREE.Group();
     breakerHolder.name = 'mural-hero-concrete-breaker';
     breakerInner = breakerGltf.scene;
-    breakerInner.scale.setScalar(BREAKER_SCALE);
-    breakerInner.rotation.set(BREAKER_ROT_X, 0, 0);
+    // T-bar handle at y=0, chisel barrel extends along -Y; arm pitches -1.18 rad forward
+    // so the breaker aims straight forward at the mural with the chisel well above ground.
+    breakerInner.position.set(0, 0.02, 0.02);
+    breakerHolder.rotation.set(-0.08, 0, 0);
     breakerHolder.add(breakerInner);
-    if (twoHandSocket) {
-      twoHandSocket.add(breakerHolder);
-      if (twoHandSocketName === 'Hand_R_Socket') {
-        breakerHolder.position.set(HAND_R_CARRY_POS.x, HAND_R_CARRY_POS.y, HAND_R_CARRY_POS.z);
-      }
-    } else {
-      heroScene.add(breakerHolder);
-    }
   }
 
   let sprayHolder = null;
+  let sprayInner = null;
   const sprayTintMats = [];
   if (sprayGltf?.scene) {
     enableMeshShadows(sprayGltf.scene);
     sprayHolder = new THREE.Group();
     sprayHolder.name = 'mural-hero-spray-can';
-    const sprayInner = sprayGltf.scene;
-    sprayInner.scale.setScalar(SPRAY_SCALE);
-    sprayInner.position.set(HAND_R_CARRY_POS.x, HAND_R_CARRY_POS.y, HAND_R_CARRY_POS.z);
-    sprayInner.rotation.set(HAND_R_CARRY_ROT_X, 0, 0);
+    sprayInner = sprayGltf.scene;
+    // Spray can body along +Y, orifice dot along +Z; counter-rotate against raised arm so can stays upright.
     sprayInner.traverse((child) => {
       if (child.isMesh && child.material?.isMeshStandardMaterial && /FatCap|Orifice|Nozzle/i.test(child.name)) {
         child.material.color?.set?.(sprayColor);
         sprayTintMats.push(child.material);
       }
     });
+    sprayHolder.rotation.set(Math.PI * 0.42, 0, 0);
     sprayHolder.add(sprayInner);
-    if (oneHandSocket) {
-      oneHandSocket.add(sprayHolder);
-    } else {
-      heroScene.add(sprayHolder);
-    }
-  }
-
-  const mixer = new THREE.AnimationMixer(heroScene);
-  const actions = Object.create(null);
-  const clipNames = [];
-  for (const clip of heroGltf.animations ?? []) {
-    if (!clip?.name) continue;
-    actions[clip.name] = mixer.clipAction(clip);
-    clipNames.push(clip.name);
   }
 
   let activeTool = VALID_TOOLS.has(initialTool) ? initialTool : 'none';
   let usingTool = false;
   let vibTime = 0;
-  let currentClip = null;
-  let currentAction = null;
+  let animTime = 0;
+  let currentClip = 'Idle';
   let swingActive = false;
   let swingHeavy = false;
   let swingImpactFired = false;
@@ -163,110 +131,210 @@ export function createMuralHero({
   let activeSwingClip = null;
   let activeOnImpact = null;
   let hitstopRemaining = 0;
+  let poseBlend = 0;
 
-  function syncToolMeshes() {
-    if (hammerHolder) hammerHolder.visible = activeTool === 'hammer';
-    if (breakerHolder) breakerHolder.visible = activeTool === 'breaker';
-    if (sprayHolder) sprayHolder.visible = activeTool === 'spray';
+  function applyToolScales() {
+    if (hammerInner) hammerInner.scale.setScalar(HAMMER_SCALE * scaleComp);
+    if (breakerInner) breakerInner.scale.setScalar(BREAKER_SCALE * scaleComp);
+    if (sprayInner) sprayInner.scale.setScalar(SPRAY_SCALE * scaleComp);
   }
 
-  function playClip(name, fadeSec = 0.16, { once = false, forceRestart = false } = {}) {
-    const next = name ? actions[name] : null;
-    if (!next) return false;
-    if (currentAction === next && !forceRestart) return true;
-
-    next.enabled = true;
-    next.paused = false;
-    next.setEffectiveWeight(1);
-    if (once) {
-      next.reset();
-      next.setLoop(THREE.LoopOnce, 1);
-      next.clampWhenFinished = true;
-      next.setEffectiveTimeScale(1);
-    } else {
-      next.setLoop(THREE.LoopRepeat, Infinity);
-      next.clampWhenFinished = false;
-      if (forceRestart || !next.isRunning()) next.reset();
+  function resolveSockets(targetGroup) {
+    if (!targetGroup) {
+      return { weapon: null, handR: null, rig: null, rArm: null, lArm: null, torso: null };
     }
-    next.play();
+    const visualChild = targetGroup.children?.find?.((c) => c?.userData?.campusRig) ?? null;
+    const rig = visualChild?.userData?.campusRig ?? targetGroup.userData?.campusRig ?? null;
+    const weapon = rig?.weaponSocket ?? targetGroup.getObjectByName?.('Weapon_Socket') ?? null;
+    const handR = rig?.handRSocket ?? targetGroup.getObjectByName?.('Hand_R_Socket') ?? null;
+    // In campusCharacters.js local +Z forward: leftArmPivot (sign=-1, -X) is anatomical right hand
+    // (player's right side when viewed from behind facing -Z).
+    const rArm = rig?.leftArmPivot ?? null;
+    const lArm = rig?.rightArmPivot ?? null;
+    const torso = rig?.torso ?? null;
+    return { weapon, handR, rig, rArm, lArm, torso };
+  }
 
-    if (currentAction && currentAction !== next) {
-      if (fadeSec > 0) {
-        currentAction.crossFadeTo(next, fadeSec, false);
-      } else {
-        currentAction.stop();
+  function mountHolder(holder, preferredSocket, fallbackSocket) {
+    if (!holder) return null;
+    const target = preferredSocket ?? fallbackSocket ?? null;
+    if (target) {
+      if (holder.parent !== target) {
+        holder.removeFromParent?.();
+        target.add(holder);
       }
+      return target;
     }
-    currentAction = next;
-    currentClip = name;
-    return true;
+    holder.removeFromParent?.();
+    return null;
+  }
+
+  function attachPlayer(nextPlayerGroup) {
+    if (nextPlayerGroup === attachedPlayerGroup) return Boolean(weaponSocket || handRSocket);
+    attachedPlayerGroup = nextPlayerGroup ?? null;
+    const resolved = resolveSockets(attachedPlayerGroup);
+    weaponSocket = resolved.weapon;
+    handRSocket = resolved.handR;
+    campusRig = resolved.rig;
+    rightArm = resolved.rArm;
+    leftArm = resolved.lArm;
+    torsoObj = resolved.torso;
+    scaleComp = getCampusScaleCompensation(attachedPlayerGroup);
+    applyToolScales();
+
+    mountHolder(hammerHolder, weaponSocket, handRSocket);
+    mountHolder(breakerHolder, weaponSocket, handRSocket);
+    mountHolder(sprayHolder, handRSocket, weaponSocket);
+    syncToolMeshes();
+    return Boolean(weaponSocket || handRSocket);
+  }
+
+  function syncToolMeshes() {
+    const showTools = Boolean(root.visible && (weaponSocket || handRSocket));
+    if (hammerHolder) hammerHolder.visible = showTools && activeTool === 'hammer';
+    if (breakerHolder) breakerHolder.visible = showTools && activeTool === 'breaker';
+    if (sprayHolder) sprayHolder.visible = showTools && activeTool === 'spray';
   }
 
   function idleClipForTool(tool) {
-    if (tool === 'hammer') return actions.HammerIdle ? 'HammerIdle' : actions.Idle ? 'Idle' : null;
-    if (tool === 'breaker') return actions.BreakerHold ? 'BreakerHold' : actions.Idle ? 'Idle' : null;
-    if (tool === 'spray') return actions.SprayPaint ? 'SprayPaint' : actions.Idle ? 'Idle' : null;
-    return actions.Idle ? 'Idle' : actions.HammerIdle ? 'HammerIdle' : null;
+    if (tool === 'hammer') return 'HammerIdle';
+    if (tool === 'breaker') return 'BreakerHold';
+    if (tool === 'spray') return 'SprayPaint';
+    return 'Idle';
   }
 
   function resolveLocomotionClip(speed) {
     if (activeTool === 'none') {
-      if (speed > HERO_RUN_MIN_SPEED) return actions.Run ? 'Run' : actions.HammerRun ? 'HammerRun' : null;
-      if (speed >= HERO_WALK_MIN_SPEED) return actions.Walk ? 'Walk' : actions.HammerWalk ? 'HammerWalk' : null;
-      return idleClipForTool('none');
+      if (speed > HERO_RUN_MIN_SPEED) return 'Run';
+      if (speed >= HERO_WALK_MIN_SPEED) return 'Walk';
+      return 'Idle';
     }
     if (activeTool === 'breaker' && (usingTool || speed < HERO_WALK_MIN_SPEED)) {
-      return idleClipForTool('breaker');
+      return 'BreakerHold';
     }
     if (activeTool === 'spray' && (usingTool || speed < HERO_WALK_MIN_SPEED)) {
-      return idleClipForTool('spray');
+      return 'SprayPaint';
     }
-    if (speed > HERO_RUN_MIN_SPEED) {
-      return actions.HammerRun ? 'HammerRun' : actions.Run ? 'Run' : null;
-    }
-    if (speed >= HERO_WALK_MIN_SPEED) {
-      return actions.HammerWalk ? 'HammerWalk' : actions.Walk ? 'Walk' : null;
-    }
+    if (speed > HERO_RUN_MIN_SPEED) return 'HammerRun';
+    if (speed >= HERO_WALK_MIN_SPEED) return 'HammerWalk';
     return idleClipForTool(activeTool);
   }
 
-  function updateLocomotion(speed, fadeSec) {
-    const safeSpeed = Number.isFinite(speed) && speed > 0 ? speed : 0;
-    const targetClip = resolveLocomotionClip(safeSpeed);
-    if (!targetClip) return;
-    const effectiveFade = fadeSec ?? (safeSpeed < HERO_WALK_MIN_SPEED ? 0.20 : 0.16);
-    playClip(targetClip, effectiveFade);
-    const act = actions[targetClip];
-    if (!act) return;
-    if (targetClip === 'BreakerHold') {
-      if (usingTool) {
-        act.paused = false;
-        act.setEffectiveTimeScale(1.0);
+  function applyProceduralPose(safeDt, speed) {
+    if (!rightArm || !leftArm || !root.visible || activeTool === 'none') {
+      poseBlend = Math.max(0, poseBlend - safeDt * 10);
+      return;
+    }
+    if (campusRig?.seated) return;
+
+    const moving = Math.min(1, Math.max(0, speed) / 3.0);
+    const targetBlend = 1;
+    poseBlend += (targetBlend - poseBlend) * (1 - Math.exp(-14 * Math.max(0.016, safeDt)));
+    const bob = Math.sin(animTime * (4.0 + moving * 6.5)) * (0.018 + moving * 0.045);
+
+    if (activeTool === 'hammer') {
+      if (swingActive) {
+        const t = THREE.MathUtils.clamp(swingElapsed / Math.max(0.01, swingDuration), 0, 1);
+        const windupX = swingHeavy ? -2.72 : -2.38;
+        const strikeX = swingHeavy ? -0.46 : -0.58;
+        const carryX = -0.78;
+        let armX;
+        let torsoTwistY = 0;
+        let torsoLeanX = 0;
+        let hammerRotX = Math.PI * 0.56;
+
+        if (t < 0.34) {
+          // Crisp overhead windup
+          const k = smoothstep01(t / 0.34);
+          armX = THREE.MathUtils.lerp(carryX, windupX, k);
+          torsoTwistY = THREE.MathUtils.lerp(0, swingHeavy ? -0.30 : -0.22, k);
+          torsoLeanX = THREE.MathUtils.lerp(0, -0.10, k);
+          hammerRotX = THREE.MathUtils.lerp(Math.PI * 0.56, Math.PI * 0.34, k);
+        } else if (t < 0.50) {
+          // Explosive downward strike hitting t >= 0.47
+          const k = Math.pow((t - 0.34) / 0.16, 1.5);
+          armX = THREE.MathUtils.lerp(windupX, strikeX, k);
+          torsoTwistY = THREE.MathUtils.lerp(swingHeavy ? -0.30 : -0.22, swingHeavy ? 0.28 : 0.18, k);
+          torsoLeanX = THREE.MathUtils.lerp(-0.10, swingHeavy ? 0.24 : 0.14, k);
+          hammerRotX = THREE.MathUtils.lerp(Math.PI * 0.34, Math.PI * 0.62, k);
+        } else if (t < 0.66) {
+          // Brief heavy follow-through
+          const k = smoothstep01((t - 0.50) / 0.16);
+          armX = THREE.MathUtils.lerp(strikeX, strikeX + 0.12, k);
+          torsoTwistY = THREE.MathUtils.lerp(swingHeavy ? 0.28 : 0.18, swingHeavy ? 0.22 : 0.14, k);
+          torsoLeanX = THREE.MathUtils.lerp(swingHeavy ? 0.24 : 0.14, swingHeavy ? 0.16 : 0.08, k);
+          hammerRotX = Math.PI * 0.62;
+        } else {
+          // Smooth return to carry pose
+          const k = smoothstep01((t - 0.66) / 0.34);
+          armX = THREE.MathUtils.lerp(strikeX + 0.12, carryX, k);
+          torsoTwistY = THREE.MathUtils.lerp(swingHeavy ? 0.22 : 0.14, 0, k);
+          torsoLeanX = THREE.MathUtils.lerp(swingHeavy ? 0.16 : 0.08, 0, k);
+          hammerRotX = THREE.MathUtils.lerp(Math.PI * 0.62, Math.PI * 0.56, k);
+        }
+
+        // With rotation.order='XYZ', when X is rotated negatively past -PI/2 (overhead windup),
+        // positive +Z tilts the anatomical right arm outward (-X in local +Z), clear of Hujur's agal/scarf.
+        rightArm.rotation.x = armX;
+        rightArm.rotation.z = swingHeavy ? 0.24 : 0.30;
+        if (swingHeavy) {
+          leftArm.rotation.x = armX * 0.94;
+          leftArm.rotation.z = -0.22;
+        } else {
+          leftArm.rotation.x = 0.24 * (1 - Math.abs(torsoTwistY) * 2);
+          leftArm.rotation.z = 0.08;
+        }
+        if (torsoObj) {
+          torsoObj.rotation.y = torsoTwistY;
+          torsoObj.rotation.x = torsoLeanX;
+        }
+        if (hammerHolder) hammerHolder.rotation.set(hammerRotX, 0, 0);
       } else {
-        act.setEffectiveTimeScale(0.0);
-        act.time = 0.0;
-        act.paused = true;
+        // Natural carry pose while idle / walking / running
+        rightArm.rotation.x = -0.78 + bob * 0.9;
+        rightArm.rotation.z = -0.08;
+        if (hammerHolder) hammerHolder.rotation.set(Math.PI * 0.56, 0, 0);
+        if (torsoObj) torsoObj.rotation.y = 0;
       }
-    } else if (targetClip === 'HammerRun' || targetClip === 'Run') {
-      act.setEffectiveTimeScale(THREE.MathUtils.clamp(safeSpeed / runRefSpeed, 0.75, 1.35));
-    } else if (targetClip === 'HammerWalk' || targetClip === 'Walk') {
-      act.setEffectiveTimeScale(THREE.MathUtils.clamp(safeSpeed / walkRefSpeed, 0.75, 1.35));
-    } else {
-      act.setEffectiveTimeScale(1.0);
+      if (breakerInner) breakerInner.position.set(0, 0.02, 0.02);
+    } else if (activeTool === 'breaker') {
+      const jitter = usingTool ? Math.sin(vibTime * 88) * 0.032 : 0;
+      const bodyLean = usingTool ? 0.09 : 0.04;
+      // Two-handed concrete-breaker grip angled forward with chisel well clear of ground
+      rightArm.rotation.x = -1.24 + bob * 0.4 + jitter;
+      rightArm.rotation.z = 0.16;
+      leftArm.rotation.x = -1.20 + bob * 0.4 - jitter * 0.7;
+      leftArm.rotation.z = -0.18;
+      if (torsoObj) {
+        torsoObj.rotation.y = 0;
+        torsoObj.rotation.x = bodyLean;
+      }
+      if (breakerInner) {
+        breakerInner.position.set(0, 0.02 + (usingTool ? Math.sin(vibTime * 88) * 0.022 : 0), 0.02);
+      }
+      if (breakerHolder) {
+        breakerHolder.rotation.set(-0.14, 0, 0);
+      }
+    } else if (activeTool === 'spray') {
+      const sweepZ = usingTool ? Math.sin(animTime * 4.5) * 0.16 : 0;
+      const sweepX = usingTool ? Math.cos(animTime * 3.2) * 0.06 : 0;
+      // Right arm extended straight forward holding upright spray can aimed at mural
+      rightArm.rotation.x = -1.36 + sweepX + bob * 0.35;
+      rightArm.rotation.z = -0.06 + sweepZ;
+      if (torsoObj) torsoObj.rotation.y = sweepZ * 0.3;
+      if (sprayHolder) {
+        sprayHolder.rotation.set(Math.PI * 0.42 - sweepX * 0.5, 0, 0);
+      }
     }
   }
 
-  syncToolMeshes();
-  updateLocomotion(0, 0);
-
-  /**
-   * Align hero world position & heading with Days' player.
-   * Days' player.group faces local -Z; student-hero.glb faces local +Z -> yaw + Math.PI.
-   */
   function syncTransform(player) {
     if (!player?.position) return;
     root.position.set(player.position.x, player.position.y, player.position.z);
     root.rotation.set(0, (player.yaw ?? 0) + Math.PI, 0);
+    if (player.group && player.group !== attachedPlayerGroup) {
+      attachPlayer(player.group);
+    }
   }
 
   function setActiveTool(tool) {
@@ -282,10 +350,11 @@ export function createMuralHero({
     }
     usingTool = false;
     vibTime = 0;
-    if (breakerInner) breakerInner.position.set(0, 0, 0);
+    if (breakerInner) breakerInner.position.set(0, 0.02, 0.02);
+    if (torsoObj) torsoObj.rotation.y = 0;
     activeTool = nextTool;
+    currentClip = idleClipForTool(activeTool);
     syncToolMeshes();
-    updateLocomotion(0, 0.14);
     return activeTool;
   }
 
@@ -293,10 +362,10 @@ export function createMuralHero({
     usingTool = Boolean(using);
     if (!usingTool) {
       vibTime = 0;
-      if (breakerInner) breakerInner.position.set(0, 0, 0);
+      if (breakerInner) breakerInner.position.set(0, 0.02, 0.02);
     }
     if (!swingActive && activeTool !== 'hammer') {
-      updateLocomotion(0, 0.10);
+      currentClip = resolveLocomotionClip(0);
     }
   }
 
@@ -308,35 +377,17 @@ export function createMuralHero({
     if (swingActive) return false;
     const isHeavy = Boolean(heavy);
     const desired = isHeavy ? 'HammerHeavySmash' : 'HammerSwing';
-    const fallback = isHeavy ? 'HammerSwing' : 'HammerHeavySmash';
-    const chosenName = actions[desired] ? desired : actions[fallback] ? fallback : null;
-    const chosenAction = chosenName ? actions[chosenName] : null;
-    const clipDuration = chosenAction?.getClip?.()?.duration;
 
     swingActive = true;
     swingHeavy = isHeavy;
     swingImpactFired = false;
     swingElapsed = 0;
-    swingDuration =
-      Number.isFinite(clipDuration) && clipDuration > 0
-        ? clipDuration
-        : isHeavy
-          ? HERO_HEAVY_FALLBACK_DURATION
-          : HERO_SWING_FALLBACK_DURATION;
-    swingImpactT = readMetaNumber(
-      rigMeta,
-      isHeavy ? 'hammer_heavy_active_start_t' : 'hammer_swing_active_start_t',
-      HERO_IMPACT_T
-    );
-    activeSwingClip = chosenName ?? desired;
+    swingDuration = isHeavy ? HERO_HEAVY_FALLBACK_DURATION : HERO_SWING_FALLBACK_DURATION;
+    swingImpactT = HERO_IMPACT_T;
+    activeSwingClip = desired;
     activeOnImpact = typeof onImpact === 'function' ? onImpact : null;
     hitstopRemaining = 0;
-
-    if (chosenName) {
-      playClip(chosenName, 0.07, { once: true, forceRestart: true });
-    } else {
-      currentClip = desired;
-    }
+    currentClip = desired;
     return true;
   }
 
@@ -350,31 +401,36 @@ export function createMuralHero({
     hitstopRemaining = 0;
     usingTool = false;
     vibTime = 0;
-    if (breakerInner) breakerInner.position.set(0, 0, 0);
-    updateLocomotion(0, 0.08);
+    if (breakerInner) breakerInner.position.set(0, 0.02, 0.02);
+    if (torsoObj) torsoObj.rotation.y = 0;
+    currentClip = idleClipForTool(activeTool);
   }
 
   function setVisible(visible) {
     const next = Boolean(visible);
     root.visible = next;
-    if (!next && (swingActive || hitstopRemaining > 0 || usingTool)) {
-      cancelSwing();
+    if (!next) {
+      if (swingActive || hitstopRemaining > 0 || usingTool) cancelSwing();
+      if (torsoObj) torsoObj.rotation.y = 0;
     }
+    syncToolMeshes();
   }
 
   function update(dt, player) {
     const safeDt = Number.isFinite(dt) && dt > 0 ? dt : 0;
     if (!root.visible) return;
     if (player) syncTransform(player);
+    syncToolMeshes();
     if (safeDt <= 0) return;
 
-    // Local hitstop freezes ONLY the hero's AnimationMixer & swing timer, never campus simulation.
+    animTime += safeDt;
+
+    // Local hitstop freezes ONLY the hero swing timer/pose, never campus simulation.
     if (hitstopRemaining > 0) {
       hitstopRemaining = Math.max(0, hitstopRemaining - safeDt);
+      applyProceduralPose(0, player?.speed ?? 0);
       return;
     }
-
-    mixer.update(safeDt);
 
     if (swingActive) {
       swingElapsed += safeDt;
@@ -384,41 +440,52 @@ export function createMuralHero({
         const impactCb = activeOnImpact;
         const landed = Boolean(impactCb?.({ heavy: swingHeavy, t, clip: activeSwingClip }));
         if (landed) {
-          hitstopRemaining = swingHeavy ? heavyHitstopSec : normalHitstopSec;
+          hitstopRemaining = swingHeavy ? HERO_HITSTOP_HEAVY : HERO_HITSTOP_NORMAL;
         }
       }
+      applyProceduralPose(safeDt, player?.speed ?? 0);
       if (t >= 1.0) {
         swingActive = false;
         activeOnImpact = null;
         activeSwingClip = null;
-        updateLocomotion(player?.speed ?? 0, 0.14);
+        currentClip = resolveLocomotionClip(player?.speed ?? 0);
       }
     } else {
-      updateLocomotion(player?.speed ?? 0);
-      if (activeTool === 'breaker' && breakerInner) {
-        if (usingTool) {
-          vibTime += safeDt;
-          breakerInner.position.y = Math.sin(vibTime * 88) * 0.018;
-        } else {
-          breakerInner.position.y = 0;
-        }
+      currentClip = resolveLocomotionClip(player?.speed ?? 0);
+      if (activeTool === 'breaker' && usingTool) {
+        vibTime += safeDt;
       }
+      applyProceduralPose(safeDt, player?.speed ?? 0);
     }
   }
 
+  function dispose() {
+    hammerHolder?.removeFromParent?.();
+    breakerHolder?.removeFromParent?.();
+    sprayHolder?.removeFromParent?.();
+    attachedPlayerGroup = null;
+    weaponSocket = null;
+    handRSocket = null;
+    campusRig = null;
+    rightArm = null;
+    leftArm = null;
+    torsoObj = null;
+  }
+
+  if (playerGroup) {
+    attachPlayer(playerGroup);
+  }
+  syncToolMeshes();
+
+  const twoHandSocketName = weaponSocket ? 'Weapon_Socket' : handRSocket ? 'Hand_R_Socket' : 'Weapon_Socket';
+  const oneHandSocketName = handRSocket ? 'Hand_R_Socket' : weaponSocket ? 'Weapon_Socket' : 'Hand_R_Socket';
+
   return {
     group: root,
-    heroScene,
     hammerHolder,
     breakerHolder,
     sprayHolder,
-    socket: twoHandSocket,
-    socketName: twoHandSocketName,
-    breakerSocketName: twoHandSocketName,
-    spraySocketName: oneHandSocketName,
-    mixer,
-    actions,
-    clipNames,
+    attachPlayer,
     syncTransform,
     setActiveTool,
     setUsingTool,
@@ -427,6 +494,11 @@ export function createMuralHero({
     cancelSwing,
     setVisible,
     update,
+    dispose,
+    get socket() { return weaponSocket ?? handRSocket; },
+    get socketName() { return weaponSocket ? 'Weapon_Socket' : handRSocket ? 'Hand_R_Socket' : twoHandSocketName; },
+    get breakerSocketName() { return weaponSocket ? 'Weapon_Socket' : handRSocket ? 'Hand_R_Socket' : twoHandSocketName; },
+    get spraySocketName() { return handRSocket ? 'Hand_R_Socket' : weaponSocket ? 'Weapon_Socket' : oneHandSocketName; },
     get activeTool() { return activeTool; },
     get isUsingTool() { return usingTool; },
     get isSwinging() { return swingActive; },

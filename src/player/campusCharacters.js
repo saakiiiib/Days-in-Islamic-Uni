@@ -499,8 +499,26 @@ function makeSleeve(parent, material, skin, sign, config = {}) {
   wrist.rotation.x = -0.09;
 
   // Sculpted hand + thumb emerging neatly past the wrist
-  ellipsoid(shoulder, skin, [0.068, 0.092, 0.058], [sign * 0.130, long ? -0.674 : -0.58, 0.048], 14);
+  const handY = long ? -0.674 : -0.58;
+  ellipsoid(shoulder, skin, [0.068, 0.092, 0.058], [sign * 0.130, handY, 0.048], 14);
   ellipsoid(shoulder, skin, [0.030, 0.046, 0.028], [sign * 0.094, long ? -0.656 : -0.562, 0.085], 10);
+
+  // Real right-hand tool sockets (local +Z is character forward -> -X / sign=-1 is anatomical right hand,
+  // which aligns to the player's screen-right when camera trails behind the character facing -Z).
+  if (opts.attachToolSockets) {
+    const weaponSocket = new THREE.Object3D();
+    weaponSocket.name = 'Weapon_Socket';
+    weaponSocket.position.set(sign * 0.130, handY, 0.062);
+    shoulder.add(weaponSocket);
+
+    const handRSocket = new THREE.Object3D();
+    handRSocket.name = 'Hand_R_Socket';
+    handRSocket.position.set(sign * 0.130, handY, 0.062);
+    shoulder.add(handRSocket);
+
+    shoulder.userData.weaponSocket = weaponSocket;
+    shoulder.userData.handRSocket = handRSocket;
+  }
   return shoulder;
 }
 
@@ -736,6 +754,8 @@ function newRig(group, robe, headPivot, armL, armR, legL, legR, kind, materials,
     rightArmPivot: armR,
     leftLegPivot: legL,
     rightLegPivot: legR,
+    weaponSocket: armL.userData?.weaponSocket ?? armR.userData?.weaponSocket ?? null,
+    handRSocket: armL.userData?.handRSocket ?? armR.userData?.handRSocket ?? null,
     leftHipPivotSeated: seated.hips?.[0] ?? null,
     rightHipPivotSeated: seated.hips?.[1] ?? null,
     leftKneePivot: seated.knees?.[0] ?? null,
@@ -806,7 +826,7 @@ export function createHujurCharacter(options = {}) {
     [0.16, 1.422],
     [0.0, 1.422],
   ], mats.robe);
-  const leftArm = makeSleeve(body, mats.robe, mats.skin, -1, { cuffMat: mats.robeTrim });
+  const leftArm = makeSleeve(body, mats.robe, mats.skin, -1, { cuffMat: mats.robeTrim, attachToolSockets: true });
   const rightArm = makeSleeve(body, mats.robe, mats.skin, 1, { cuffMat: mats.robeTrim });
   const leftLeg = makeFeet(group, mats.shoes, mats.skin, -1, true, mats.sole);
   const rightLeg = makeFeet(group, mats.shoes, mats.skin, 1, true, mats.sole);
@@ -898,7 +918,7 @@ export function createNiqabCharacter(options = {}) {
     foldAmp: 0.012,
   });
 
-  const armL = makeSleeve(body, m.robe, m.robe, -1, { shoulderX: 0.335, shoulderY: 1.265 });
+  const armL = makeSleeve(body, m.robe, m.robe, -1, { shoulderX: 0.335, shoulderY: 1.265, attachToolSockets: true });
   const armR = makeSleeve(body, m.robe, m.robe, 1, { shoulderX: 0.335, shoulderY: 1.265 });
   const legL = makeFeet(root, m.shoes, m.shoes, -1, false);
   const legR = makeFeet(root, m.shoes, m.shoes, 1, false);

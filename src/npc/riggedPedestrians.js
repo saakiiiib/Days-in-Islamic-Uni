@@ -1,21 +1,25 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import {
+  CAMPUS_STUDENT_VARIANTS,
+  createCampusStudentCharacter,
+  updateCampusStudent,
+  disposeCampusStudent,
+} from './campusStudents.js';
 
-export const RIGGED_PEDESTRIAN_MODEL_RELATIVE_PATH = 'assets/models/student-hero.glb';
+export const RIGGED_PEDESTRIAN_MODEL_RELATIVE_PATH = '';
 export const RIGGED_WALK_MIN_SPEED = 0.08;
 export const RIGGED_CROSSFADE_SEC = 0.20;
 export const RIGGED_DEFAULT_WALK_REF_SPEED = 1.7644;
 export const RIGGED_WALK_TIME_SCALE_MIN = 0.25;
 export const RIGGED_WALK_TIME_SCALE_MAX = 1.60;
-// Days pedestrian yaw faces local -Z; student-hero.glb faces local +Z -> yaw + Math.PI.
+// Days pedestrian yaw faces local -Z; procedural students & skinned rigs face local +Z -> yaw + Math.PI.
 export const RIGGED_DEFAULT_FACING_OFFSET = Math.PI;
 export const RIGGED_DEFAULT_RETRY_COOLDOWN_SEC = 30.0;
 
 /**
  * Device-profile presets mirroring MURAL_PERF_PRESETS (touch -> phone, else desktop).
- * At Main Gate exterior spawn (317.75, -68.66) the nearest pedestrian is ~37.1 m away,
- * so neither preset triggers any rigged-GLB fetch at spawn.
  * Shadow flags never exceed CrowdRenderer's existing castShadow=true / receiveShadow=true;
  * the phone preset disables shadow casting entirely to protect mobile frame times.
  */
@@ -51,100 +55,19 @@ const MATERIAL_TEX_KEYS = [
   'lightMap',
 ];
 
-const HERO_OUTFIT_MATERIAL_PATTERN = /^Hero_(PanjabiCotton|KeffiyehScarf|ScarfTassel|CharcoalTrousers|Skin|HairBeard|SneakerUpper|SneakerSole|Button)$/;
-
-/**
- * Distinct Islamic University Bangladesh outfit palettes applied to rigged pedestrians.
- * Only named student-hero.glb materials are cloned/tinted so generic test mocks keep
- * sharing their template materials unchanged.
- */
-export const RIGGED_OUTFIT_PALETTES = Object.freeze([
-  Object.freeze({ panjabi: 0x264869, trousers: 0xe6dfd0, scarf: null,       showScarf: false, skin: 0xc28a62, hair: 0x1b1714, shoe: 0x2b2d34, sole: 0xd8d3c8, button: 0xd8c698 }), // Deep navy panjabi + cream pajama
-  Object.freeze({ panjabi: 0x466341, trousers: 0x2a2f36, scarf: 0xd8ccb4,   showScarf: true,  skin: 0xa87049, hair: 0x1e1915, shoe: 0x3b2c23, sole: 0xcfc8ba, button: 0xc8be9e }), // Olive kurta + cream scarf
-  Object.freeze({ panjabi: 0x7a2b36, trousers: 0xe8e1d2, scarf: null,       showScarf: false, skin: 0x99603b, hair: 0x181412, shoe: 0x23252a, sole: 0xdad5ca, button: 0xe2c78c }), // Maroon panjabi + ivory pajama
-  Object.freeze({ panjabi: 0x4d82ad, trousers: 0x202b3b, scarf: 0xedf0f2,   showScarf: true,  skin: 0xb9825a, hair: 0x221b16, shoe: 0x333942, sole: 0xe0ddd5, button: 0xdce4ea }), // Sky blue panjabi + navy trousers
-  Object.freeze({ panjabi: 0x216b6f, trousers: 0x625a4c, scarf: null,       showScarf: false, skin: 0x8d5635, hair: 0x141210, shoe: 0x2f2924, sole: 0xd2cbc0, button: 0xbfb49b }), // Deep teal panjabi + khaki trousers
-  Object.freeze({ panjabi: 0xc4943a, trousers: 0x2b2622, scarf: 0x3b3532,   showScarf: true,  skin: 0xcc9770, hair: 0x241d18, shoe: 0x423025, sole: 0xddd7cb, button: 0x5c4223 }), // Mustard ochre panjabi + dark scarf
-  Object.freeze({ panjabi: 0x4e5c6b, trousers: 0x1e2228, scarf: null,       showScarf: false, skin: 0xb07850, hair: 0x2a231e, shoe: 0x262930, sole: 0xd4d0c7, button: 0xbac4cf }), // Slate panjabi + charcoal trousers
-  Object.freeze({ panjabi: 0x608264, trousers: 0xc9bfa8, scarf: 0x2e4a34,   showScarf: true,  skin: 0xa16a43, hair: 0x1a1512, shoe: 0x493529, sole: 0xe2ddd2, button: 0xd9d2be }), // Sage green panjabi + sand trousers
-  Object.freeze({ panjabi: 0x9b4f36, trousers: 0x282b30, scarf: null,       showScarf: false, skin: 0xc78f66, hair: 0x1c1613, shoe: 0x2a2623, sole: 0xd8d2c6, button: 0xd4b995 }), // Terracotta panjabi + charcoal trousers
-  Object.freeze({ panjabi: 0x644363, trousers: 0x232d3d, scarf: 0xe0d6e0,   showScarf: true,  skin: 0x915b39, hair: 0x171412, shoe: 0x242730, sole: 0xd9d6d0, button: 0xcbb8ca }), // Dusty plum panjabi + navy trousers
-  Object.freeze({ panjabi: 0xebe4d4, trousers: 0x3a4738, scarf: 0x9e3434,   showScarf: true,  skin: 0xb57c53, hair: 0x201915, shoe: 0x3a2e25, sole: 0xdfd8c8, button: 0xcabca0 }), // Classic cream panjabi + red scarf
-  Object.freeze({ panjabi: 0x9e8969, trousers: 0x27313d, scarf: null,       showScarf: false, skin: 0xaa734b, hair: 0x2e2925, shoe: 0x312c27, sole: 0xd5cfc2, button: 0xd6c8b0 }), // Warm sand panjabi + navy trousers
-]);
-
-const DEFAULT_WALK_SPEED_SCALE_FALLBACK = RIGGED_DEFAULT_WALK_REF_SPEED;
+export const RIGGED_OUTFIT_PALETTES = CAMPUS_STUDENT_VARIANTS;
 
 function pickOutfitIndex(agentId, instances) {
   const used = new Set();
   for (const inst of instances.values()) {
     if (Number.isInteger(inst.outfitIndex)) used.add(inst.outfitIndex);
   }
-  const base = Math.abs((Number(agentId) || 0) * 5 + 1) % RIGGED_OUTFIT_PALETTES.length;
-  for (let step = 0; step < RIGGED_OUTFIT_PALETTES.length; step++) {
-    const candidate = (base + step) % RIGGED_OUTFIT_PALETTES.length;
+  const base = Math.abs((Number(agentId) || 0) * 5 + 1) % CAMPUS_STUDENT_VARIANTS.length;
+  for (let step = 0; step < CAMPUS_STUDENT_VARIANTS.length; step++) {
+    const candidate = (base + step) % CAMPUS_STUDENT_VARIANTS.length;
     if (!used.has(candidate)) return candidate;
   }
   return base;
-}
-
-function applyOutfitMaterials(clonedScene, palette) {
-  const clonedBySource = new Map();
-  const ownedMaterials = [];
-  let applied = false;
-
-  clonedScene.traverse(node => {
-    if (!node.isMesh || !node.material) return;
-    const isArray = Array.isArray(node.material);
-    const list = isArray ? node.material : [node.material];
-    const nextList = list.map(srcMat => {
-      if (!srcMat?.isMeshStandardMaterial || !HERO_OUTFIT_MATERIAL_PATTERN.test(srcMat.name || '')) {
-        return srcMat;
-      }
-      applied = true;
-      if (clonedBySource.has(srcMat)) return clonedBySource.get(srcMat);
-      const mat = srcMat.clone();
-      const name = srcMat.name || '';
-      if (name === 'Hero_PanjabiCotton') {
-        mat.color?.setHex?.(palette.panjabi);
-        mat.roughness = 0.88;
-      } else if (name === 'Hero_CharcoalTrousers') {
-        // Drop dark charcoal base map so cream/navy/khaki/slate trousers tint accurately while retaining normal detail
-        mat.map = null;
-        mat.color?.setHex?.(palette.trousers);
-        mat.roughness = 0.90;
-      } else if (name === 'Hero_KeffiyehScarf') {
-        mat.visible = Boolean(palette.showScarf);
-        if (palette.scarf != null) mat.color?.setHex?.(palette.scarf);
-      } else if (name === 'Hero_ScarfTassel') {
-        mat.visible = Boolean(palette.showScarf);
-        if (palette.scarf != null) mat.color?.setHex?.(palette.scarf);
-      } else if (name === 'Hero_Skin') {
-        mat.map = null;
-        mat.color?.setHex?.(palette.skin);
-        mat.roughness = 0.78;
-      } else if (name === 'Hero_HairBeard') {
-        mat.map = null;
-        mat.color?.setHex?.(palette.hair);
-        mat.roughness = 0.92;
-      } else if (name === 'Hero_SneakerUpper') {
-        mat.color?.setHex?.(palette.shoe);
-      } else if (name === 'Hero_SneakerSole') {
-        mat.color?.setHex?.(palette.sole);
-      } else if (name === 'Hero_Button') {
-        mat.color?.setHex?.(palette.button);
-      }
-      mat.needsUpdate = true;
-      clonedBySource.set(srcMat, mat);
-      ownedMaterials.push(mat);
-      return mat;
-    });
-    if (applied) {
-      node.material = isArray ? nextList : nextList[0];
-    }
-  });
-
-  return ownedMaterials;
 }
 
 export function resolveRiggedPedestrianUrl(baseURL) {
@@ -153,7 +76,9 @@ export function resolveRiggedPedestrianUrl(baseURL) {
     (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL
       ? import.meta.env.BASE_URL
       : './');
-  return `${envBase.replace(/\/?$/, '/')}${RIGGED_PEDESTRIAN_MODEL_RELATIVE_PATH}`;
+  return RIGGED_PEDESTRIAN_MODEL_RELATIVE_PATH
+    ? `${envBase.replace(/\/?$/, '/')}${RIGGED_PEDESTRIAN_MODEL_RELATIVE_PATH}`
+    : '';
 }
 
 function findClip(animations, targetName) {
@@ -217,15 +142,18 @@ function disposeTemplateResources(template) {
 
 export async function loadRiggedPedestrianTemplate({ url, baseURL, gltfLoader } = {}) {
   const resolvedUrl = url ?? resolveRiggedPedestrianUrl(baseURL);
+  if (!resolvedUrl) return null;
   const loader = gltfLoader ?? new GLTFLoader();
   const gltf = await loader.loadAsync(resolvedUrl);
   return gltf;
 }
 
 /**
- * Per-pedestrian near/far LOD manager that lazily upgrades only the nearest capped
- * pedestrians inside the near radius to skeleton-cloned, AnimationMixer-driven NPCs.
- * Far, loading, failed, and over-cap pedestrians remain in CrowdRenderer's instanced batches.
+ * Per-pedestrian near/far LOD manager.
+ * By default upgrades the nearest capped pedestrians inside the near radius to clean,
+ * normal-proportioned procedural shirt-and-pants campus students (plus modest female
+ * variants) with zero external GLB fetch. Still supports an optional `loadTemplate`
+ * override for tests/external rigged templates.
  */
 export class RiggedPedestrianLod {
   constructor({
@@ -266,13 +194,14 @@ export class RiggedPedestrianLod {
     this.retryCooldownSec = Number.isFinite(retryCooldownSec) ? Math.max(0, retryCooldownSec) : RIGGED_DEFAULT_RETRY_COOLDOWN_SEC;
 
     this._loadTemplate = typeof loadTemplate === 'function' ? loadTemplate : null;
+    this._procedural = !this._loadTemplate;
     this._disposeTemplate = Boolean(disposeTemplate);
     this._baseURL = baseURL;
     this._gltfLoader = gltfLoader;
 
     this.group = new THREE.Group();
     this.group.name = 'campus-pedestrians-rigged';
-    this.status = 'idle'; // 'idle' | 'loading' | 'loaded' | 'failed'
+    this.status = this._procedural ? 'loaded' : 'idle'; // 'idle' | 'loading' | 'loaded' | 'failed'
     this.template = null;
     this.instances = new Map();
     this.activeIds = new Set();
@@ -324,7 +253,7 @@ export class RiggedPedestrianLod {
   }
 
   ensureTemplateLoaded() {
-    if (this.disposed || this.status === 'loading' || this.status === 'loaded') {
+    if (this._procedural || this.disposed || this.status === 'loading' || this.status === 'loaded') {
       return this._loadPromise;
     }
     if (this.status === 'failed' && this.elapsed - this.failedAt < this.retryCooldownSec) {
@@ -332,9 +261,7 @@ export class RiggedPedestrianLod {
     }
     this.status = 'loading';
     this.loadCalls += 1;
-    const invoke = this._loadTemplate
-      ? () => Promise.resolve().then(() => this._loadTemplate({ baseURL: this._baseURL, gltfLoader: this._gltfLoader }))
-      : () => loadRiggedPedestrianTemplate({ baseURL: this._baseURL, gltfLoader: this._gltfLoader });
+    const invoke = () => Promise.resolve().then(() => this._loadTemplate({ baseURL: this._baseURL, gltfLoader: this._gltfLoader }));
 
     this._loadPromise = invoke()
       .then(gltf => {
@@ -351,7 +278,7 @@ export class RiggedPedestrianLod {
         if (!this.disposed) {
           this.status = 'failed';
           this.failedAt = this.elapsed;
-          console.warn('Rigged pedestrian GLB unavailable; keeping instanced crowd fallback:', error);
+          console.warn('Rigged pedestrian template unavailable; keeping instanced crowd fallback:', error);
         }
         return null;
       })
@@ -362,10 +289,44 @@ export class RiggedPedestrianLod {
     return this._loadPromise;
   }
 
-  createInstance(agent) {
-    const clonedScene = cloneSkinned(this.template.scene);
+  createProceduralInstance(agent) {
     const outfitIndex = pickOutfitIndex(agent.id, this.instances);
-    const ownedMaterials = applyOutfitMaterials(clonedScene, RIGGED_OUTFIT_PALETTES[outfitIndex]);
+    const model = createCampusStudentCharacter(outfitIndex);
+    model.traverse(node => {
+      if (!node.isMesh) return;
+      node.castShadow = this.castShadow;
+      node.receiveShadow = this.receiveShadow;
+      node.frustumCulled = false;
+    });
+
+    const root = new THREE.Group();
+    root.name = `rigged-pedestrian-${agent.id}`;
+    root.add(model);
+    this.group.add(root);
+
+    const visualSpeed = Math.max(agent.speed ?? 0, agent.avoidSpeed ?? 0);
+    const instance = {
+      id: agent.id,
+      procedural: true,
+      outfitIndex,
+      root,
+      scene: model,
+      mixer: null,
+      actions: {},
+      skeletons: new Set(),
+      currentClip: visualSpeed > this.walkMinSpeed ? 'Walk' : 'Idle',
+      currentAction: null,
+      walkTimeScale: 1,
+    };
+    this.instances.set(agent.id, instance);
+    this.activeIds.add(agent.id);
+    return instance;
+  }
+
+  createInstance(agent) {
+    if (this._procedural) return this.createProceduralInstance(agent);
+
+    const clonedScene = cloneSkinned(this.template.scene);
     const skeletons = new Set();
     clonedScene.traverse(node => {
       if (node.isSkinnedMesh && node.skeleton) skeletons.add(node.skeleton);
@@ -389,8 +350,7 @@ export class RiggedPedestrianLod {
 
     const instance = {
       id: agent.id,
-      outfitIndex,
-      ownedMaterials,
+      procedural: false,
       root,
       scene: clonedScene,
       mixer,
@@ -476,23 +436,20 @@ export class RiggedPedestrianLod {
     this.instances.delete(agentId);
     this.activeIds.delete(agentId);
 
-    for (const action of Object.values(instance.actions)) {
-      action?.stop?.();
+    if (instance.procedural) {
+      disposeCampusStudent(instance.scene);
+    } else {
+      for (const action of Object.values(instance.actions)) {
+        action?.stop?.();
+      }
+      instance.mixer?.uncacheRoot?.(instance.scene);
+      instance.currentAction = null;
+      instance.currentClip = null;
+      for (const skeleton of instance.skeletons) {
+        skeleton.dispose?.();
+      }
+      instance.skeletons.clear();
     }
-    instance.mixer.uncacheRoot(instance.scene);
-    instance.currentAction = null;
-    instance.currentClip = null;
-
-    // Release only per-instance skeleton GPU state (boneTexture) and per-instance outfit
-    // material clones; never touch shared template geometries, materials, or textures.
-    for (const mat of instance.ownedMaterials ?? []) {
-      mat.dispose?.();
-    }
-    if (instance.ownedMaterials) instance.ownedMaterials.length = 0;
-    for (const skeleton of instance.skeletons) {
-      skeleton.dispose?.();
-    }
-    instance.skeletons.clear();
     instance.root.removeFromParent?.();
     this.group.remove(instance.root);
     return true;
@@ -539,12 +496,28 @@ export class RiggedPedestrianLod {
       const renderState = getRenderState ? getRenderState(agent) : null;
       const yaw = renderState?.renderYaw ?? agent.yaw ?? 0;
       instance.root.rotation.set(0, yaw + this.facingOffset, 0);
-      this.applyReactionPose(instance, renderState);
 
       if (!visible) continue;
       const visualSpeed = Math.max(agent.speed ?? 0, agent.avoidSpeed ?? 0);
-      this.applyAnimationState(instance, visualSpeed, this.crossFadeSec);
-      if (safeDt > 0) instance.mixer.update(safeDt);
+      if (instance.procedural) {
+        instance.currentClip = visualSpeed > this.walkMinSpeed ? 'Walk' : 'Idle';
+        updateCampusStudent(instance.scene, safeDt, {
+          speed: visualSpeed,
+          elapsed: this.elapsed,
+          id: agent.id ?? 0,
+          conversation: agent.behavior === 'conversation' && !agent.reactionTime && !agent.yielding,
+          lookYawOffset: renderState?.lookYawOffset ?? 0,
+          reactionState: renderState?.reactionState ?? 'idle',
+          reactionBlend: renderState?.reactionBlend ?? 0,
+          reactionTime: renderState?.reactionTime ?? 0,
+          reactionDuration: renderState?.reactionDuration ?? 0.01,
+          reactionStrength: renderState?.reactionStrength ?? 1,
+        });
+      } else {
+        this.applyReactionPose(instance, renderState);
+        this.applyAnimationState(instance, visualSpeed, this.crossFadeSec);
+        if (safeDt > 0) instance.mixer.update(safeDt);
+      }
     }
 
     return this.activeIds;

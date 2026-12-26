@@ -3,23 +3,28 @@ import * as THREE from 'three';
 
 const RELEASED_RIGS = new WeakSet();
 
-/** An original, metre-scaled student. The root origin is at the soles. */
+/** An original, metre-scaled student. The root origin is at the soles.
+ * Uses strictly BoxGeometry + SphereGeometry so CrowdRenderer/VanOccupants
+ * keep their 3-batch InstancedMesh contract (box, head, hair). */
 export function createStudent({ palette = {}, style = {} } = {}) {
-  const outfit = style.outfit ?? 'shirt'; // 'shirt' | 'panjabi' | 'kurta' | 'salwar' | 'abaya'
+  const outfit = style.outfit ?? 'shirt'; // 'shirt' | 'polo' | 'tshirt' | 'modest' | 'abaya'
   const headwear = style.headwear ?? 'hair'; // 'hair' | 'topi' | 'hijab'
-  const hasBag = style.hasBag ?? true;
+  const hasBag = style.hasBag ?? false;
+  const tucked = Boolean(style.tucked);
   const group = new THREE.Group();
   group.name = 'Student';
   const materials = {
-    skin: new THREE.MeshStandardMaterial({ color: 0x9c633d, roughness: 0.82 }),
-    shirt: new THREE.MeshStandardMaterial({ color: 0xe8e0c6, roughness: 0.95 }),
-    navy: new THREE.MeshStandardMaterial({ color: 0x23384d, roughness: 0.9 }),
-    shoes: new THREE.MeshStandardMaterial({ color: 0x242a30, roughness: 0.9 }),
-    hair: new THREE.MeshStandardMaterial({ color: 0x1c2024, roughness: 1 }),
+    skin: new THREE.MeshStandardMaterial({ color: 0xa6704a, roughness: 0.82 }),
+    shirt: new THREE.MeshStandardMaterial({ color: 0x7ba4c7, roughness: 0.90 }),
+    navy: new THREE.MeshStandardMaterial({ color: 0x26364a, roughness: 0.90 }),
+    shoes: new THREE.MeshStandardMaterial({ color: 0x2a2e36, roughness: 0.82 }),
+    sole: new THREE.MeshStandardMaterial({ color: 0xe6e3dc, roughness: 0.90 }),
+    hair: new THREE.MeshStandardMaterial({ color: 0x1a1614, roughness: 1 }),
     eye: new THREE.MeshStandardMaterial({ color: 0x171b1e }),
-    bag: new THREE.MeshStandardMaterial({ color: 0x42624e, roughness: 1 }),
+    bag: new THREE.MeshStandardMaterial({ color: 0x3b4852, roughness: 0.95 }),
+    belt: new THREE.MeshStandardMaterial({ color: 0x2e2118, roughness: 0.65 }),
     cap: new THREE.MeshStandardMaterial({ color: 0xf1ece0, roughness: 0.9 }),
-    scarf: new THREE.MeshStandardMaterial({ color: 0x2e4a5e, roughness: 0.94 }),
+    scarf: new THREE.MeshStandardMaterial({ color: 0xdfd5c2, roughness: 0.92 }),
   };
   for (const [key, color] of Object.entries(palette)) materials[key]?.color.set(color);
   function box(parent, size, position, material) {
@@ -31,81 +36,92 @@ export function createStudent({ palette = {}, style = {} } = {}) {
   }
   const body = new THREE.Group();
   group.add(body);
-  box(body, [0.39, 0.51, 0.23], [0, 1.15, 0], materials.shirt);
-  if (outfit === 'panjabi' || outfit === 'kurta' || outfit === 'salwar') {
-    // Extended kurta / panjabi / kameez hem skirt over trousers/salwar
-    box(body, [0.40, 0.26, 0.24], [0, 0.80, 0], materials.shirt);
-  } else if (outfit === 'abaya') {
-    // Full modest abaya drape covering hips & legs
-    box(body, [0.43, 0.62, 0.26], [0, 0.62, 0], materials.shirt);
-    box(body, [0.40, 0.16, 0.25], [0, 0.89, 0], materials.shirt);
+  // Natural slim-normal torso proportions (width 0.35m, depth 0.20m)
+  const isAbaya = outfit === 'abaya';
+  const isModest = outfit === 'modest';
+  if (isAbaya) {
+    box(body, [0.35, 0.50, 0.21], [0, 1.17, 0], materials.shirt);
+    box(body, [0.38, 0.58, 0.23], [0, 0.64, 0], materials.shirt);
+    box(body, [0.36, 0.16, 0.22], [0, 0.90, 0], materials.shirt);
+  } else if (isModest) {
+    box(body, [0.34, 0.48, 0.20], [0, 1.18, 0], materials.shirt);
+    box(body, [0.37, 0.26, 0.22], [0, 0.85, 0], materials.shirt);
   } else {
-    box(body, [0.36, 0.17, 0.23], [0, 0.82, 0], materials.navy);
+    // Normal everyday university shirt / polo / t-shirt (waist-length hem!)
+    box(body, [0.35, tucked ? 0.44 : 0.51, 0.20], [0, tucked ? 1.19 : 1.155, 0], materials.shirt);
+    box(body, [0.33, tucked ? 0.18 : 0.13, 0.195], [0, tucked ? 0.88 : 0.855, 0], materials.navy);
+    if (tucked) {
+      box(body, [0.34, 0.04, 0.202], [0, 0.96, 0], materials.belt);
+    }
+    // Subtle collar trim for collared shirt/polo variants
+    if (outfit === 'shirt' || outfit === 'polo') {
+      box(body, [0.16, 0.036, 0.155], [0, 1.425, -0.002], materials.shirt);
+    }
   }
-  if (outfit === 'salwar') {
-    // Modest dupatta scarf draped cleanly across shoulders & front chest (clear of bag straps)
-    box(body, [0.42, 0.08, 0.26], [0, 1.385, 0.006], materials.scarf);
-    box(body, [0.08, 0.36, 0.028], [-0.115, 1.16, -0.148], materials.scarf);
-    box(body, [0.08, 0.36, 0.028], [0.115, 1.16, -0.148], materials.scarf);
-  }
-  box(body, [0.11, 0.09, 0.11], [0, 1.435, 0], materials.skin);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.167, 10, 8), materials.skin);
-  head.position.set(0, 1.579, -0.012);
-  head.scale.set(0.91, 1, 0.94);
+  box(body, [0.095, 0.09, 0.095], [0, 1.455, 0], materials.skin);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.118, 10, 8), materials.skin);
+  head.position.set(0, 1.595, -0.004);
+  head.scale.set(0.86, 1.0, 0.94);
   head.castShadow = true;
   body.add(head);
   let hair;
   if (headwear === 'hijab') {
-    // Modest hijab wrapping crown, back, and sides cleanly while leaving the face/eyes open (-Z is front!)
-    hair = new THREE.Mesh(new THREE.SphereGeometry(0.180, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.56), materials.scarf);
-    hair.position.set(0, 1.592, 0.024);
-    hair.scale.set(0.98, 1.02, 1.02);
+    // Clean hijab dome tilted back (+Z) so front face/eyes (-Z) stay 100% open & unclipped
+    hair = new THREE.Mesh(new THREE.SphereGeometry(0.130, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.50), materials.scarf);
+    hair.position.set(0, 1.612, 0.022);
+    hair.rotation.x = 0.52;
+    hair.scale.set(0.95, 1.02, 1.04);
     hair.castShadow = true;
     body.add(hair);
-    box(body, [0.36, 0.16, 0.24], [0, 1.44, 0.042], materials.scarf);
+    // Soft neck wrap tucked beneath chin
+    box(body, [0.18, 0.08, 0.16], [0, 1.472, 0.012], materials.scarf);
   } else if (headwear === 'topi') {
-    hair = new THREE.Mesh(new THREE.SphereGeometry(0.175, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.42), materials.cap);
-    hair.position.set(0, 1.592, -0.010);
-    hair.scale.set(0.95, 1.0, 0.98);
+    hair = new THREE.Mesh(new THREE.SphereGeometry(0.123, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.42), materials.cap);
+    hair.position.set(0, 1.610, -0.004);
+    hair.scale.set(0.90, 1.0, 0.98);
     hair.castShadow = true;
     body.add(hair);
   } else {
-    hair = new THREE.Mesh(new THREE.SphereGeometry(0.171, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.48), materials.hair);
+    hair = new THREE.Mesh(new THREE.SphereGeometry(0.122, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.48), materials.hair);
     hair.position.copy(head.position);
-    hair.scale.set(0.94, 1, 0.97);
+    hair.scale.set(0.90, 1.0, 0.97);
     hair.castShadow = true;
     body.add(hair);
   }
-  box(body, [0.045, 0.027, 0.018], [-0.055, 1.6, -0.161], materials.eye);
-  box(body, [0.045, 0.027, 0.018], [0.055, 1.6, -0.161], materials.eye);
-  box(body, [0.052, 0.056, 0.05], [0, 1.565, -0.169], materials.skin);
+  box(body, [0.028, 0.016, 0.012], [-0.038, 1.608, -0.109], materials.eye);
+  box(body, [0.028, 0.016, 0.012], [0.038, 1.608, -0.109], materials.eye);
+  box(body, [0.026, 0.042, 0.030], [0, 1.578, -0.115], materials.skin);
   if (hasBag) {
-    box(body, [0.31, 0.4, 0.165], [0, 1.15, 0.202], materials.bag);
-    for (const side of [-1, 1]) box(body, [0.045, 0.42, 0.025], [side * 0.127, 1.17, -0.132], materials.bag);
+    box(body, [0.27, 0.36, 0.135], [0, 1.175, 0.168], materials.bag);
+    for (const side of [-1, 1]) {
+      box(body, [0.032, 0.36, 0.018], [side * 0.105, 1.21, -0.108], materials.bag);
+      box(body, [0.032, 0.022, 0.22], [side * 0.105, 1.408, 0.002], materials.bag);
+    }
   }
-  const longSleeve = outfit === 'panjabi' || outfit === 'abaya' || outfit === 'salwar';
+  const longSleeve = isAbaya || isModest || Boolean(style.longSleeve);
   const arms = [], legs = [], knees = [];
   for (const side of [-1, 1]) {
     const arm = new THREE.Group();
-    arm.position.set(side * 0.255, 1.355, 0);
+    arm.position.set(side * 0.242, 1.355, 0);
     body.add(arm);
     if (longSleeve) {
-      box(arm, [0.14, 0.48, 0.18], [0, -0.225, 0], materials.shirt);
+      box(arm, [0.104, 0.48, 0.114], [0, -0.225, 0], materials.shirt);
     } else {
-      box(arm, [0.14, 0.235, 0.19], [0, -0.102, 0], materials.shirt);
-      box(arm, [0.105, 0.28, 0.11], [0, -0.34, 0], materials.skin);
+      box(arm, [0.108, 0.22, 0.120], [0, -0.098, 0], materials.shirt);
+      box(arm, [0.084, 0.28, 0.090], [0, -0.335, 0], materials.skin);
     }
-    box(arm, [0.11, 0.12, 0.1], [0, -0.52, 0], materials.skin);
+    box(arm, [0.074, 0.10, 0.070], [0, -0.52, 0], materials.skin);
     arms.push(arm);
     const leg = new THREE.Group();
-    leg.position.set(side * 0.105, 0.77, 0);
+    leg.position.set(side * 0.092, 0.80, 0);
     body.add(leg);
-    box(leg, [0.16, 0.34, 0.195], [0, -0.17, 0], outfit === 'abaya' ? materials.shirt : materials.navy);
+    box(leg, [0.132, 0.36, 0.142], [0, -0.18, 0], isAbaya ? materials.shirt : materials.navy);
     const knee = new THREE.Group();
-    knee.position.y = -0.34;
+    knee.position.y = -0.36;
     leg.add(knee);
-    box(knee, [0.145, 0.31, 0.17], [0, -0.155, 0], outfit === 'abaya' ? materials.shirt : materials.navy);
-    box(knee, [0.17, 0.12, 0.27], [0, -0.37, -0.04], materials.shoes);
+    box(knee, [0.116, 0.35, 0.124], [0, -0.175, 0], isAbaya ? materials.shirt : materials.navy);
+    box(knee, [0.120, 0.062, 0.225], [0, -0.386, -0.038], materials.shoes);
+    box(knee, [0.124, 0.024, 0.232], [0, -0.428, -0.038], materials.sole);
     legs.push(leg);
     knees.push(knee);
   }

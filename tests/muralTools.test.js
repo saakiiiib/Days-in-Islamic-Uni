@@ -159,7 +159,7 @@ test('Step 3 tool switching (1/2/3), sockets, clips, and driving/sleep guards', 
     assert.equal(h.mission.hero.hammerHolder.parent.name, 'Weapon_Socket');
     assert.equal(h.mission.hero.currentClip, 'HammerIdle');
 
-    // Switch to breaker: Weapon_Socket, BreakerHold paused at t=0 when idle, unpaused when using.
+    // Switch to breaker: Weapon_Socket, BreakerHold state when idle/using.
     assert.equal(h.mission.selectTool('breaker'), true);
     assert.equal(h.mission.hero.breakerSocketName, 'Weapon_Socket');
     assert.equal(h.mission.hero.breakerHolder.parent.name, 'Weapon_Socket');
@@ -167,13 +167,12 @@ test('Step 3 tool switching (1/2/3), sockets, clips, and driving/sleep guards', 
     assert.equal(h.mission.hero.breakerHolder.visible, true);
     assert.equal(h.mission.hero.sprayHolder.visible, false);
     assert.equal(h.mission.hero.currentClip, 'BreakerHold');
-    assert.equal(h.mission.hero.actions.BreakerHold.paused, true);
-    assert.equal(h.mission.hero.actions.BreakerHold.time, 0);
+    assert.equal(h.mission.hero.isUsingTool, false);
 
     h.mission.setUsing(true);
-    assert.equal(h.mission.hero.actions.BreakerHold.paused, false);
+    assert.equal(h.mission.hero.isUsingTool, true);
     h.mission.setUsing(false);
-    assert.equal(h.mission.hero.actions.BreakerHold.paused, true);
+    assert.equal(h.mission.hero.isUsingTool, false);
 
     // Moving with breaker uses HammerWalk / HammerRun.
     h.player.speed = 1.4;

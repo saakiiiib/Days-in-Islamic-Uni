@@ -307,8 +307,20 @@ test('3. hard cap enforced nearest-first and phone/touch preset is strictly lowe
   });
 });
 
-test('4. lazy load defers request until first near entry, falls back while loading and on failure', async (t) => {
-  assert.equal(resolveRiggedPedestrianUrl('/campus/'), '/campus/assets/models/student-hero.glb');
+test('4. default procedural LOD performs zero GLB fetches; custom loadTemplate defers load and handles failures', async (t) => {
+  assert.equal(resolveRiggedPedestrianUrl('/campus/'), '');
+
+  // Verify default procedural mode loads immediately with zero external fetch and builds shirt-and-pants students.
+  const procLod = new RiggedPedestrianLod({ touch: false });
+  t.after(() => procLod.dispose());
+  assert.equal(procLod.status, 'loaded');
+  assert.equal(procLod.loadCalls, 0);
+  const viewer0 = new THREE.Vector3(0, 0, 0);
+  const nearStudent = makeAgent(0, 5, 0, { speed: 1.2 });
+  procLod.update(1 / 60, [nearStudent], { viewer: viewer0 });
+  assert.equal(procLod.activeCount, 1);
+  assert.equal(procLod.loadCalls, 0);
+  assert.equal(procLod.getRiggedInstance(0).procedural, true);
 
   // Verify zero load trigger at real Main Gate exterior spawn on both desktop and phone profiles.
   const realCrowd = new PedestrianSystem(map, queries, graph, { count: 30, render: false });

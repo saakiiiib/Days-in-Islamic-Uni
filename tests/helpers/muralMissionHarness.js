@@ -248,6 +248,36 @@ export function createHarness({
   camera.lookAt(MURAL_FRONT.x, 3.0, MURAL_FRONT.z);
   camera.updateMatrixWorld(true);
 
+  const playerGroup = new THREE.Group();
+  playerGroup.name = 'HujurStudent';
+  playerGroup.position.set(startPos.x, startPos.y, startPos.z);
+  playerGroup.visible = true;
+  const visual = new THREE.Group();
+  visual.scale.setScalar(0.81);
+  visual.rotation.y = Math.PI;
+  const torso = new THREE.Group();
+  const leftArmPivot = new THREE.Group(); // anatomical right hand (-X in +Z local)
+  const rightArmPivot = new THREE.Group();
+  const weaponSocket = new THREE.Object3D();
+  weaponSocket.name = 'Weapon_Socket';
+  leftArmPivot.add(weaponSocket);
+  const handRSocket = new THREE.Object3D();
+  handRSocket.name = 'Hand_R_Socket';
+  leftArmPivot.add(handRSocket);
+  torso.add(leftArmPivot, rightArmPivot);
+  visual.add(torso);
+  visual.userData.campusRig = {
+    kind: 'hujur',
+    torso,
+    leftArmPivot,
+    rightArmPivot,
+    weaponSocket,
+    handRSocket,
+    seated: false,
+  };
+  playerGroup.add(visual);
+  scene.add(playerGroup);
+
   let player = {
     position: new THREE.Vector3(startPos.x, startPos.y, startPos.z),
     velocity: new THREE.Vector3(0, 0, 0),
@@ -260,10 +290,7 @@ export function createHarness({
       end: new THREE.Vector3(startPos.x, startPos.y + 1.43, startPos.z),
       radius: 0.32,
     },
-    group: {
-      position: new THREE.Vector3(startPos.x, startPos.y, startPos.z),
-      visible: true,
-    },
+    group: playerGroup,
   };
 
   const calls = {
@@ -634,12 +661,6 @@ export function createHarness({
         loadJsonSafe: async () => (shouldFailAsset === 'shards' ? null : { count: totalShards, shards: [] }),
         loadTextureSafe: async () => (shouldFailAsset === 'seam' ? null : {}),
         loadRubbleSubChunksGltf: async () => null,
-        loadStudentHeroGltf: async () => {
-          calls.loadHero++;
-          if (throwOnHero) throw new Error('hero load failed');
-          if (!withHero || heroNull) return null;
-          return trackGltf(createMockHeroGlb());
-        },
         loadSledgehammerGltf: async () => {
           calls.loadHammer++;
           if (!withHero || hammerNull) return null;
