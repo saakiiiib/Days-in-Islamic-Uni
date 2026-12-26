@@ -15,6 +15,7 @@ import * as THREE from 'three';
 const PI = Math.PI;
 const cache = new Map();
 const SCARF_TEXTURES = new Map();
+const CLOTH_TEXTURES = new Map();
 const GEOMETRIES = new Map();
 const GEOMETRY_USERS = new WeakMap();
 const MATERIAL_ENTRIES = new WeakMap();
@@ -224,11 +225,12 @@ function createCurvedArcDrape(parent, material, {
 }
 
 /**
- * Procedural red/white houndstooth weave pattern with alternating diamonds for traditional keffiyeh.
+ * Procedural fine-weave white cotton fabric texture for thobe/panjabi shading.
+ * Uses only fillRect so minimal test canvas stubs work cleanly.
  */
-function patternedScarf(accent = '#b73332') {
-  const key = String(accent).toLowerCase();
-  if (SCARF_TEXTURES.has(key)) return SCARF_TEXTURES.get(key);
+function wovenCottonTexture(baseHex = '#ebe7dc') {
+  const key = String(baseHex).toLowerCase();
+  if (CLOTH_TEXTURES.has(key)) return CLOTH_TEXTURES.get(key);
   if (typeof document === 'undefined') return null;
 
   try {
@@ -238,27 +240,89 @@ function patternedScarf(accent = '#b73332') {
     const c = canvas.getContext('2d');
     if (!c) return null;
 
-    c.fillStyle = '#f4f0e7';
+    c.fillStyle = baseHex;
     c.fillRect(0, 0, 256, 256);
 
-    const step = 24;
-    c.strokeStyle = accent;
-    c.lineWidth = 5;
-
-    for (let n = -256; n < 512; n += step) {
-      c.beginPath(); c.moveTo(n, 0); c.lineTo(n + 256, 256); c.stroke();
-      c.beginPath(); c.moveTo(n, 256); c.lineTo(n + 256, 0); c.stroke();
+    // Subtle vertical woven drape variation + delicate cross-thread grain
+    for (let x = 0; x < 256; x += 4) {
+      const shade = (Math.sin(x * 0.25) * 0.5 + 0.5) * 0.045;
+      c.fillStyle = `rgba(110, 98, 82, ${shade.toFixed(3)})`;
+      c.fillRect(x, 0, 2, 256);
+    }
+    for (let y = 0; y < 256; y += 6) {
+      c.fillStyle = 'rgba(255, 252, 246, 0.06)';
+      c.fillRect(0, y, 256, 2);
     }
 
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat?.set?.(2, 2);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    CLOTH_TEXTURES.set(key, tex);
+    return tex;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Procedural red/white houndstooth weave pattern with traditional border stripes for keffiyeh.
+ */
+function patternedScarf(accent = '#b73332') {
+  const key = String(accent).toLowerCase();
+  if (SCARF_TEXTURES.has(key)) return SCARF_TEXTURES.get(key);
+  if (typeof document === 'undefined') return null;
+
+  try {
+    const size = 512;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const c = canvas.getContext('2d');
+    if (!c) return null;
+
+    c.fillStyle = '#f5f1e8';
+    c.fillRect(0, 0, size, size);
+
+    const step = 32;
+    // Fine background cross-hatch weave
+    c.strokeStyle = 'rgba(183, 51, 50, 0.22)';
+    c.lineWidth = 2;
+    for (let n = -size; n < size * 2; n += 16) {
+      c.beginPath(); c.moveTo(n, 0); c.lineTo(n + size, size); c.stroke();
+      c.beginPath(); c.moveTo(n, size); c.lineTo(n + size, 0); c.stroke();
+    }
+
+    // Crisp traditional red lattice diagonals
+    c.strokeStyle = accent;
+    c.lineWidth = 6;
+    for (let n = -size; n < size * 2; n += step) {
+      c.beginPath(); c.moveTo(n, 0); c.lineTo(n + size, size); c.stroke();
+      c.beginPath(); c.moveTo(n, size); c.lineTo(n + size, 0); c.stroke();
+    }
+
+    // Alternating woven houndstooth diamond tufts
     c.fillStyle = accent;
-    for (let y = 12; y < 256; y += 24) {
-      for (let x = 12; x < 256; x += 24) {
-        if (((x + y) / 24) % 2 < 1) {
-          c.fillRect(x - 3, y - 8, 6, 16);
-          c.fillRect(x - 8, y - 3, 16, 6);
+    for (let y = 16; y < size; y += step) {
+      for (let x = 16; x < size; x += step) {
+        if (((x + y) / step) % 2 < 1) {
+          c.fillRect(x - 4, y - 10, 8, 20);
+          c.fillRect(x - 10, y - 4, 20, 8);
+          c.fillStyle = '#7e1e1f';
+          c.fillRect(x - 3, y - 3, 6, 6);
+          c.fillStyle = accent;
         }
       }
     }
+
+    // Subtle traditional woven border bands near the bottom hem
+    c.fillStyle = '#8b2022';
+    c.fillRect(0, size - 44, size, 12);
+    c.fillStyle = '#f5f1e8';
+    c.fillRect(0, size - 32, size, 6);
+    c.fillStyle = accent;
+    c.fillRect(0, size - 26, size, 16);
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
@@ -287,19 +351,25 @@ function makeMaterials(type, opt) {
   }
 
   const tex = patternedScarf(opt.scarfColor);
+  const clothTex = type === 'hujur' ? wovenCottonTexture(opt.robeColor) : null;
+  const trimHex = type === 'hujur' ? 0xd9d2c0 : 0xd4cfbf;
   const m = {
-    robe: standard(opt.robeColor),
-    robeTrim: standard(0xd4cfbf, 0.78),
-    skin: standard(opt.skinColor, 0.92),
-    eyes: standard(0x282321),
-    eyeWhite: standard(0xefeadc),
-    beard: standard(opt.beardColor, 0.99),
-    shoes: standard(opt.shoeColor, 0.92),
+    robe: clothTex
+      ? new THREE.MeshStandardMaterial({ map: clothTex, color: 0xffffff, roughness: 0.90, metalness: 0 })
+      : standard(opt.robeColor, 0.88),
+    robeTrim: standard(trimHex, 0.78),
+    skin: standard(opt.skinColor, 0.84),
+    eyes: standard(0x1f1916, 0.35),
+    eyeWhite: standard(0xf3eee3, 0.45),
+    lips: standard(0x8e5642, 0.78),
+    beard: standard(opt.beardColor, 0.96),
+    shoes: standard(opt.shoeColor, 0.72),
+    sole: standard(0x3a2e22, 0.90),
     scarf: tex
-      ? new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95, side: THREE.DoubleSide })
-      : standard(opt.scarfColor, 0.95, THREE.DoubleSide),
-    agal: standard('#181819'),
-    shadow: standard(0x33302d),
+      ? new THREE.MeshStandardMaterial({ map: tex, roughness: 0.94, metalness: 0, side: THREE.DoubleSide })
+      : standard(opt.scarfColor, 0.94, THREE.DoubleSide),
+    agal: standard('#151517', 0.62),
+    shadow: standard(0xc8bfa8, 0.55),
   };
   const entry = { key, materials: m, references: 1 };
   cache.set(key, entry);
@@ -339,43 +409,53 @@ export function disposeCampusCharacter(group) {
 }
 
 function createRobe(body, m) {
-  // Smooth waist-to-hem draped panjabi/thobe curve with rounded shoulder yoke
+  // Tailored waist-to-hem draped thobe/jubbah profile with smooth rounded shoulders
   const profile = [
-    [0.0, 0.085],
-    [0.44, 0.085],
-    [0.52, 0.11],
-    [0.515, 0.22],
-    [0.495, 0.38],
-    [0.465, 0.58],
-    [0.425, 0.78],
-    [0.39, 0.96],
-    [0.378, 1.12],
-    [0.375, 1.26],
-    [0.355, 1.335],
-    [0.31, 1.385],
-    [0.23, 1.415],
-    [0.16, 1.422],
-    [0.0, 1.422],
+    [0.0, 0.125],
+    [0.425, 0.125],
+    [0.478, 0.145],
+    [0.492, 0.19],
+    [0.488, 0.30],
+    [0.468, 0.46],
+    [0.440, 0.63],
+    [0.405, 0.80],
+    [0.376, 0.96],
+    [0.368, 1.12],
+    [0.366, 1.24],
+    [0.352, 1.325],
+    [0.312, 1.385],
+    [0.236, 1.422],
+    [0.165, 1.434],
+    [0.0, 1.434],
   ];
-  const robe = mesh(createDrapedRobeGeometry(profile, { segments: 28, folds: 6, amplitude: 0.022, yStart: 0.095, yEnd: 1.0 }), m.robe, body);
+  const robe = mesh(createDrapedRobeGeometry(profile, { segments: 36, folds: 8, amplitude: 0.020, yStart: 0.135, yEnd: 1.02 }), m.robe, body);
 
-  // Sewn center placket hugging the chest & yoke exterior (+Z), plus collar trim and buttons
-  roundLine(body, m.robeTrim, [0, 1.412, 0.242], [0, 1.335, 0.362], 0.0075);
-  roundLine(body, m.robeTrim, [0, 1.335, 0.362], [0, 0.90, 0.408], 0.008);
-  roundLine(body, m.robeTrim, [-0.028, 1.33, 0.360], [-0.028, 0.91, 0.404], 0.0045);
-  roundLine(body, m.robeTrim, [0.028, 1.33, 0.360], [0.028, 0.91, 0.404], 0.0045);
-  for (const [y, z] of [[1.32, 0.368], [1.21, 0.384], [1.10, 0.388], [0.99, 0.398]]) {
-    ellipsoid(body, m.shadow, [0.011, 0.011, 0.006], [0, y, z], 8);
+  // Hem stitched trim band
+  const hemTrim = torus(body, m.robeTrim, 0.486, 0.010, 8, 36, [0, 0.165, 0]);
+  hemTrim.rotation.x = PI / 2;
+
+  // Tailored center placket hugging the chest exterior (+Z) with pearl buttons
+  roundLine(body, m.robeTrim, [0, 1.42, 0.246], [0, 1.335, 0.362], 0.009);
+  roundLine(body, m.robeTrim, [0, 1.335, 0.362], [0, 0.88, 0.398], 0.010);
+  roundLine(body, m.robeTrim, [-0.032, 1.33, 0.358], [-0.032, 0.89, 0.394], 0.0045);
+  roundLine(body, m.robeTrim, [0.032, 1.33, 0.358], [0.032, 0.89, 0.394], 0.0045);
+  for (const [y, z] of [[1.325, 0.368], [1.215, 0.376], [1.105, 0.380], [0.995, 0.386]]) {
+    ellipsoid(body, m.shadow, [0.012, 0.012, 0.006], [0, y, z], 8);
   }
 
-  const neck = cylinder(body, m.skin, 0.14, 0.148, 0.18, 14, [0, 1.47, 0]);
+  // Left chest pocket welt trim (authentic thobe tailoring)
+  roundLine(body, m.robeTrim, [0.135, 1.195, 0.346], [0.235, 1.195, 0.295], 0.0065);
+  roundLine(body, m.robeTrim, [0.135, 1.195, 0.346], [0.135, 1.085, 0.352], 0.004);
+  roundLine(body, m.robeTrim, [0.235, 1.195, 0.295], [0.235, 1.085, 0.300], 0.004);
+
+  const neck = cylinder(body, m.skin, 0.126, 0.136, 0.20, 18, [0, 1.485, 0]);
   neck.castShadow = false;
 
-  // Standing band collar with crisp trim edge
-  cylinder(body, m.robe, 0.168, 0.188, 0.082, 22, [0, 1.436, 0]);
-  const collarBase = torus(body, m.robe, 0.188, 0.024, 8, 22, [0, 1.404, 0]);
+  // Standing mandarin band collar with crisp trim edge
+  cylinder(body, m.robe, 0.156, 0.178, 0.088, 28, [0, 1.445, 0]);
+  const collarBase = torus(body, m.robe, 0.178, 0.024, 8, 28, [0, 1.412, 0]);
   collarBase.rotation.x = PI / 2;
-  const collarTrim = torus(body, m.robeTrim, 0.171, 0.013, 8, 22, [0, 1.474, 0]);
+  const collarTrim = torus(body, m.robeTrim, 0.159, 0.013, 8, 28, [0, 1.485, 0]);
   collarTrim.rotation.x = PI / 2;
 
   return robe;
@@ -384,107 +464,239 @@ function createRobe(body, m) {
 function makeSleeve(parent, material, skin, sign, config = {}) {
   const opts = typeof config === 'boolean' ? { long: config } : config;
   const long = opts.long ?? true;
-  const shoulderX = opts.shoulderX ?? 0.355;
-  const shoulderY = opts.shoulderY ?? 1.255;
+  const shoulderX = opts.shoulderX ?? 0.34;
+  const shoulderY = opts.shoulderY ?? 1.265;
   const cuffMat = opts.cuffMat ?? material;
 
   const shoulder = new THREE.Group();
   shoulder.position.set(sign * shoulderX, shoulderY, 0);
   parent.add(shoulder);
 
-  // Rounded shoulder cap blends upper arm organically into the torso yoke
-  ellipsoid(shoulder, material, [0.158, 0.135, 0.152], [sign * 0.012, -0.01, 0], 14);
+  // Smooth rounded shoulder cap flowing organically from the thobe yoke
+  ellipsoid(shoulder, material, [0.150, 0.136, 0.146], [sign * 0.016, -0.008, 0], 16);
 
   // Upper sleeve gently angled outward
-  const upper = cylinder(shoulder, material, 0.152, 0.124, 0.31, 14, [sign * 0.062, -0.16, 0]);
-  upper.rotation.z = sign * 0.18;
+  const upper = cylinder(shoulder, material, 0.142, 0.122, 0.31, 16, [sign * 0.056, -0.155, 0]);
+  upper.rotation.z = sign * 0.15;
 
-  // Soft rounded elbow joint avoids a harsh straight pipe silhouette
-  ellipsoid(shoulder, material, [0.122, 0.102, 0.122], [sign * 0.092, -0.305, 0.006], 12);
+  // Soft rounded elbow joint blends upper sleeve seamlessly into forearm with no step lip
+  ellipsoid(shoulder, material, [0.124, 0.118, 0.124], [sign * 0.082, -0.305, 0.008], 16);
 
   // Tapered forearm sleeve with subtle natural forward pitch
-  const forearmLen = long ? 0.32 : 0.23;
-  const forearmY = long ? -0.455 : -0.41;
-  const forearm = cylinder(shoulder, material, 0.12, 0.092, forearmLen, 14, [sign * 0.118, forearmY, 0.024]);
-  forearm.rotation.z = sign * 0.10;
-  forearm.rotation.x = -0.10;
+  const forearmLen = long ? 0.320 : 0.23;
+  const forearmY = long ? -0.452 : -0.41;
+  const forearm = cylinder(shoulder, material, 0.120, 0.090, forearmLen, 16, [sign * 0.106, forearmY, 0.024]);
+  forearm.rotation.z = sign * 0.085;
+  forearm.rotation.x = -0.09;
 
-  // Finished sleeve cuff rim
+  // Tailored sleeve cuff band with subtle trim seam
   const cuffY = long ? -0.598 : -0.51;
-  const cuff = cylinder(shoulder, cuffMat, 0.096, 0.094, 0.038, 14, [sign * 0.132, cuffY, 0.038]);
-  cuff.rotation.z = sign * 0.10;
-  cuff.rotation.x = -0.10;
+  const cuff = cylinder(shoulder, cuffMat, 0.094, 0.091, 0.044, 16, [sign * 0.120, cuffY, 0.039]);
+  cuff.rotation.z = sign * 0.085;
+  cuff.rotation.x = -0.09;
+  const wrist = cylinder(shoulder, skin, 0.062, 0.056, 0.048, 12, [sign * 0.125, long ? -0.631 : -0.54, 0.043]);
+  wrist.rotation.z = sign * 0.08;
+  wrist.rotation.x = -0.09;
 
-  // Sculpted hand emerging neatly past the cuff
-  ellipsoid(shoulder, skin, [0.08, 0.106, 0.07], [sign * 0.142, long ? -0.655 : -0.56, 0.046], 12);
+  // Sculpted hand + thumb emerging neatly past the wrist
+  const handY = long ? -0.674 : -0.58;
+  ellipsoid(shoulder, skin, [0.068, 0.092, 0.058], [sign * 0.130, handY, 0.048], 14);
+  ellipsoid(shoulder, skin, [0.030, 0.046, 0.028], [sign * 0.094, long ? -0.656 : -0.562, 0.085], 10);
+
+  // Real right-hand tool sockets (local +Z is character forward -> -X / sign=-1 is anatomical right hand,
+  // which aligns to the player's screen-right when camera trails behind the character facing -Z).
+  if (opts.attachToolSockets) {
+    const weaponSocket = new THREE.Object3D();
+    weaponSocket.name = 'Weapon_Socket';
+    weaponSocket.position.set(sign * 0.130, handY, 0.062);
+    shoulder.add(weaponSocket);
+
+    const handRSocket = new THREE.Object3D();
+    handRSocket.name = 'Hand_R_Socket';
+    handRSocket.position.set(sign * 0.130, handY, 0.062);
+    shoulder.add(handRSocket);
+
+    shoulder.userData.weaponSocket = weaponSocket;
+    shoulder.userData.handRSocket = handRSocket;
+  }
   return shoulder;
 }
 
-function makeFeet(group, shoeMat, skinMat, sign, sandal = true) {
+function makeFeet(group, shoeMat, skinMat, sign, sandal = true, soleMat = shoeMat) {
   const pivot = new THREE.Group();
-  pivot.position.set(sign * 0.21, 0.27, 0);
+  pivot.position.set(sign * 0.195, 0.27, 0);
   group.add(pivot);
 
-  ellipsoid(pivot, shoeMat, [0.165, 0.095, 0.265], [0, -0.182, 0.095], 14);
   if (sandal) {
-    ellipsoid(pivot, skinMat, [0.118, 0.053, 0.17], [0, -0.133, 0.105], 12);
-    ellipsoid(pivot, shoeMat, [0.133, 0.026, 0.09], [0, -0.1, 0.13], 12);
+    // Flat grounded sandal sole resting cleanly at world Y=0 (pivot y=0.27 -> sole bottom at -0.27)
+    const sole = cylinder(pivot, soleMat, 0.138, 0.142, 0.042, 16, [0, -0.249, 0.095]);
+    sole.scale.set(0.95, 1, 1.55);
+    // Warm leather footbed
+    const bed = cylinder(pivot, shoeMat, 0.126, 0.130, 0.022, 16, [0, -0.219, 0.092]);
+    bed.scale.set(0.93, 1, 1.48);
+    // Sculpted foot & ankle emerging below the thobe hem
+    cylinder(pivot, skinMat, 0.082, 0.092, 0.22, 12, [0, -0.09, 0.015]);
+    ellipsoid(pivot, skinMat, [0.104, 0.058, 0.175], [0, -0.172, 0.095], 14);
+    // Crossed leather sandal straps
+    ellipsoid(pivot, shoeMat, [0.118, 0.026, 0.068], [0, -0.142, 0.125], 12);
+    ellipsoid(pivot, shoeMat, [0.112, 0.024, 0.055], [0, -0.132, 0.045], 12);
+  } else {
+    const shoe = ellipsoid(pivot, shoeMat, [0.145, 0.085, 0.235], [0, -0.192, 0.092], 14);
+    shoe.position.y = -0.185;
   }
   return pivot;
 }
 
 function createFace(headGroup, mats) {
   const skin = mats.skin, eye = mats.eyes;
-  ellipsoid(headGroup, skin, [0.25, 0.315, 0.265], [0, 0.02, 0.01], 20);
+  // Slightly refined adult oval head silhouette (back extends to z = -0.238)
+  ellipsoid(headGroup, skin, [0.228, 0.292, 0.242], [0, 0.025, 0.008], 24);
+  // Subtle dark hair cap tucked neatly behind the ghutrah forehead edge (zero peeking at temples)
+  const underCap = mesh(
+    new THREE.SphereGeometry(0.228, 20, 14, 0, 2 * PI, 0, PI * 0.50),
+    mats.beard,
+    headGroup,
+    0, 0.082, -0.028
+  );
+  underCap.scale.set(0.96, 0.98, 0.98);
+
   for (const sign of [-1, 1]) {
-    ellipsoid(headGroup, skin, [0.063, 0.12, 0.055], [sign * 0.255, 0.01, -0.006], 12); // ear
-    ellipsoid(headGroup, mats.eyeWhite, [0.071, 0.032, 0.024], [sign * 0.116, 0.062, 0.245], 12);
-    ellipsoid(headGroup, eye, [0.024, 0.032, 0.016], [sign * 0.111, 0.061, 0.267], 12);
-    ellipsoid(headGroup, mats.beard, [0.078, 0.018, 0.021], [sign * 0.115, 0.128, 0.235], 12);
-    ellipsoid(headGroup, mats.beard, [0.085, 0.14, 0.047], [sign * 0.203, -0.205, 0.104], 12);
+    // Ears tucked neatly behind cheekbones
+    ellipsoid(headGroup, skin, [0.050, 0.096, 0.044], [sign * 0.224, 0.015, -0.008], 12);
+    // Expressive almond eyes + darker upper brow arches
+    ellipsoid(headGroup, mats.eyeWhite, [0.054, 0.024, 0.019], [sign * 0.094, 0.066, 0.224], 12);
+    ellipsoid(headGroup, eye, [0.023, 0.024, 0.015], [sign * 0.091, 0.065, 0.240], 12);
+    const brow = ellipsoid(headGroup, mats.beard, [0.064, 0.015, 0.018], [sign * 0.094, 0.118, 0.222], 12);
+    brow.rotation.z = sign * -0.08;
+    // Neat sideburns connecting cleanly down into the beard
+    ellipsoid(headGroup, mats.beard, [0.068, 0.132, 0.052], [sign * 0.178, -0.145, 0.092], 12);
   }
-  ellipsoid(headGroup, skin, [0.061, 0.097, 0.09], [0, -0.045, 0.26], 12); // nose
+  // Clean single sculpted nose bridge (dignified natural silhouette)
+  const nose = ellipsoid(headGroup, skin, [0.036, 0.068, 0.046], [0, -0.022, 0.238], 14);
+  nose.rotation.x = -0.18;
+  // Subtle warm lower lip peeking beneath neat mustache
+  ellipsoid(headGroup, mats.lips, [0.048, 0.016, 0.022], [0, -0.138, 0.236], 10);
 
-  // Rounded chin beard
-  ellipsoid(headGroup, mats.beard, [0.23, 0.17, 0.16], [0, -0.245, 0.138], 16);
-  const beardPoint = mesh(new THREE.ConeGeometry(0.178, 0.29, 16), mats.beard, headGroup, 0, -0.405, 0.125);
-  beardPoint.rotation.z = PI;
+  // Full yet neatly rounded trimmed beard (smooth contoured ellipsoid wrap, no sharp cone)
+  ellipsoid(headGroup, mats.beard, [0.212, 0.172, 0.170], [0, -0.200, 0.095], 20);
+  ellipsoid(headGroup, mats.beard, [0.166, 0.138, 0.140], [0, -0.298, 0.105], 18);
+  ellipsoid(headGroup, mats.beard, [0.106, 0.084, 0.092], [0, -0.356, 0.102], 14);
 
+  // Neat parted curved mustache
   for (const sign of [-1, 1]) {
-    ellipsoid(headGroup, mats.beard, [0.098, 0.037, 0.027], [sign * 0.073, -0.139, 0.26], 12);
+    const stache = ellipsoid(headGroup, mats.beard, [0.074, 0.023, 0.024], [sign * 0.054, -0.108, 0.238], 12);
+    stache.rotation.z = sign * -0.16;
   }
 }
 
-function createScarf(headGroup, mats) {
-  // Top head wrap + softly curved draped cloth panels
-  const cap = mesh(new THREE.SphereGeometry(0.298, 24, 14, 0, 2 * PI, 0, PI * 0.53), mats.scarf, headGroup, 0, 0.20, -0.025);
-  cap.scale.set(1.14, 0.86, 1.12);
+/**
+ * Builds one continuous parametric draped ghutrah/keffiyeh cloth covering crown,
+ * back of head, temples, and flaring softly over the shoulders & upper back.
+ * Guarantees >6cm clearance behind the skull (z <= -0.31 vs head back z = -0.234)
+ * so ZERO skin ever pokes through from any camera angle or walk pose.
+ */
+function createContinuousGhutrah(headGroup, mat) {
+  const uSegs = 40;
+  const vSegs = 22;
+  const positions = [];
+  const uvs = [];
+  const indices = [];
 
+  for (let iv = 0; iv <= vSegs; iv++) {
+    const v = iv / vSegs; // 0 = crown apex, 1 = lower draped hem over back/shoulders
+    for (let iu = 0; iu <= uSegs; iu++) {
+      const u = iu / uSegs;
+      // Angle sweeps around the head from right-front temple (+faceEdge) -> back (PI) -> left-front (-faceEdge)
+      // At crown (v < 0.30) it closes full 360 deg around the forehead!
+      const faceOpen = Math.max(0, Math.min(1, (v - 0.24) / 0.16));
+      const openHalf = faceOpen * 0.88; // front face opening half-angle (~50 deg each side)
+      const angle = (openHalf) + u * (2 * PI - 2 * openHalf); // 0 = +Z front, PI = -Z back
+
+      let y;
+      let rx;
+      let rz;
+      let centerZ = -0.025;
+      if (v <= 0.36) {
+        // Crown dome cleanly arching over head top (y=0.365) down to temple/forehead brow (y=0.14)
+        const t = v / 0.36;
+        const phi = t * (PI * 0.48);
+        rx = 0.015 + Math.sin(phi) * 0.285;
+        rz = 0.015 + Math.sin(phi) * 0.300;
+        y = 0.370 - (1 - Math.cos(phi)) * 0.215;
+      } else {
+        // Draped skirt sweeping past occiput (z <= -0.325!) and flaring cleanly over shoulders/upper back
+        const t = (v - 0.36) / 0.64;
+        const backWeight = (1 - Math.cos(angle)) * 0.5; // 0 near front, 1 at center back
+        // Slight outward flare over shoulders/back with soft cloth bell curve
+        const flare = Math.pow(t, 1.15);
+        rx = 0.298 + flare * (0.14 + 0.04 * (1 - backWeight));
+        rz = 0.312 + flare * (0.10 + 0.06 * backWeight);
+        centerZ = -0.032 - flare * 0.055;
+        // Back falls lower down shoulder blades; sides sweep forward down upper chest
+        const maxDrop = 0.72 + backWeight * 0.22;
+        y = 0.165 - t * maxDrop;
+        // Sculpted natural vertical fabric ripples increasing toward hem
+        const ripple = Math.sin(angle * 7.0) * 0.014 * flare + Math.cos(angle * 11.0 + 0.4) * 0.006 * flare;
+        rx += ripple;
+        rz += ripple;
+      }
+
+      // Soften front brow lip curve downward slightly at temples, never blocking eyes
+      const x = Math.sin(angle) * rx;
+      const z = centerZ + Math.cos(angle) * rz;
+
+      positions.push(x, y, z);
+      uvs.push(u * 2.1, 1.0 - v * 1.15);
+    }
+  }
+
+  const stride = uSegs + 1;
+  for (let iv = 0; iv < vSegs; iv++) {
+    for (let iu = 0; iu < uSegs; iu++) {
+      const a = iv * stride + iu;
+      const b = a + 1;
+      const c = a + stride + 1;
+      const d = a + stride;
+      indices.push(a, d, c, a, c, b);
+    }
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return mesh(geometry, mat, headGroup);
+}
+
+function createScarf(headGroup, mats) {
+  // Seamless continuous hood wrapping crown, occiput, temples, and flaring over shoulders & upper back
+  createContinuousGhutrah(headGroup, mats.scarf);
+
+  // Subtle folded front cheek-frame drapes resting cleanly clear of the shoulder cap & chest
   for (const sign of [-1, 1]) {
     addCurvedPanel(headGroup, mats.scarf,
-      [[sign * 0.235, 0.22, -0.08], [sign * 0.33, 0.16, -0.18],
-       [sign * 0.43, -0.65, -0.20], [sign * 0.25, -0.69, 0.08]],
-      [0, 0, 1, 1],
-      { uSegs: 5, vSegs: 8, curveOut: 0.032, ripple: 0.01 });
-    addCurvedPanel(headGroup, mats.scarf,
-      [[sign * 0.23, 0.13, -0.20], [sign * 0.31, 0.08, -0.26],
-       [sign * 0.30, -0.65, -0.28], [sign * 0.21, -0.53, -0.19]],
-      [0, 0, 1, 1],
-      { uSegs: 4, vSegs: 6, curveOut: -0.022, ripple: 0.008 });
+      [[sign * 0.228, 0.16, 0.135], [sign * 0.295, 0.145, 0.02],
+       [sign * 0.345, -0.44, 0.06], [sign * 0.208, -0.48, 0.185]],
+      [0, 0, 0.55, 0.85],
+      { uSegs: 6, vSegs: 8, curveOut: 0.042, ripple: 0.010 });
   }
 
-  addCurvedPanel(headGroup, mats.scarf,
-    [[-0.28, 0.16, -0.20], [0.28, 0.16, -0.20],
-     [0.37, -0.77, -0.27], [-0.37, -0.77, -0.27]],
-    [0, 0, 1, 1.7],
-    { uSegs: 8, vSegs: 8, curveOut: -0.042, ripple: 0.012 });
+  // Twin traditional black braided agal cords seated snugly on the crown with slight authentic tilt
+  const agalGroup = new THREE.Group();
+  agalGroup.position.set(0, 0.285, -0.025);
+  agalGroup.rotation.x = -0.07;
+  headGroup.add(agalGroup);
 
-  // Twin agal rings around the crown
-  for (const height of [0.275, 0.317]) {
-    const ring = torus(headGroup, mats.agal, 0.285, 0.027, 7, 28, [0, height, -0.025]);
+  for (const [height, rad] of [[-0.018, 0.264], [0.022, 0.252]]) {
+    const ring = torus(agalGroup, mats.agal, rad, 0.025, 10, 32, [0, height, 0]);
     ring.rotation.x = PI / 2;
-    ring.scale.z = 0.91;
+    ring.scale.z = 1.02;
   }
+  // Rear agal knot & twin resting cords placed cleanly outside the back ghutrah slope
+  ellipsoid(agalGroup, mats.agal, [0.036, 0.038, 0.028], [0, 0.002, -0.272], 10);
+  roundLine(agalGroup, mats.agal, [-0.012, -0.01, -0.295], [-0.044, -0.22, -0.395], 0.009, 8);
+  roundLine(agalGroup, mats.agal, [0.012, -0.01, -0.295], [0.044, -0.22, -0.395], 0.009, 8);
 }
 
 function createSeatedUpperRobe(body, profile, mat, { yStart = 0.87, yEnd = 1.06 } = {}) {
@@ -542,6 +754,8 @@ function newRig(group, robe, headPivot, armL, armR, legL, legR, kind, materials,
     rightArmPivot: armR,
     leftLegPivot: legL,
     rightLegPivot: legR,
+    weaponSocket: armL.userData?.weaponSocket ?? armR.userData?.weaponSocket ?? null,
+    handRSocket: armL.userData?.handRSocket ?? armR.userData?.handRSocket ?? null,
     leftHipPivotSeated: seated.hips?.[0] ?? null,
     rightHipPivotSeated: seated.hips?.[1] ?? null,
     leftKneePivot: seated.knees?.[0] ?? null,
@@ -612,10 +826,10 @@ export function createHujurCharacter(options = {}) {
     [0.16, 1.422],
     [0.0, 1.422],
   ], mats.robe);
-  const leftArm = makeSleeve(body, mats.robe, mats.skin, -1, { cuffMat: mats.robeTrim });
+  const leftArm = makeSleeve(body, mats.robe, mats.skin, -1, { cuffMat: mats.robeTrim, attachToolSockets: true });
   const rightArm = makeSleeve(body, mats.robe, mats.skin, 1, { cuffMat: mats.robeTrim });
-  const leftLeg = makeFeet(group, mats.shoes, mats.skin, -1);
-  const rightLeg = makeFeet(group, mats.shoes, mats.skin, 1);
+  const leftLeg = makeFeet(group, mats.shoes, mats.skin, -1, true, mats.sole);
+  const rightLeg = makeFeet(group, mats.shoes, mats.skin, 1, true, mats.sole);
   const seatedLegs = makeSeatedLegs(group, mats.robe, mats.shoes, mats.skin, true);
 
   const headGroup = new THREE.Group();
@@ -704,7 +918,7 @@ export function createNiqabCharacter(options = {}) {
     foldAmp: 0.012,
   });
 
-  const armL = makeSleeve(body, m.robe, m.robe, -1, { shoulderX: 0.335, shoulderY: 1.265 });
+  const armL = makeSleeve(body, m.robe, m.robe, -1, { shoulderX: 0.335, shoulderY: 1.265, attachToolSockets: true });
   const armR = makeSleeve(body, m.robe, m.robe, 1, { shoulderX: 0.335, shoulderY: 1.265 });
   const legL = makeFeet(root, m.shoes, m.shoes, -1, false);
   const legR = makeFeet(root, m.shoes, m.shoes, 1, false);

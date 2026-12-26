@@ -91,7 +91,7 @@ test('Step 4 E board/exit priority works before tool unlock, hides player & hero
     assert.equal(h.player.group.visible, false);
     assert.equal(h.mission.hero.group.visible, false);
 
-    // Second tryInteract() exits excavator cleanly to cab side and restores hero visibility.
+    // Second tryInteract() exits excavator cleanly to cab side and restores Hujur + tool anchor visibility.
     const expectedExit = h.mission.excavator.getExitSpot();
     assert.equal(h.mission.tryInteract(), true);
     assert.equal(h.mission.isDrivingExcavator, false);
@@ -99,7 +99,7 @@ test('Step 4 E board/exit priority works before tool unlock, hides player & hero
     assert.ok(Math.abs(h.player.position.x - expectedExit.x) < 1e-6);
     assert.ok(Math.abs(h.player.position.z - expectedExit.z) < 1e-6);
     assert.equal(h.mission.hero.group.visible, true);
-    assert.equal(h.player.group.visible, false);
+    assert.equal(h.player.group.visible, true);
     assert.equal(h.calls.excavatorChanges.length, 2);
     assert.equal(h.calls.excavatorChanges[1].active, false);
     assert.equal(h.calls.excavatorChanges[1].meta.notify, true);

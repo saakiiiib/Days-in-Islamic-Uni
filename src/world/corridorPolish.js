@@ -480,13 +480,27 @@ export function isCorridorPointClear(x, z, mapData = null, queries = null, padM 
     return false;
   }
   const [lx, lz] = worldToGateLocal(x, z);
-  if (Math.abs(lx) < 14.5 && Math.abs(lz) < 6.8) return false;
-  if (lx > 1.8 && lx < 10.6 && Math.abs(lz) < 14.5) return false;
+  // Gate piers, plinths, and flanking front sidewalks
+  if (Math.abs(lx) < 16.5 + padM && Math.abs(lz) < 6.8 + padM) return false;
+  // Exterior Highway N704 flared asphalt plaza apron
+  if (lz >= 0 && lz <= 31.0 && Math.abs(lx) < 15.0 + lz * 0.58 + padM) return false;
+  // Interior flared asphalt road plaza, alpona mandala circle, curbs, and both sidewalks
+  if (lz <= 2.0 && lz >= -29.0) {
+    const flaredHalfW = 15.0 + Math.max(0, -lz) * 0.28 + padM;
+    if (Math.abs(lx) < flaredHalfW) return false;
+  }
+  // Keep Main Gate -> Diana Chattar central paved corridor & verges clear all the way to the mural apron
+  if (lz < -29.0 && lz > -48.0) {
+    const corridorHalfW = 14.5 + padM;
+    if (Math.abs(lx - 4.0) < corridorHalfW) return false;
+  }
+  // Explicit exclusion over the Alpona Mandala plaza circle inside the gate
+  if (Math.hypot(lx - 2.2, lz + 11.2) < 7.5 + padM) return false;
 
   // Preserve mural demolition footprint, tool table, and Beco excavator start zone
-  if (Math.hypot(x - MURAL_CENTER.x, z - MURAL_CENTER.z) < 9.5) return false;
-  if (Math.hypot(x - EXCAVATOR_START_POS.x, z - EXCAVATOR_START_POS.z) < 6.5) return false;
-  if (Math.hypot(x - TOOL_TABLE_POS.x, z - TOOL_TABLE_POS.z) < 3.4) return false;
+  if (Math.hypot(x - MURAL_CENTER.x, z - MURAL_CENTER.z) < 11.5) return false;
+  if (Math.hypot(x - EXCAVATOR_START_POS.x, z - EXCAVATOR_START_POS.z) < 7.0) return false;
+  if (Math.hypot(x - TOOL_TABLE_POS.x, z - TOOL_TABLE_POS.z) < 3.8) return false;
 
   return pointClearOfMapFeatures(x, z, mapData, queries, padM);
 }

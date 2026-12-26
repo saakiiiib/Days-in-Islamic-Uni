@@ -1167,9 +1167,18 @@ export function buildMonumentsPlaza(mapData = {}) {
   let elapsed = 0;
   let disposed = false;
   let zeroPointSuppressed = false;
+  const zeroPointOverlays = new Set();
+  function registerZeroPointOverlay(obj) {
+    if (!obj) return;
+    zeroPointOverlays.add(obj);
+    if (!disposed) obj.visible = !zeroPointSuppressed;
+  }
   function setZeroPointMuralSuppressed(suppressed) {
     zeroPointSuppressed = Boolean(suppressed);
-    if (!disposed) mural.group.visible = !zeroPointSuppressed;
+    if (!disposed) {
+      mural.group.visible = !zeroPointSuppressed;
+      for (const overlay of zeroPointOverlays) overlay.visible = !zeroPointSuppressed;
+    }
     return zeroPointSuppressed;
   }
 
@@ -1178,6 +1187,7 @@ export function buildMonumentsPlaza(mapData = {}) {
     placements: Object.freeze(placements),
     diagnostics,
     get zeroPointMuralSuppressed() { return zeroPointSuppressed; },
+    registerZeroPointOverlay,
     setZeroPointMuralSuppressed,
     update(dt) {
       if (disposed) return;

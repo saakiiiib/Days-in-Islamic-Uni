@@ -21,7 +21,7 @@ import {
 } from './helpers/muralMissionHarness.js';
 
 test('distance hysteresis: no load at Main Gate (58.7m), preload <52m, wake <42m, sleep >75m keeps mural visible and preserves broken state', async () => {
-  const h = createHarness();
+  const h = createHarness({ breakerNull: true, sprayNull: true });
   try {
     // Spawn at Main Gate (~58.7 m from mural): zero fetch, static mural stays visible.
     h.mission.update(PHYSICS_STEP);
@@ -145,13 +145,15 @@ test('swing() enforces awake, on-foot, 3.2m reach, 0.55s cooldown, elevation fal
   let fb = null;
   try {
     // Asleep swing does nothing.
-    asleep = createHarness();
+    asleep = createHarness({ breakerNull: true, sprayNull: true });
     assert.equal(asleep.mission.swing(), false);
 
     // Driving swing does nothing.
     driver = createHarness({
       startPos: { x: MURAL_FRONT.x + 1.5, y: 0, z: MURAL_FRONT.z },
       driving: true,
+      breakerNull: true,
+      sprayNull: true,
     });
     await driver.mission.load();
     assert.equal(driver.mission.isAwake, true);
@@ -159,7 +161,7 @@ test('swing() enforces awake, on-foot, 3.2m reach, 0.55s cooldown, elevation fal
     assert.equal(driver.calls.shatterAt.length, 0);
 
     // Out-of-reach (> 3.2 m) swing does nothing.
-    h = createHarness({ startPos: { x: MURAL_FRONT.x + SWING_REACH + 0.6, y: 0, z: MURAL_FRONT.z } });
+    h = createHarness({ startPos: { x: MURAL_FRONT.x + SWING_REACH + 0.6, y: 0, z: MURAL_FRONT.z }, breakerNull: true, sprayNull: true });
     await h.mission.load();
     h.unlockTools({ resetAudio: true });
     assert.equal(h.mission.swing(), false);
@@ -193,6 +195,8 @@ test('swing() enforces awake, on-foot, 3.2m reach, 0.55s cooldown, elevation fal
     // not from y = 0 ground (0 + 2.45 = 2.45 m < 2.50 m).
     fb = createHarness({
       startPos: { x: MURAL_FRONT.x + 1.8, y: 0.60, z: MURAL_FRONT.z },
+      breakerNull: true,
+      sprayNull: true,
       raycastImpl: (raycaster, maxDist) => {
         if (raycaster.ray.origin.y < 2.50) return null;
         const point = new THREE.Vector3(MURAL_FRONT.x, raycaster.ray.origin.y, MURAL_FRONT.z);
@@ -359,10 +363,10 @@ test('batchMuralStructure merges only visible meshes grouped by (material.uuid, 
   }
 });
 
-test('Step 2 lazy load: student-hero and sledgehammer are NOT requested at Main Gate spawn (58.7m) and load < 52m', async () => {
+test('Step 2 lazy load: sledgehammer is NOT requested at Main Gate spawn (58.7m) and loads < 52m with zero student-hero.glb load', async () => {
   const h = createHarness({ withHero: true });
   try {
-    // Main Gate spawn (~58.7 m): zero hero, hammer, or Rapier loads; campus player stays visible.
+    // Main Gate spawn (~58.7 m): zero hero, hammer, or Rapier loads; Hujur stays visible.
     h.mission.update(PHYSICS_STEP);
     assert.equal(h.calls.loadDeps, 0);
     assert.equal(h.calls.loadHero, 0);
@@ -370,11 +374,11 @@ test('Step 2 lazy load: student-hero and sledgehammer are NOT requested at Main 
     assert.equal(h.mission.hero === null, true);
     assert.equal(h.player.group.visible, true);
 
-    // Enter < 52 m preload band (still >= 42 m wake): loads hero & hammer but keeps hero hidden until awake.
+    // Enter < 52 m preload band (still >= 42 m wake): loads hammer onto Hujur Weapon_Socket with zero student-hero.glb fetch.
     h.movePlayer(MURAL_CENTER.x + 49, MURAL_CENTER.z);
     h.mission.update(PHYSICS_STEP);
     await h.mission.loadPromise;
-    assert.equal(h.calls.loadHero, 1);
+    assert.equal(h.calls.loadHero, 0);
     assert.equal(h.calls.loadHammer, 1);
     assert.ok(h.mission.hero);
     assert.equal(h.mission.hero.socketName, 'Weapon_Socket');
@@ -385,7 +389,7 @@ test('Step 2 lazy load: student-hero and sledgehammer are NOT requested at Main 
   }
 });
 
-test('Step 2 visual swap: hides Days player on foot <42m, syncs yaw+PI and locomotion clips, restores on sleep (>75m) or driving', async () => {
+test('Step 2 always-default Hujur: keeps upgraded Hujur visible <42m, syncs yaw+PI tool anchor and pose states, hides tools on sleep (>75m) or driving', async () => {
   const h = createHarness({
     startPos: { x: MURAL_CENTER.x + 25, y: 0, z: MURAL_CENTER.z },
     withHero: true,
@@ -396,12 +400,12 @@ test('Step 2 visual swap: hides Days player on foot <42m, syncs yaw+PI and locom
 
     assert.equal(h.mission.isAwake, true);
     assert.equal(h.mission.hero.group.visible, true);
-    assert.equal(h.player.group.visible, false);
+    assert.equal(h.player.group.visible, true);
     assert.ok(Math.abs(h.mission.hero.group.rotation.y - (0.75 + Math.PI)) < 1e-6);
     assert.equal(h.mission.activeTool, 'none');
     assert.equal(h.mission.hero.currentClip, 'Idle');
 
-    // Unlock tools to verify hammer-holding locomotion clips (<0.15 idle, 0.15..2.6 walk, >2.6 run).
+    // Unlock tools to verify hammer-holding locomotion states (<0.15 idle, 0.15..2.6 walk, >2.6 run).
     h.unlockTools();
     h.player.speed = 0.05;
     h.mission.update(0.05);
@@ -415,7 +419,7 @@ test('Step 2 visual swap: hides Days player on foot <42m, syncs yaw+PI and locom
     h.mission.update(0.05);
     assert.equal(h.mission.hero.currentClip, 'HammerRun');
 
-    // Boarding a vehicle while awake restores campus player, hides hero, and cancels any mid-swing.
+    // Boarding a vehicle while awake keeps campus player visible, hides tool rig, and cancels any mid-swing.
     h.player.speed = 0;
     h.mission.update(0.05);
     assert.equal(h.mission.swing(), true);
@@ -426,13 +430,13 @@ test('Step 2 visual swap: hides Days player on foot <42m, syncs yaw+PI and locom
     assert.equal(h.mission.hero.isSwinging, false);
     assert.equal(h.player.group.visible, true);
 
-    // Dismounting while still awake swaps back to hero.
+    // Dismounting while still awake re-enables tools on Hujur.
     h.simulation.session.driving = false;
     h.mission.update(0.05);
     assert.equal(h.mission.hero.group.visible, true);
-    assert.equal(h.player.group.visible, false);
+    assert.equal(h.player.group.visible, true);
 
-    // Walking > 75 m sleeps, restores campus player, hides hero, and keeps muralGroup visible.
+    // Walking > 75 m sleeps, hides tools, keeps Hujur visible, and keeps muralGroup visible.
     h.movePlayer(MURAL_CENTER.x + 80, MURAL_CENTER.z);
     h.mission.update(0.05);
     assert.equal(h.mission.isAwake, false);
@@ -511,10 +515,9 @@ test('Step 2 timed impact: swing defers shatterAt until t >= 0.47, applies local
   }
 });
 
-test('Step 2 graceful fallback: hero load failure keeps Days player visible and Step 1 swing; hammerNull keeps hero mounted', async () => {
+test('Step 2 graceful fallback: missing all tools keeps Hujur visible and Step 1 swing; hammerNull keeps hero tool rig mounted', async () => {
   for (const { expectHero, ...opts } of [
-    { withHero: true, heroNull: true, expectHero: false },
-    { withHero: true, throwOnHero: true, expectHero: false },
+    { withHero: false, breakerNull: true, sprayNull: true, expectHero: false },
     { withHero: true, hammerNull: true, expectHero: true },
   ]) {
     const h = createHarness({
@@ -529,7 +532,7 @@ test('Step 2 graceful fallback: hero load failure keeps Days player visible and 
       const ok = await h.mission.load();
       assert.equal(ok, true);
       assert.equal(h.calls.loadDeps, 1);
-      assert.equal(h.calls.loadHero, 1);
+      assert.equal(h.calls.loadHero, 0);
       assert.equal(h.calls.loadHammer, 1);
       assert.equal(h.mission.isLoaded, true);
       assert.equal(h.mission.isAwake, true);
@@ -546,13 +549,13 @@ test('Step 2 graceful fallback: hero load failure keeps Days player visible and 
         assert.equal(h.calls.shatterAt[0].forceScale, 1.45);
         assert.equal(h.calls.shatterAt[0].baseDamage, 260);
       } else {
-        // Step 3+ optional tools: hammerNull keeps hero mounted with breaker/spray intact.
+        // Optional tools: hammerNull keeps hero tool rig mounted with breaker/spray intact on Hujur.
         assert.equal(h.mission.hero !== null, true);
         assert.equal(h.mission.hero.hammerHolder === null, true);
         assert.equal(h.mission.hero.breakerHolder !== null, true);
         assert.equal(h.mission.hero.sprayHolder !== null, true);
         assert.equal(h.mission.hero.group.visible, true);
-        assert.equal(h.player.group.visible, false);
+        assert.equal(h.player.group.visible, true);
         h.unlockTools();
 
         // Timed hero swing path defers shatterAt until t >= 0.47 (0.60s / 1.2s = 0.50).
@@ -571,7 +574,7 @@ test('Step 2 graceful fallback: hero load failure keeps Days player visible and 
   }
 });
 
-test('Playtest Fix 1a: player.group stays hidden while hero is active after dismount/reset/orphan swap, and restores on sleep/driving', async () => {
+test('Playtest Fix 1a: active Hujur stays visible on foot after dismount/reset/swap, orphaned groups are cleaned up', async () => {
   const h = createHarness({
     startPos: { x: MURAL_CENTER.x + 25, y: 0, z: MURAL_CENTER.z },
     withHero: true,
@@ -581,12 +584,12 @@ test('Playtest Fix 1a: player.group stays hidden while hero is active after dism
     await h.mission.load();
     assert.equal(h.mission.isAwake, true);
     assert.equal(h.mission.hero.group.visible, true);
-    assert.equal(h.player.group.visible, false);
+    assert.equal(h.player.group.visible, true);
 
-    // Simulate van dismount / session.reset flipping player.group.visible back to true while hero is active.
-    h.player.group.visible = true;
+    // Active player.group stays visible on foot inside mural zone.
+    h.player.group.visible = false;
     h.mission.syncHeroVisibility();
-    assert.equal(h.player.group.visible, false);
+    assert.equal(h.player.group.visible, true);
     assert.equal(h.mission.hero.group.visible, true);
 
     // Simulate orphaned previous player group left in scene after setCharacterType swap.
@@ -596,29 +599,28 @@ test('Playtest Fix 1a: player.group stays hidden while hero is active after dism
     h.scene.add(oldGroup);
     h.player.group = oldGroup;
     h.mission.syncHeroVisibility();
-    assert.equal(oldGroup.visible, false);
-    oldGroup.visible = true;
+    assert.equal(oldGroup.visible, true);
     const replacementGroup = new THREE.Group();
     replacementGroup.name = 'NiqabStudent';
     replacementGroup.visible = true;
     h.scene.add(replacementGroup);
     h.player.group = replacementGroup;
     h.mission.syncHeroVisibility();
-    assert.equal(replacementGroup.visible, false);
+    assert.equal(replacementGroup.visible, true);
     assert.equal(oldGroup.visible, false);
     assert.equal(oldGroup.parent === null, true);
     assert.equal(h.mission.hero.group.visible, true);
 
-    // Driving a campus vehicle restores active player.group and hides hero.
+    // Driving a campus vehicle keeps active player.group visible and hides tool anchor.
     h.simulation.session.driving = true;
     h.mission.syncHeroVisibility();
     assert.equal(replacementGroup.visible, true);
     assert.equal(h.mission.hero.group.visible, false);
 
-    // Returning on foot hides player.group again; sleeping > 75 m restores it cleanly.
+    // Returning on foot keeps player.group visible and re-enables tools; sleeping > 75 m hides tools cleanly.
     h.simulation.session.driving = false;
     h.mission.syncHeroVisibility();
-    assert.equal(replacementGroup.visible, false);
+    assert.equal(replacementGroup.visible, true);
     assert.equal(h.mission.hero.group.visible, true);
 
     h.movePlayer(MURAL_CENTER.x + 80, MURAL_CENTER.z);
@@ -627,11 +629,11 @@ test('Playtest Fix 1a: player.group stays hidden while hero is active after dism
     assert.equal(replacementGroup.visible, true);
     assert.equal(h.mission.hero.group.visible, false);
 
-    // When hero === null (failed to load), Days player stays visible.
+    // When all tool GLBs fail to load, Hujur stays visible with zero hero tool rig.
     noHero = createHarness({
       startPos: { x: MURAL_CENTER.x + 25, y: 0, z: MURAL_CENTER.z },
-      withHero: true,
-      heroNull: true,
+      withHero: false,
+      withTools: false,
     });
     await noHero.mission.load();
     assert.equal(noHero.mission.hero === null, true);

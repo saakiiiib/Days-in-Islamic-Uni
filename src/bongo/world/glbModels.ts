@@ -340,10 +340,6 @@ export async function loadExcavatorGltf(): Promise<GLTF | null> {
   return loadGlbSafe('assets/models/beco-excavator.glb');
 }
 
-export async function loadStudentHeroGltf(): Promise<GLTF | null> {
-  return loadGlbSafe('assets/models/student-hero.glb');
-}
-
 export async function loadSledgehammerGltf(): Promise<GLTF | null> {
   return loadGlbSafe('assets/models/sledgehammer.glb');
 }
