@@ -61,6 +61,11 @@ const selectedSpawn = () => LANDMARK_SPAWNS[landing.spawnLocation?.value] ?? LAN
 const paint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 function progress(message, counts) { landing.progress(message, counts); }
 async function warmOpeningFrame() {
+  // Wait briefly for the realistic hero GLB so frame 1 renders without a swap.
+  if (player?.rig?.ready) {
+    await Promise.race([player.rig.ready, new Promise(r => setTimeout(r, 2500))]);
+    muralMission?.syncHeroVisibility?.();
+  }
   // Parallel shader compilation avoids the first Enter click paying for linking.
   await paint();
   if (renderer.compileAsync) await renderer.compileAsync(scene, camera);
@@ -474,6 +479,7 @@ async function initialize() {
       hudParent: $('app'),
       touch: device.touch,
       onToast: (message, duration) => hud?.toast?.(message, duration),
+      onCameraShake: (mag, dur) => chase?.shake?.(mag, dur),
       onExcavatorChange: (active, { notify = true } = {}) => {
         input?.clear?.();
         syncTouch();

@@ -27,8 +27,8 @@ export const MURAL_SLEEP_DIST = 75;
 export const SWING_COOLDOWN = 0.55;
 export const SWING_REACH = 2.5;
 export const HEAVY_SWING_CADENCE = 3;
-export const NORMAL_SHATTER_PARAMS = Object.freeze({ radiusM: 0.72, forceScale: 1.45, baseDamage: 260 });
-export const HEAVY_SHATTER_PARAMS = Object.freeze({ radiusM: 0.85, forceScale: 1.85, baseDamage: 340 });
+export const NORMAL_SHATTER_PARAMS = Object.freeze({ radiusM: 0.78, forceScale: 1.45, baseDamage: 62 });
+export const HEAVY_SHATTER_PARAMS = Object.freeze({ radiusM: 0.92, forceScale: 1.75, baseDamage: 320 });
 export const BREAKER_TICK_SEC = 0.14;
 export const BREAKER_SHATTER_PARAMS = Object.freeze({ radiusM: 0.48, forceScale: 1.15, baseDamage: 220 });
 export const SPRAY_TICK_SEC = 0.055;
@@ -108,8 +108,8 @@ const EXCAVATOR_TRACK_HALF_W = 2.98 * 0.5;
 const EXCAVATOR_TRACK_HALF_L = 4.45 * 0.5;
 const DEFAULT_CAPSULE_RADIUS = 0.32;
 const CENTER_NDC = new THREE.Vector2(0, 0);
-const MAX_OVERHEAD_REACH_Y = 2.45;
-const ELEVATION_PROBE_OFFSETS = Object.freeze([1.35, 1.75, 2.10, 2.45]);
+const MAX_OVERHEAD_REACH_Y = 2.85;
+const ELEVATION_PROBE_OFFSETS = Object.freeze([1.35, 1.75, 2.15, 2.55, 2.85]);
 const DAYS_PLAYER_NAMES = new Set(['Student', 'HujurStudent', 'NiqabStudent']);
 
 function getGroundHeightLocal(lx, lz) {
@@ -252,6 +252,7 @@ export function createMuralMission({
   perfPreset = null,
   onToast = null,
   onExcavatorChange = null,
+  onCameraShake = null,
   sprayColor = DEFAULT_SPRAY_COLOR,
 } = {}) {
   const requestedPreset = perfPreset ?? (touch ? 'phone' : 'desktop');
@@ -1234,33 +1235,60 @@ export function createMuralMission({
 
     raycaster.setFromCamera(CENTER_NDC, camera);
     const directHit = mural.raycastIntactBlock(raycaster, maxRayDist);
-    if (directHit && isWithinDirectReach(playerPos, directHit, maxReach)) {
+    const directInReach = Boolean(directHit && isWithinDirectReach(playerPos, directHit, maxReach));
+    if (directInReach) {
       return directHit;
     }
 
     // Third-person elevation fallback: Days' TravelCamera clamps pitch >= 0.1 rad looking down
-    // at targetHeight = 1.35 m, so from ground level the center ray passes below portraitBaseY
-    // (2.50 m). Only fall back when the player is facing the mural and within reach horizontally.
-    if (!playerPos || typeof camera.getWorldDirection !== 'function') return null;
-    if (directHit && directHit.point.y >= msPos.portraitBaseY - 0.05) return null;
+    // at targetHeight = 1.35 m, so from ground/Step-3/plinth the center ray passes below portraitBaseY
+    // (2.50 m). Probe forward at reachable overhead hammer heights up to player.y + 2.85 m.
+    if (!playerPos) return null;
 
-    camera.getWorldDirection(tmpForward);
-    const fLen = Math.hypot(tmpForward.x, tmpForward.z);
-    if (fLen < 1e-4) return null;
-    const dirX = tmpForward.x / fLen;
-    const dirZ = tmpForward.z / fLen;
+    let dirX = 0;
+    let dirZ = -1;
+    let haveDir = false;
+    if (typeof camera.getWorldDirection === 'function') {
+      camera.getWorldDirection(tmpForward);
+      const fLen = Math.hypot(tmpForward.x, tmpForward.z);
+      if (fLen >= 1e-4) {
+        dirX = tmpForward.x / fLen;
+        dirZ = tmpForward.z / fLen;
+        haveDir = true;
+      }
+    }
+    const playerObj = simulation?.entity ?? simulation?.player;
+    const pyaw = Number.isFinite(playerObj?.yaw) ? playerObj.yaw : null;
+    if (!haveDir && pyaw !== null) {
+      dirX = -Math.sin(pyaw);
+      dirZ = -Math.cos(pyaw);
+      haveDir = true;
+    }
+    if (!haveDir) return null;
 
     const toMuralX = muralFront.x - playerPos.x;
     const toMuralZ = muralFront.z - playerPos.z;
     const toMuralDist = Math.hypot(toMuralX, toMuralZ);
     if (toMuralDist > 1e-4) {
-      const align = (dirX * toMuralX + dirZ * toMuralZ) / toMuralDist;
-      if (align < 0.35) return null;
+      const camAlign = (dirX * toMuralX + dirZ * toMuralZ) / toMuralDist;
+      const pAlign = pyaw !== null
+        ? (-Math.sin(pyaw) * toMuralX - Math.cos(pyaw) * toMuralZ) / toMuralDist
+        : -1;
+      if (camAlign < 0.35) {
+        if (pAlign >= 0.50) {
+          dirX = -Math.sin(pyaw);
+          dirZ = -Math.cos(pyaw);
+        } else {
+          return null;
+        }
+      }
     }
 
     const maxProbeY = playerPos.y + MAX_OVERHEAD_REACH_Y;
+    if (maxProbeY < msPos.portraitBaseY) return null;
+
     for (const dy of ELEVATION_PROBE_OFFSETS) {
-      const ry = playerPos.y + dy;
+      const ry = Math.max(msPos.portraitBaseY + 0.04, Math.min(maxProbeY, playerPos.y + dy));
       if (ry < msPos.portraitBaseY || ry > maxProbeY + 1e-6) continue;
       tmpOrigin.set(playerPos.x, ry, playerPos.z);
       tmpDir.set(dirX, 0, dirZ);
@@ -1279,6 +1307,10 @@ export function createMuralMission({
     if (!hit) return false;
 
     const params = heavy ? HEAVY_SHATTER_PARAMS : NORMAL_SHATTER_PARAMS;
+    // Stamp crisp visible branching radial impact crack before shards disappear
+    if (hit.uv && typeof mural.addImpactCrack === 'function') {
+      mural.addImpactCrack(hit.uv, heavy ? 1.35 : 0.95, heavy);
+    }
     const res = mural.shatterAt(hit.point, params.radiusM, params.forceScale, params.baseDamage) ?? {
       broken: 0,
       collapsed: 0,
@@ -1289,18 +1321,22 @@ export function createMuralMission({
     const outNormal = mural.getOutNormal ? mural.getOutNormal() : tmpNormal;
     const heavyBoost = heavy ? 1.25 : 1.0;
 
+    onCameraShake?.(heavy ? 0.055 : 0.025, heavy ? 0.22 : 0.14);
+
     if (totalLost > 0) {
       sound?.playHammerHit?.(Math.min(1.4, (0.85 + totalLost * 0.04) * heavyBoost));
       sound?.playRubbleImpact?.((240 + totalLost * 40) * heavyBoost);
       if (totalLost >= 4 || heavy) sound?.playConcreteBreak?.(totalLost);
       vfx?.spawnShatterBurst?.(hit.point, outNormal, Math.min(2.4, (0.9 + totalLost * 0.09) * heavyBoost));
+      if (heavy) vfx?.spawnSparks?.(hit.point, outNormal, 8);
       const positions = res.impactPositions ?? [];
       for (let i = 0; i < Math.min(2, positions.length); i++) {
         vfx?.spawnShatterBurst?.(positions[i], outNormal, 0.65 * heavyBoost);
       }
     } else if ((res.cracked ?? 0) > 0) {
-      sound?.playHammerHit?.(0.65 * heavyBoost);
-      vfx?.spawnShatterBurst?.(hit.point, outNormal, 0.45 * heavyBoost);
+      sound?.playHammerHit?.(0.75 * heavyBoost);
+      vfx?.spawnShatterBurst?.(hit.point, outNormal, 0.58 * heavyBoost);
+      if (heavy) vfx?.spawnSparks?.(hit.point, outNormal, 6);
     } else {
       sound?.playHammerHit?.(0.55 * heavyBoost);
       vfx?.spawnGroundPuff?.(hit.point, 0.35 * heavyBoost);
@@ -1418,10 +1454,12 @@ export function createMuralMission({
     if (hero) {
       swingCount++;
       const heavy = swingCount % HEAVY_SWING_CADENCE === 0;
+      const aimHit = findMuralHit(SWING_REACH);
       swingCooldown = SWING_COOLDOWN;
       void sound?.unlockAndPreload?.();
       return hero.startSwing({
         heavy,
+        targetPoint: aimHit?.point ?? null,
         onImpact: () => applyHammerImpact(heavy),
       });
     }

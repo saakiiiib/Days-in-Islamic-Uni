@@ -1,4 +1,5 @@
 import { createHujurCharacter, createNiqabCharacter, animateCharacterWalk, disposeCampusCharacter } from './campusCharacters.js';
+import { loadHujurHeroRig } from './hujurHeroRig.js';
 import * as THREE from 'three';
 
 const RELEASED_RIGS = new WeakSet();
@@ -134,38 +135,73 @@ export function createCharacterRig(type = 'hujur', options = {}) {
     return createStudent(options);
   }
   const isNiqab = type === 'niqab';
-  const visual = isNiqab
+  const fallbackVisual = isNiqab
     ? createNiqabCharacter({ scale: 0.81, ...options })
     : createHujurCharacter({ scale: 0.81, ...options });
-  visual.rotation.y = Math.PI;
+  fallbackVisual.rotation.y = Math.PI;
 
   const group = new THREE.Group();
   group.name = isNiqab ? 'NiqabStudent' : 'HujurStudent';
-  group.add(visual);
+  group.add(fallbackVisual);
 
-  const rigData = visual.userData.campusRig;
-  const arms = [rigData.leftArmPivot, rigData.rightArmPivot];
-  const legs = [rigData.leftLegPivot, rigData.rightLegPivot];
-  const knees = [rigData.leftKneePivot ?? new THREE.Group(), rigData.rightKneePivot ?? new THREE.Group()];
-  const campusLegs = [rigData.leftHipPivotSeated ?? rigData.leftLegPivot, rigData.rightHipPivotSeated ?? rigData.rightLegPivot];
-  const body = rigData.torso;
-  const head = rigData.headPivot;
-
-  return {
+  const rigData = fallbackVisual.userData.campusRig;
+  const rigObj = {
     group,
-    body,
-    arms,
-    legs,
-    knees,
-    campusLegs,
+    body: rigData.torso,
+    arms: [rigData.leftArmPivot, rigData.rightArmPivot],
+    legs: [rigData.leftLegPivot, rigData.rightLegPivot],
+    knees: [rigData.leftKneePivot ?? new THREE.Group(), rigData.rightKneePivot ?? new THREE.Group()],
+    campusLegs: [rigData.leftHipPivotSeated ?? rigData.leftLegPivot, rigData.rightHipPivotSeated ?? rigData.rightLegPivot],
     isCampusRig: true,
-    setSeated: (seated) => rigData.setSeated?.(seated),
-    head,
-    hair: head,
-    visual,
+    isSkinnedHero: false,
+    skinnedHero: null,
+    ready: Promise.resolve(false),
+    setSeated: (seated) => (rigObj.skinnedHero ?? rigData).setSeated?.(seated),
+    head: rigData.headPivot,
+    hair: rigData.headPivot,
+    visual: fallbackVisual,
     characterType: type,
     pose: null,
+    _fallbackVisual: fallbackVisual,
+    _disposed: false,
   };
+
+  // Load the realistic CC0-based rigged 1.69 m Hujur GLB asynchronously for the player hero.
+  // Procedural fallback renders synchronously on frame 0 and is swapped out seamlessly once ready.
+  // Side-character NPCs and Niqab stay on their existing procedural helpers.
+  const useSkinnedGlb = !isNiqab && options.useSkinnedHero !== false && typeof window !== 'undefined' && typeof fetch !== 'undefined';
+  if (useSkinnedGlb) {
+    rigObj.ready = loadHujurHeroRig(options.heroGlbUrl).then((skinned) => {
+      if (!skinned) return false;
+      if (rigObj._disposed) {
+        skinned.dispose();
+        return false;
+      }
+      const wasSeated = Boolean(rigObj.visual?.userData?.campusRig?.seated);
+      skinned.root.rotation.y = Math.PI;
+      skinned.root.position.set(0, 0, 0);
+      group.add(skinned.root);
+      group.remove(fallbackVisual);
+      disposeCampusCharacter(fallbackVisual);
+
+      rigObj.visual = skinned.root;
+      rigObj._fallbackVisual = null;
+      rigObj.isSkinnedHero = true;
+      rigObj.skinnedHero = skinned;
+      rigObj.body = skinned.torso;
+      rigObj.arms = [skinned.leftArmPivot, skinned.rightArmPivot];
+      rigObj.legs = [skinned.leftLegPivot, skinned.rightLegPivot];
+      rigObj.knees = [skinned.leftKneePivot, skinned.rightKneePivot];
+      rigObj.campusLegs = [skinned.leftHipPivotSeated, skinned.rightHipPivotSeated];
+      rigObj.head = skinned.headPivot;
+      rigObj.hair = skinned.headPivot;
+      if (wasSeated) skinned.setSeated(true);
+      options.onHeroReady?.(rigObj);
+      return true;
+    }).catch(() => false);
+  }
+
+  return rigObj;
 }
 
 /** Dispose the resources owned by a rig; cached campus materials and primitive
@@ -173,8 +209,13 @@ export function createCharacterRig(type = 'hujur', options = {}) {
 export function disposeCharacterRig(rig) {
   if (!rig || RELEASED_RIGS.has(rig)) return;
   RELEASED_RIGS.add(rig);
-  if (rig.visual) disposeCampusCharacter(rig.visual);
-  else {
+  rig._disposed = true;
+  if (rig.skinnedHero) {
+    rig.skinnedHero.dispose();
+    rig.skinnedHero = null;
+  } else if (rig.visual) {
+    disposeCampusCharacter(rig.visual);
+  } else {
     const geometries = new Set(), materials = new Set();
     rig.group.traverse(object => {
       if (object.geometry) geometries.add(object.geometry);
@@ -186,6 +227,36 @@ export function disposeCharacterRig(rig) {
 }
 
 export function animateStudent(rig, state, time, dt = .01667) {
+  if (rig.isSkinnedHero && rig.skinnedHero) {
+    const delta = Math.max(0, Math.min(dt, .1));
+    rig.skinnedHero.update(delta, { ...state, time });
+    // Apply only lightweight whole-body tilt/bob for van jump-off / stumble / fall states
+    const ms = state.motionState;
+    const t = state.motionTime ?? 0;
+    if (ms === 'jumpOff') {
+      rig.visual.rotation.x = -0.25;
+      rig.visual.rotation.z = Math.sin(t * 12) * 0.08;
+      rig.visual.position.y = 0;
+    } else if (ms === 'stumble') {
+      rig.visual.rotation.x = -0.40 * Math.exp(-t * 3);
+      rig.visual.rotation.z = Math.sin(t * 16) * 0.14 * Math.exp(-t * 4);
+      rig.visual.position.y = -0.10 * Math.exp(-t * 4);
+    } else if (ms === 'fallen') {
+      rig.visual.rotation.x = -0.95;
+      rig.visual.rotation.z = 0.22;
+      rig.visual.position.y = -0.18;
+    } else if (ms === 'recover') {
+      const w = Math.max(0, 1 - t / 0.6);
+      rig.visual.rotation.x = -0.65 * w;
+      rig.visual.rotation.z = 0.15 * w;
+      rig.visual.position.y = -0.12 * w;
+    } else {
+      rig.visual.rotation.x = 0;
+      rig.visual.rotation.z = 0;
+      rig.visual.position.y = 0;
+    }
+    return;
+  }
   if (rig.isCampusRig) {
     rig.setSeated?.(false);
     for (const limb of rig.campusLegs ?? []) limb.rotation.set(0, 0, 0);

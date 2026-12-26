@@ -793,7 +793,8 @@ function newRig(group, robe, headPivot, armL, armR, legL, legR, kind, materials,
 /**
  * Creates the Islamic University Hujur scholar 3D character.
  * Coordinate convention: local +Z is forward; soles at ground Y=0.
- * Default scale 0.88 perfectly encloses a ~1.73m human in metre scale.
+ * Raw height is 2.06 m (ghutrah top); default scale 0.88 yields ~1.813 m
+ * (in-game createCharacterRig fallback scale 0.81 yields ~1.669 m).
  */
 export function createHujurCharacter(options = {}) {
   const opt = {
