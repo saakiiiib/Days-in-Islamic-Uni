@@ -8,10 +8,14 @@ export const HERO_RUN_MIN_SPEED = 2.6;
 export const HERO_SWING_FALLBACK_DURATION = 1.2;
 export const HERO_HEAVY_FALLBACK_DURATION = 1.5;
 
-const HAMMER_SCALE = 1.18;
-const BREAKER_SCALE = 1.16;
-const SPRAY_SCALE = 1.72;
+const HAMMER_SCALE_PROCEDURAL = 1.0;
+const HAMMER_SCALE_SKINNED = 1.0; // Real-world 1:1 metres (0.866 m shaft, 0.175 m forged head)
+const HAMMER_GRIP_R_OFFSET_Y = 0.130; // Matches Grip_R_Socket in rescaled sledgehammer.glb
+const BREAKER_SCALE = 1.08;
+const SPRAY_SCALE = 1.45;
 const VALID_TOOLS = new Set(['none', 'hammer', 'breaker', 'spray']);
+
+const _headWorldPos = new THREE.Vector3();
 
 function enableMeshShadows(objectRoot) {
   objectRoot.traverse((child) => {
@@ -28,9 +32,9 @@ function enableMeshShadows(objectRoot) {
   });
 }
 
-function getCampusScaleCompensation(playerGroup) {
-  if (!playerGroup) return 1;
-  // Find scaled visual child (createHujurCharacter/createNiqabCharacter use scale 0.81)
+function getCampusScaleCompensation(playerGroup, isSkinned) {
+  if (!playerGroup || isSkinned) return 1;
+  // Procedural fallback visual uses scale 0.81
   const rigObj = playerGroup.children?.find?.((c) => c?.userData?.campusRig);
   const s = rigObj?.scale?.x;
   if (Number.isFinite(s) && s > 0.1) return 1 / s;
@@ -43,9 +47,26 @@ function smoothstep01(t) {
 }
 
 /**
+ * Lead (left) hand grip position along the rescaled sledgehammer shaft (+Y from butt 0.0)
+ * as a function of normalized swing progress t in [0, 1].
+ * Matches baked Blender IK curve: choked-up during windup, slides down toward right fist on strike.
+ */
+export function hammerLeftGripSlideY(t, heavy = false) {
+  const cSl = 0.43;
+  const wSl = heavy ? 0.43 : 0.41;
+  const iSl = 0.295;
+  const fSl = 0.33;
+  if (t < 0.34) return THREE.MathUtils.lerp(cSl, wSl, smoothstep01(t / 0.34));
+  if (t < 0.47) return THREE.MathUtils.lerp(wSl, iSl, Math.pow((t - 0.34) / 0.13, 1.4));
+  if (t < 0.67) return THREE.MathUtils.lerp(iSl, fSl, smoothstep01((t - 0.47) / 0.20));
+  return THREE.MathUtils.lerp(fSl, cSl, smoothstep01((t - 0.67) / 0.33));
+}
+
+/**
  * Attaches mural demolition tools (sledgehammer, concrete breaker, spray can)
- * directly to the active campus hero's (upgraded Hujur) Weapon_Socket & Hand_R_Socket
- * and drives crisp procedural swing/breaker/spray animations with ZERO character swap.
+ * directly to the active campus hero's Weapon_Socket & Hand_R_Socket.
+ * Drives the realistic skinned GLB hero's 11-clip AnimationMixer + runtime two-hand shaft IK
+ * when present, falling back seamlessly to procedural pivot poses on the legacy rig.
  */
 export function createMuralHero({
   playerGroup = null,
@@ -55,7 +76,6 @@ export function createMuralHero({
   initialTool = 'none',
   sprayColor = '#dc2626',
 } = {}) {
-  // Lightweight non-visual state/transform anchor synced to player yaw+PI.
   const root = new THREE.Group();
   root.name = 'mural-hero-tool-anchor';
   root.visible = false;
@@ -64,23 +84,23 @@ export function createMuralHero({
   let weaponSocket = null;
   let handRSocket = null;
   let campusRig = null;
-  let rightArm = null; // anatomical right arm (leftArmPivot at -X in +Z local space -> screen right)
-  let leftArm = null;  // anatomical left arm (rightArmPivot at +X in +Z local space -> screen left)
+  let isSkinned = false;
+  let rightArm = null;
+  let leftArm = null;
   let torsoObj = null;
   let scaleComp = 1;
 
   let hammerHolder = null;
   let hammerInner = null;
+  let hammerHeadSocket = null;
   if (hammerGltf?.scene) {
     enableMeshShadows(hammerGltf.scene);
     hammerHolder = new THREE.Group();
     hammerHolder.name = 'mural-hero-sledgehammer';
     hammerInner = hammerGltf.scene;
-    // Handle runs along +Y (grip near y=0.10..0.24, head at y=0.74..0.83 facing ±Z).
-    // When arm hangs downward (-Y) and pitches forward (-X rot), rotating the shaft +PI*0.58
-    // aims the sledgehammer forward-up naturally in front of Hujur's fist.
-    hammerInner.position.set(0, -0.10, 0.02);
-    hammerHolder.rotation.set(Math.PI * 0.56, 0, 0);
+    hammerHeadSocket = hammerInner.getObjectByName?.('Hammer_Head_Socket') ?? null;
+    hammerInner.position.set(0, -HAMMER_GRIP_R_OFFSET_Y, 0);
+    hammerHolder.rotation.set(0, 0, 0);
     hammerHolder.add(hammerInner);
   }
 
@@ -91,8 +111,6 @@ export function createMuralHero({
     breakerHolder = new THREE.Group();
     breakerHolder.name = 'mural-hero-concrete-breaker';
     breakerInner = breakerGltf.scene;
-    // T-bar handle at y=0, chisel barrel extends along -Y; arm pitches -1.18 rad forward
-    // so the breaker aims straight forward at the mural with the chisel well above ground.
     breakerInner.position.set(0, 0.02, 0.02);
     breakerHolder.rotation.set(-0.08, 0, 0);
     breakerHolder.add(breakerInner);
@@ -106,7 +124,6 @@ export function createMuralHero({
     sprayHolder = new THREE.Group();
     sprayHolder.name = 'mural-hero-spray-can';
     sprayInner = sprayGltf.scene;
-    // Spray can body along +Y, orifice dot along +Z; counter-rotate against raised arm so can stays upright.
     sprayInner.traverse((child) => {
       if (child.isMesh && child.material?.isMeshStandardMaterial && /FatCap|Orifice|Nozzle/i.test(child.name)) {
         child.material.color?.set?.(sprayColor);
@@ -130,29 +147,40 @@ export function createMuralHero({
   let swingImpactT = HERO_IMPACT_T;
   let activeSwingClip = null;
   let activeOnImpact = null;
+  let activeTargetPoint = null;
   let hitstopRemaining = 0;
   let poseBlend = 0;
 
-  function applyToolScales() {
-    if (hammerInner) hammerInner.scale.setScalar(HAMMER_SCALE * scaleComp);
-    if (breakerInner) breakerInner.scale.setScalar(BREAKER_SCALE * scaleComp);
-    if (sprayInner) sprayInner.scale.setScalar(SPRAY_SCALE * scaleComp);
+  function applyToolScalesAndOffsets() {
+    if (hammerInner) {
+      const s = isSkinned ? HAMMER_SCALE_SKINNED : HAMMER_SCALE_PROCEDURAL;
+      hammerInner.scale.setScalar(s * scaleComp);
+      if (isSkinned) {
+        // Exact calibrated mount with Grip_R_Socket at Weapon_Socket origin
+        hammerInner.position.set(0, -HAMMER_GRIP_R_OFFSET_Y, 0);
+        hammerHolder.rotation.set(0, 0, 0);
+      } else {
+        hammerInner.position.set(0, -0.10, 0.02);
+        hammerHolder.rotation.set(Math.PI * 0.56, 0, 0);
+      }
+    }
+    if (breakerInner) breakerInner.scale.setScalar((isSkinned ? BREAKER_SCALE : 1.16) * scaleComp);
+    if (sprayInner) sprayInner.scale.setScalar((isSkinned ? SPRAY_SCALE : 1.72) * scaleComp);
   }
 
   function resolveSockets(targetGroup) {
     if (!targetGroup) {
-      return { weapon: null, handR: null, rig: null, rArm: null, lArm: null, torso: null };
+      return { weapon: null, handR: null, rig: null, rArm: null, lArm: null, torso: null, skinned: false };
     }
     const visualChild = targetGroup.children?.find?.((c) => c?.userData?.campusRig) ?? null;
     const rig = visualChild?.userData?.campusRig ?? targetGroup.userData?.campusRig ?? null;
+    const skinned = Boolean(rig?.isSkinnedHero);
     const weapon = rig?.weaponSocket ?? targetGroup.getObjectByName?.('Weapon_Socket') ?? null;
     const handR = rig?.handRSocket ?? targetGroup.getObjectByName?.('Hand_R_Socket') ?? null;
-    // In campusCharacters.js local +Z forward: leftArmPivot (sign=-1, -X) is anatomical right hand
-    // (player's right side when viewed from behind facing -Z).
     const rArm = rig?.leftArmPivot ?? null;
     const lArm = rig?.rightArmPivot ?? null;
     const torso = rig?.torso ?? null;
-    return { weapon, handR, rig, rArm, lArm, torso };
+    return { weapon, handR, rig, rArm, lArm, torso, skinned };
   }
 
   function mountHolder(holder, preferredSocket, fallbackSocket) {
@@ -169,22 +197,27 @@ export function createMuralHero({
     return null;
   }
 
-  function attachPlayer(nextPlayerGroup) {
-    if (nextPlayerGroup === attachedPlayerGroup) return Boolean(weaponSocket || handRSocket);
+  function attachPlayer(nextPlayerGroup, forceRebind = false) {
+    const resolved = resolveSockets(nextPlayerGroup ?? null);
+    const rigChanged = resolved.rig !== campusRig;
+    if (!forceRebind && nextPlayerGroup === attachedPlayerGroup && !rigChanged) {
+      return Boolean(weaponSocket || handRSocket);
+    }
     attachedPlayerGroup = nextPlayerGroup ?? null;
-    const resolved = resolveSockets(attachedPlayerGroup);
     weaponSocket = resolved.weapon;
     handRSocket = resolved.handR;
     campusRig = resolved.rig;
+    isSkinned = resolved.skinned;
     rightArm = resolved.rArm;
     leftArm = resolved.lArm;
     torsoObj = resolved.torso;
-    scaleComp = getCampusScaleCompensation(attachedPlayerGroup);
-    applyToolScales();
+    scaleComp = getCampusScaleCompensation(attachedPlayerGroup, isSkinned);
+    applyToolScalesAndOffsets();
 
     mountHolder(hammerHolder, weaponSocket, handRSocket);
     mountHolder(breakerHolder, weaponSocket, handRSocket);
     mountHolder(sprayHolder, handRSocket, weaponSocket);
+    if (isSkinned) campusRig.setToolState?.(activeTool, usingTool);
     syncToolMeshes();
     return Boolean(weaponSocket || handRSocket);
   }
@@ -220,7 +253,29 @@ export function createMuralHero({
     return idleClipForTool(activeTool);
   }
 
+  function applySkinnedOverlay(player) {
+    if (!isSkinned || !campusRig || !root.visible || campusRig.seated) return;
+    if (activeTool !== 'hammer' || !hammerInner) return;
+
+    const t = swingActive ? THREE.MathUtils.clamp(swingElapsed / Math.max(0.01, swingDuration), 0, 1) : 0;
+    // Slight clamped chest aim bias so hammer striking face visually meets hit.point on the wall
+    if (swingActive && activeTargetPoint && player?.position && t >= 0.28 && t <= 0.54) {
+      const shoulderY = player.position.y + 1.40;
+      const dx = activeTargetPoint.x - player.position.x;
+      const dz = activeTargetPoint.z - player.position.z;
+      const horiz = Math.max(0.35, Math.hypot(dx, dz));
+      const desiredPitch = Math.atan2(activeTargetPoint.y - (shoulderY + 0.35), horiz);
+      const blend = t < 0.47 ? smoothstep01((t - 0.28) / 0.19) : 1 - smoothstep01((t - 0.47) / 0.07);
+      campusRig.applyChestAimPitch?.(desiredPitch * 0.65, blend);
+    }
+
+    // Lock lead (left) hand straight onto the hammer shaft at exact slide Y (0 mm drift!)
+    const slideY = swingActive ? hammerLeftGripSlideY(t, swingHeavy) : 0.43;
+    campusRig.applyTwoHandHammerIK?.(hammerInner, slideY, 1.0);
+  }
+
   function applyProceduralPose(safeDt, speed) {
+    if (isSkinned) return;
     if (!rightArm || !leftArm || !root.visible || activeTool === 'none') {
       poseBlend = Math.max(0, poseBlend - safeDt * 10);
       return;
@@ -228,8 +283,7 @@ export function createMuralHero({
     if (campusRig?.seated) return;
 
     const moving = Math.min(1, Math.max(0, speed) / 3.0);
-    const targetBlend = 1;
-    poseBlend += (targetBlend - poseBlend) * (1 - Math.exp(-14 * Math.max(0.016, safeDt)));
+    poseBlend += (1 - poseBlend) * (1 - Math.exp(-14 * Math.max(0.016, safeDt)));
     const bob = Math.sin(animTime * (4.0 + moving * 6.5)) * (0.018 + moving * 0.045);
 
     if (activeTool === 'hammer') {
@@ -244,28 +298,24 @@ export function createMuralHero({
         let hammerRotX = Math.PI * 0.56;
 
         if (t < 0.34) {
-          // Crisp overhead windup
           const k = smoothstep01(t / 0.34);
           armX = THREE.MathUtils.lerp(carryX, windupX, k);
           torsoTwistY = THREE.MathUtils.lerp(0, swingHeavy ? -0.30 : -0.22, k);
           torsoLeanX = THREE.MathUtils.lerp(0, -0.10, k);
           hammerRotX = THREE.MathUtils.lerp(Math.PI * 0.56, Math.PI * 0.34, k);
         } else if (t < 0.50) {
-          // Explosive downward strike hitting t >= 0.47
           const k = Math.pow((t - 0.34) / 0.16, 1.5);
           armX = THREE.MathUtils.lerp(windupX, strikeX, k);
           torsoTwistY = THREE.MathUtils.lerp(swingHeavy ? -0.30 : -0.22, swingHeavy ? 0.28 : 0.18, k);
           torsoLeanX = THREE.MathUtils.lerp(-0.10, swingHeavy ? 0.24 : 0.14, k);
           hammerRotX = THREE.MathUtils.lerp(Math.PI * 0.34, Math.PI * 0.62, k);
         } else if (t < 0.66) {
-          // Brief heavy follow-through
           const k = smoothstep01((t - 0.50) / 0.16);
           armX = THREE.MathUtils.lerp(strikeX, strikeX + 0.12, k);
           torsoTwistY = THREE.MathUtils.lerp(swingHeavy ? 0.28 : 0.18, swingHeavy ? 0.22 : 0.14, k);
           torsoLeanX = THREE.MathUtils.lerp(swingHeavy ? 0.24 : 0.14, swingHeavy ? 0.16 : 0.08, k);
           hammerRotX = Math.PI * 0.62;
         } else {
-          // Smooth return to carry pose
           const k = smoothstep01((t - 0.66) / 0.34);
           armX = THREE.MathUtils.lerp(strikeX + 0.12, carryX, k);
           torsoTwistY = THREE.MathUtils.lerp(swingHeavy ? 0.22 : 0.14, 0, k);
@@ -273,24 +323,16 @@ export function createMuralHero({
           hammerRotX = THREE.MathUtils.lerp(Math.PI * 0.62, Math.PI * 0.56, k);
         }
 
-        // With rotation.order='XYZ', when X is rotated negatively past -PI/2 (overhead windup),
-        // positive +Z tilts the anatomical right arm outward (-X in local +Z), clear of Hujur's agal/scarf.
         rightArm.rotation.x = armX;
         rightArm.rotation.z = swingHeavy ? 0.24 : 0.30;
-        if (swingHeavy) {
-          leftArm.rotation.x = armX * 0.94;
-          leftArm.rotation.z = -0.22;
-        } else {
-          leftArm.rotation.x = 0.24 * (1 - Math.abs(torsoTwistY) * 2);
-          leftArm.rotation.z = 0.08;
-        }
+        leftArm.rotation.x = armX * (swingHeavy ? 0.96 : 0.88);
+        leftArm.rotation.z = swingHeavy ? -0.22 : -0.18;
         if (torsoObj) {
           torsoObj.rotation.y = torsoTwistY;
           torsoObj.rotation.x = torsoLeanX;
         }
         if (hammerHolder) hammerHolder.rotation.set(hammerRotX, 0, 0);
       } else {
-        // Natural carry pose while idle / walking / running
         rightArm.rotation.x = -0.78 + bob * 0.9;
         rightArm.rotation.z = -0.08;
         if (hammerHolder) hammerHolder.rotation.set(Math.PI * 0.56, 0, 0);
@@ -299,32 +341,23 @@ export function createMuralHero({
       if (breakerInner) breakerInner.position.set(0, 0.02, 0.02);
     } else if (activeTool === 'breaker') {
       const jitter = usingTool ? Math.sin(vibTime * 88) * 0.032 : 0;
-      const bodyLean = usingTool ? 0.09 : 0.04;
-      // Two-handed concrete-breaker grip angled forward with chisel well clear of ground
       rightArm.rotation.x = -1.24 + bob * 0.4 + jitter;
       rightArm.rotation.z = 0.16;
       leftArm.rotation.x = -1.20 + bob * 0.4 - jitter * 0.7;
       leftArm.rotation.z = -0.18;
       if (torsoObj) {
         torsoObj.rotation.y = 0;
-        torsoObj.rotation.x = bodyLean;
+        torsoObj.rotation.x = usingTool ? 0.09 : 0.04;
       }
-      if (breakerInner) {
-        breakerInner.position.set(0, 0.02 + (usingTool ? Math.sin(vibTime * 88) * 0.022 : 0), 0.02);
-      }
-      if (breakerHolder) {
-        breakerHolder.rotation.set(-0.14, 0, 0);
-      }
+      if (breakerInner) breakerInner.position.set(0, 0.02 + (usingTool ? Math.sin(vibTime * 88) * 0.022 : 0), 0.02);
+      if (breakerHolder) breakerHolder.rotation.set(-0.14, 0, 0);
     } else if (activeTool === 'spray') {
       const sweepZ = usingTool ? Math.sin(animTime * 4.5) * 0.16 : 0;
       const sweepX = usingTool ? Math.cos(animTime * 3.2) * 0.06 : 0;
-      // Right arm extended straight forward holding upright spray can aimed at mural
       rightArm.rotation.x = -1.36 + sweepX + bob * 0.35;
       rightArm.rotation.z = -0.06 + sweepZ;
       if (torsoObj) torsoObj.rotation.y = sweepZ * 0.3;
-      if (sprayHolder) {
-        sprayHolder.rotation.set(Math.PI * 0.42 - sweepX * 0.5, 0, 0);
-      }
+      if (sprayHolder) sprayHolder.rotation.set(Math.PI * 0.42 - sweepX * 0.5, 0, 0);
     }
   }
 
@@ -332,7 +365,7 @@ export function createMuralHero({
     if (!player?.position) return;
     root.position.set(player.position.x, player.position.y, player.position.z);
     root.rotation.set(0, (player.yaw ?? 0) + Math.PI, 0);
-    if (player.group && player.group !== attachedPlayerGroup) {
+    if (player.group) {
       attachPlayer(player.group);
     }
   }
@@ -346,7 +379,12 @@ export function createMuralHero({
       swingElapsed = 0;
       activeSwingClip = null;
       activeOnImpact = null;
+      activeTargetPoint = null;
       hitstopRemaining = 0;
+      if (isSkinned) {
+        campusRig?.setHitstop?.(false);
+        campusRig?.stopSwingClip?.();
+      }
     }
     usingTool = false;
     vibTime = 0;
@@ -354,6 +392,7 @@ export function createMuralHero({
     if (torsoObj) torsoObj.rotation.y = 0;
     activeTool = nextTool;
     currentClip = idleClipForTool(activeTool);
+    if (isSkinned) campusRig?.setToolState?.(activeTool, false);
     syncToolMeshes();
     return activeTool;
   }
@@ -364,6 +403,7 @@ export function createMuralHero({
       vibTime = 0;
       if (breakerInner) breakerInner.position.set(0, 0.02, 0.02);
     }
+    if (isSkinned) campusRig?.setToolState?.(activeTool, usingTool);
     if (!swingActive && activeTool !== 'hammer') {
       currentClip = resolveLocomotionClip(0);
     }
@@ -373,7 +413,7 @@ export function createMuralHero({
     for (const mat of sprayTintMats) mat.color?.set?.(hex);
   }
 
-  function startSwing({ heavy = false, onImpact = null } = {}) {
+  function startSwing({ heavy = false, targetPoint = null, onImpact = null } = {}) {
     if (swingActive) return false;
     const isHeavy = Boolean(heavy);
     const desired = isHeavy ? 'HammerHeavySmash' : 'HammerSwing';
@@ -386,8 +426,10 @@ export function createMuralHero({
     swingImpactT = HERO_IMPACT_T;
     activeSwingClip = desired;
     activeOnImpact = typeof onImpact === 'function' ? onImpact : null;
+    activeTargetPoint = targetPoint ? targetPoint.clone?.() ?? { ...targetPoint } : null;
     hitstopRemaining = 0;
     currentClip = desired;
+    if (isSkinned) campusRig?.startSwingClip?.(isHeavy, swingDuration);
     return true;
   }
 
@@ -398,9 +440,15 @@ export function createMuralHero({
     swingElapsed = 0;
     activeSwingClip = null;
     activeOnImpact = null;
+    activeTargetPoint = null;
     hitstopRemaining = 0;
     usingTool = false;
     vibTime = 0;
+    if (isSkinned) {
+      campusRig?.setHitstop?.(false);
+      campusRig?.stopSwingClip?.();
+      campusRig?.setToolState?.(activeTool, false);
+    }
     if (breakerInner) breakerInner.position.set(0, 0.02, 0.02);
     if (torsoObj) torsoObj.rotation.y = 0;
     currentClip = idleClipForTool(activeTool);
@@ -416,6 +464,13 @@ export function createMuralHero({
     syncToolMeshes();
   }
 
+  function getHammerHeadWorldPos(out = _headWorldPos) {
+    if (!hammerInner) return null;
+    hammerInner.updateMatrixWorld(true);
+    if (hammerHeadSocket) return hammerHeadSocket.getWorldPosition(out);
+    return out.set(0, 0.815, 0.088).applyMatrix4(hammerInner.matrixWorld);
+  }
+
   function update(dt, player) {
     const safeDt = Number.isFinite(dt) && dt > 0 ? dt : 0;
     if (!root.visible) return;
@@ -425,12 +480,14 @@ export function createMuralHero({
 
     animTime += safeDt;
 
-    // Local hitstop freezes ONLY the hero swing timer/pose, never campus simulation.
     if (hitstopRemaining > 0) {
       hitstopRemaining = Math.max(0, hitstopRemaining - safeDt);
+      if (isSkinned) campusRig?.setHitstop?.(hitstopRemaining > 0);
       applyProceduralPose(0, player?.speed ?? 0);
+      applySkinnedOverlay(player);
       return;
     }
+    if (isSkinned) campusRig?.setHitstop?.(false);
 
     if (swingActive) {
       swingElapsed += safeDt;
@@ -441,13 +498,20 @@ export function createMuralHero({
         const landed = Boolean(impactCb?.({ heavy: swingHeavy, t, clip: activeSwingClip }));
         if (landed) {
           hitstopRemaining = swingHeavy ? HERO_HITSTOP_HEAVY : HERO_HITSTOP_NORMAL;
+          if (isSkinned) campusRig?.setHitstop?.(true);
         }
       }
       applyProceduralPose(safeDt, player?.speed ?? 0);
+      applySkinnedOverlay(player);
       if (t >= 1.0) {
         swingActive = false;
         activeOnImpact = null;
         activeSwingClip = null;
+        activeTargetPoint = null;
+        if (isSkinned) {
+          campusRig?.setHitstop?.(false);
+          campusRig?.stopSwingClip?.();
+        }
         currentClip = resolveLocomotionClip(player?.speed ?? 0);
       }
     } else {
@@ -456,6 +520,7 @@ export function createMuralHero({
         vibTime += safeDt;
       }
       applyProceduralPose(safeDt, player?.speed ?? 0);
+      applySkinnedOverlay(player);
     }
   }
 
@@ -467,14 +532,13 @@ export function createMuralHero({
     weaponSocket = null;
     handRSocket = null;
     campusRig = null;
+    isSkinned = false;
     rightArm = null;
     leftArm = null;
     torsoObj = null;
   }
 
-  if (playerGroup) {
-    attachPlayer(playerGroup);
-  }
+  if (playerGroup) attachPlayer(playerGroup);
   syncToolMeshes();
 
   const twoHandSocketName = weaponSocket ? 'Weapon_Socket' : handRSocket ? 'Hand_R_Socket' : 'Weapon_Socket';
@@ -495,6 +559,8 @@ export function createMuralHero({
     setVisible,
     update,
     dispose,
+    getHammerHeadWorldPos,
+    get isSkinnedHero() { return isSkinned; },
     get socket() { return weaponSocket ?? handRSocket; },
     get socketName() { return weaponSocket ? 'Weapon_Socket' : handRSocket ? 'Hand_R_Socket' : twoHandSocketName; },
     get breakerSocketName() { return weaponSocket ? 'Weapon_Socket' : handRSocket ? 'Hand_R_Socket' : twoHandSocketName; },

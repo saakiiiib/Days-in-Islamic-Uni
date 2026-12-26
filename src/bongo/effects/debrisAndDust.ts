@@ -76,6 +76,13 @@ export class DebrisAndDustPool {
   private readonly dustState: DustParticle[] = [];
   private dustCursor = 0;
 
+  private readonly sparkPositions: Float32Array;
+  private readonly sparkVelocities: Float32Array;
+  private readonly sparkAges: Float32Array;
+  private readonly sparkLifes: Float32Array;
+  private readonly sparkPoints: THREE.Points;
+  private sparkCursor = 0;
+
   private readonly chipMesh: THREE.InstancedMesh;
   private readonly chipState: ChipParticle[] = [];
   private chipCursor = 0;
@@ -156,6 +163,31 @@ export class DebrisAndDustPool {
     this.chipMesh.instanceMatrix.needsUpdate = true;
     if (this.chipMesh.instanceColor) this.chipMesh.instanceColor.needsUpdate = true;
     scene.add(this.chipMesh);
+
+    // Tiny brief spark pool for steel-on-concrete heavy hammer strikes
+    const maxSparks = 24;
+    this.sparkPositions = new Float32Array(maxSparks * 3);
+    this.sparkVelocities = new Float32Array(maxSparks * 3);
+    this.sparkAges = new Float32Array(maxSparks);
+    this.sparkLifes = new Float32Array(maxSparks);
+    for (let i = 0; i < maxSparks; i++) {
+      this.sparkPositions[i * 3 + 1] = -9999;
+      this.sparkAges[i] = 1;
+      this.sparkLifes[i] = 0;
+    }
+    const sparkGeo = new THREE.BufferGeometry();
+    sparkGeo.setAttribute('position', new THREE.BufferAttribute(this.sparkPositions, 3));
+    const sparkMat = new THREE.PointsMaterial({
+      color: 0xffd27a,
+      size: 0.085,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.sparkPoints = new THREE.Points(sparkGeo, sparkMat);
+    this.sparkPoints.frustumCulled = false;
+    scene.add(this.sparkPoints);
   }
 
   /** Burst concrete dust clouds + angular micro-debris shards at an impact point */
@@ -293,6 +325,27 @@ export class DebrisAndDustPool {
     sprite.visible = true;
   }
 
+  /** Brief hot steel-on-concrete spark motes on heavy sledgehammer strikes */
+  spawnSparks(worldPoint: THREE.Vector3, normal: THREE.Vector3, count = 6): void {
+    const n = this.sparkLifes.length;
+    const bursts = Math.min(12, Math.max(2, Math.round(count)));
+    for (let i = 0; i < bursts; i++) {
+      const idx = this.sparkCursor;
+      this.sparkCursor = (this.sparkCursor + 1) % n;
+      const o = idx * 3;
+      this.sparkPositions[o] = worldPoint.x + (Math.random() - 0.5) * 0.08;
+      this.sparkPositions[o + 1] = worldPoint.y + (Math.random() - 0.5) * 0.08;
+      this.sparkPositions[o + 2] = worldPoint.z + (Math.random() - 0.5) * 0.08;
+      const spd = 2.6 + Math.random() * 4.2;
+      this.sparkVelocities[o] = normal.x * spd + (Math.random() - 0.5) * 3.8;
+      this.sparkVelocities[o + 1] = normal.y * spd + 0.8 + Math.random() * 2.8;
+      this.sparkVelocities[o + 2] = normal.z * spd + (Math.random() - 0.5) * 3.8;
+      this.sparkAges[idx] = 0;
+      this.sparkLifes[idx] = 0.14 + Math.random() * 0.16;
+    }
+    this.sparkPoints.geometry.getAttribute('position').needsUpdate = true;
+  }
+
   update(dt: number): void {
     // Update dust sprites
     for (let i = 0; i < this.dustState.length; i++) {
@@ -369,6 +422,26 @@ export class DebrisAndDustPool {
     if (chipsDirty) {
       this.chipMesh.instanceMatrix.needsUpdate = true;
     }
+
+    let sparksDirty = false;
+    for (let i = 0; i < this.sparkLifes.length; i++) {
+      if (this.sparkLifes[i] <= 0) continue;
+      sparksDirty = true;
+      this.sparkAges[i] += dt;
+      const o = i * 3;
+      if (this.sparkAges[i] >= this.sparkLifes[i]) {
+        this.sparkLifes[i] = 0;
+        this.sparkPositions[o + 1] = -9999;
+      } else {
+        this.sparkVelocities[o + 1] -= 14.0 * dt;
+        this.sparkPositions[o] += this.sparkVelocities[o] * dt;
+        this.sparkPositions[o + 1] += this.sparkVelocities[o + 1] * dt;
+        this.sparkPositions[o + 2] += this.sparkVelocities[o + 2] * dt;
+      }
+    }
+    if (sparksDirty) {
+      this.sparkPoints.geometry.getAttribute('position').needsUpdate = true;
+    }
   }
 
   clear(): void {
@@ -382,5 +455,10 @@ export class DebrisAndDustPool {
       this.chipMesh.setMatrixAt(i, zeroMat);
     }
     this.chipMesh.instanceMatrix.needsUpdate = true;
+    for (let i = 0; i < this.sparkLifes.length; i++) {
+      this.sparkLifes[i] = 0;
+      this.sparkPositions[i * 3 + 1] = -9999;
+    }
+    this.sparkPoints.geometry.getAttribute('position').needsUpdate = true;
   }
 }
