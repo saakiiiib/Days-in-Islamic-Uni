@@ -1,10 +1,29 @@
 import * as THREE from 'three';
 import { createStudent, animateStudent } from '../player/character.js';
 
-const SHIRTS = [0xeab85e, 0x2b6b55, 0xb44b42, 0xf4ede2, 0x35688f, 0x638e69, 0x8c4b6e, 0x498f99, 0xd9823b, 0x506575, 0xc7ad7b, 0x785642, 0x3e7769, 0xa85659, 0x6e527d, 0xded5be];
-const SKINS = [0x8c5535, 0x9e653f, 0xb4794e, 0xc48c62, 0x7a472c, 0xd09c73];
-const TROUSERS = [0x253238, 0x3e454c, 0x1e2d3d, 0x4a433d, 0x2b382d, 0xd8ceba];
-const BAGS = [0x425e57, 0x6f5845, 0x324759, 0x7c4f38, 0x4b4f54, 0x826d42];
+const SHIRTS = [
+  0x7ba4c7, 0xedeae2, 0x4f6647, 0x7d303c, 0x284361, 0x67856d,
+  0x767c84, 0xbc9143, 0x5c7d6d, 0x344a63, 0x9b5a42, 0xd4d9df,
+  0x3c6368, 0x844c5e, 0x4a5568, 0x87997a, 0x2c3847, 0xa86c52,
+];
+const SKINS = [0x97603c, 0xa66f48, 0xb9825a, 0xc58e67, 0x8e5938, 0xc89068];
+const TROUSERS = [0x222e42, 0x34383f, 0x9c8b6e, 0x355070, 0x6b6f75, 0x23252a, 0x48523d, 0x283a50, 0xbcb19b];
+const BAGS = [0x3b424c, 0x6f5841, 0x243447, 0x6b323a, 0x4b5c43, 0x25282e, 0x52453b];
+const HAIR = [0x141210, 0x1a1512, 0x221a14, 0x18171a, 0x2a231d];
+const CAPS = [0xf2ece0, 0xded4be, 0x2d4a3e, 0x2b3340];
+const SCARVES = [0xdfd5c2, 0x8d5e63, 0x4b6345, 0x2e4a5e, 0x6b3a55, 0x1e2024, 0x9e8b76, 0x236b6f];
+const CROWD_STYLES = [
+  { outfit: 'shirt',  headwear: 'hair',  hasBag: true,  tucked: false, longSleeve: false },
+  { outfit: 'shirt',  headwear: 'hair',  hasBag: false, tucked: true,  longSleeve: true  },
+  { outfit: 'polo',   headwear: 'hair',  hasBag: true,  tucked: false, longSleeve: false },
+  { outfit: 'modest', headwear: 'hijab', hasBag: true,  tucked: false, longSleeve: true  },
+  { outfit: 'tshirt', headwear: 'hair',  hasBag: false, tucked: false, longSleeve: false },
+  { outfit: 'polo',   headwear: 'hair',  hasBag: false, tucked: true,  longSleeve: false },
+  { outfit: 'shirt',  headwear: 'hair',  hasBag: true,  tucked: false, longSleeve: true  },
+  { outfit: 'abaya',  headwear: 'hijab', hasBag: false, tucked: false, longSleeve: true  },
+  { outfit: 'tshirt', headwear: 'hair',  hasBag: true,  tucked: false, longSleeve: false },
+  { outfit: 'shirt',  headwear: 'hair',  hasBag: false, tucked: true,  longSleeve: false },
+];
 
 /** Animated rigs are drawn as three instanced primitive batches. */
 export class CrowdRenderer {
@@ -16,7 +35,22 @@ export class CrowdRenderer {
     this.material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .9 });
     this.slots = { box: [], head: [], hair: [] }; this.batches = {};
     agents.forEach((agent, index) => {
-      const rig = createStudent({ palette: { shirt: SHIRTS[index % SHIRTS.length], skin: SKINS[index % SKINS.length], navy: TROUSERS[index % TROUSERS.length], bag: BAGS[index % BAGS.length] } });
+      const style = CROWD_STYLES[index % CROWD_STYLES.length];
+      const shirt = style.outfit === 'abaya'
+        ? [0x1c1d22, 0x2d2430, 0x24302c, 0x3b2c2a][index % 4]
+        : SHIRTS[(index * 7 + 3) % SHIRTS.length];
+      const rig = createStudent({
+        style,
+        palette: {
+          shirt,
+          skin: SKINS[(index * 5 + 1) % SKINS.length],
+          navy: TROUSERS[(index * 3 + 2) % TROUSERS.length],
+          bag: BAGS[(index * 5 + 3) % BAGS.length],
+          hair: HAIR[index % HAIR.length],
+          cap: CAPS[index % CAPS.length],
+          scarf: style.outfit === 'abaya' ? shirt : SCARVES[(index * 3 + 1) % SCARVES.length],
+        },
+      });
       rig.group.scale.setScalar(.95 + (index % 4) * .025); agent.rig = rig;
       rig.group.traverse(mesh => {
         if (!mesh.isMesh) return;
@@ -96,6 +130,7 @@ export class CrowdRenderer {
         isVisible: agent => Boolean(agent.rig?.renderActive),
         getRenderState: agent => ({
           renderYaw: agent.rig?.renderYaw ?? agent.yaw,
+          lookYawOffset: agent.rig?.lookAngle ?? 0,
           reactionBlend: agent.rig?.reactionBlend ?? 0,
           reactionState: agent.reactionState,
           reactionTime: agent.reactionTime,

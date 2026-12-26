@@ -162,10 +162,12 @@ test('1. far pedestrian stays instanced; near pedestrian switches to skeleton-cl
   assert.equal(lod.isRigged(farB.id), false);
   assert.equal(lod.group.children.length, 2);
 
-  // Two near agents were omitted from instanced batches; two far agents remain instanced (count=2 boxes*parts).
-  const totalSlotsPerAgent = crowd.group.children.map(b => b.instanceMatrix.count / 4);
+  // Two near agents were omitted from instanced batches; two far agents remain instanced.
+  const farSlotsByType = ['box', 'head', 'hair'].map(
+    type => crowd.renderer.slots[type].filter(slot => slot.agent === farA || slot.agent === farB).length
+  );
   crowd.group.children.forEach((batch, i) => {
-    assert.equal(batch.count, totalSlotsPerAgent[i] * 2);
+    assert.equal(batch.count, farSlotsByType[i]);
   });
 
   // Skeleton-aware cloning: distinct Skeleton & Bones per pedestrian, shared geometry/material/texture.
@@ -305,8 +307,20 @@ test('3. hard cap enforced nearest-first and phone/touch preset is strictly lowe
   });
 });
 
-test('4. lazy load defers request until first near entry, falls back while loading and on failure', async (t) => {
-  assert.equal(resolveRiggedPedestrianUrl('/campus/'), '/campus/assets/models/student-hero.glb');
+test('4. default procedural LOD performs zero GLB fetches; custom loadTemplate defers load and handles failures', async (t) => {
+  assert.equal(resolveRiggedPedestrianUrl('/campus/'), '');
+
+  // Verify default procedural mode loads immediately with zero external fetch and builds shirt-and-pants students.
+  const procLod = new RiggedPedestrianLod({ touch: false });
+  t.after(() => procLod.dispose());
+  assert.equal(procLod.status, 'loaded');
+  assert.equal(procLod.loadCalls, 0);
+  const viewer0 = new THREE.Vector3(0, 0, 0);
+  const nearStudent = makeAgent(0, 5, 0, { speed: 1.2 });
+  procLod.update(1 / 60, [nearStudent], { viewer: viewer0 });
+  assert.equal(procLod.activeCount, 1);
+  assert.equal(procLod.loadCalls, 0);
+  assert.equal(procLod.getRiggedInstance(0).procedural, true);
 
   // Verify zero load trigger at real Main Gate exterior spawn on both desktop and phone profiles.
   const realCrowd = new PedestrianSystem(map, queries, graph, { count: 30, render: false });

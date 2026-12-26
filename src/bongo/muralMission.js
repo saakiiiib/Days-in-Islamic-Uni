@@ -451,6 +451,10 @@ export function createMuralMission({
   function setStaticMuralVisible(visible) {
     const staticMural = scene?.getObjectByName?.(STATIC_MURAL_NAME);
     if (staticMural) staticMural.visible = visible;
+    const legacyAnchor = scene?.getObjectByName?.('zero-point-mural-anchor');
+    if (legacyAnchor) legacyAnchor.visible = visible;
+    const legacyDecal = scene?.getObjectByName?.('zero-point-mural-decal');
+    if (legacyDecal) legacyDecal.visible = visible;
   }
 
   function getIntactFraction() {
@@ -691,27 +695,27 @@ export function createMuralMission({
       return;
     }
 
-    const wantHero = Boolean(hero && loaded && awake && !drivingVan);
-    if (wantHero) {
+    // Keep the upgraded Hujur (active player.group) visible 100% of the time on foot —
+    // never swap to a separate student-hero.glb model.
+    if (playerGroup) {
+      playerGroup.visible = true;
+      playerHiddenByHero = false;
+      hero?.attachPlayer?.(playerGroup);
+    }
+    hideOrphanedPlayerGroups(playerGroup);
+
+    const wantHeroTools = Boolean(hero && loaded && awake && !drivingVan);
+    if (wantHeroTools) {
       if (!hero.group.visible) {
         hero.setVisible(true);
         hero.syncTransform(simulation?.player);
       }
-      if (playerGroup) {
-        playerGroup.visible = false;
-        playerHiddenByHero = true;
-      }
-      hideOrphanedPlayerGroups(playerGroup);
     } else {
       if (hero && (hero.group.visible || hero.isSwinging || hero.isUsingTool)) {
         hero.setVisible(false);
       }
       if (usingTool) {
         usingTool = false;
-      }
-      if (playerHiddenByHero) {
-        if (playerGroup) playerGroup.visible = true;
-        playerHiddenByHero = false;
       }
     }
     lastPlayerGroup = playerGroup;
@@ -795,6 +799,7 @@ export function createMuralMission({
     muralGroup.visible = false;
     if (hero) {
       hero.setVisible(false);
+      hero.dispose?.();
       if (hero.group.parent && scene?.remove) scene.remove(hero.group);
       hero = null;
     }
@@ -1017,7 +1022,6 @@ export function createMuralMission({
         shardsManifest,
         seamTex,
         subChunksGltf,
-        heroGltf,
         hammerGltf,
         breakerGltf,
         sprayGltf,
@@ -1029,7 +1033,6 @@ export function createMuralMission({
         glbModels.loadJsonSafe?.('assets/models/mural-shards.json'),
         glbModels.loadTextureSafe?.('assets/models/mural-seam-cracks.png'),
         safeCall(() => glbModels.loadRubbleSubChunksGltf?.()),
-        safeCall(() => glbModels.loadStudentHeroGltf?.()),
         loadHammerGlb(),
         loadBreakerGlb(),
         loadSprayGlb(),
@@ -1127,9 +1130,9 @@ export function createMuralMission({
         excavAimYaw = beco.yaw ?? EXCAVATOR_START_POS.yaw;
       }
 
-      if (heroGltf) {
+      if (hammerGltf || breakerGltf || sprayGltf) {
         hero = createMuralHero({
-          heroGltf,
+          playerGroup: simulation?.player?.group ?? null,
           hammerGltf,
           breakerGltf,
           sprayGltf,
@@ -1423,8 +1426,8 @@ export function createMuralMission({
       });
     }
 
-    // Step 1 fallback when student-hero.glb failed to load:
-    // keep Days player visible and apply instant-hit raycast shatter.
+    // Instant-hit fallback when no tool rig is mounted:
+    // keep upgraded Hujur visible and apply raycast shatter directly.
     const hit = findMuralHit(SWING_REACH);
     if (!hit) return false;
     swingCooldown = SWING_COOLDOWN;

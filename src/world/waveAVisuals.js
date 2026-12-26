@@ -549,6 +549,7 @@ export async function applyWaveAPhotoEnhancements(world, assetLoader, options = 
       anchor.name = 'zero-point-mural-anchor';
       anchor.position.set(zp.x, 0.045, zp.z);
       anchor.rotation.y = zp.yaw;
+      if (plaza?.zeroPointMuralSuppressed) anchor.visible = false;
 
       const geo = new THREE.PlaneGeometry(1.65, 1.65);
       const mat = new THREE.MeshStandardMaterial({
@@ -566,6 +567,7 @@ export async function applyWaveAPhotoEnhancements(world, assetLoader, options = 
       portrait.position.set(0, 4.22, 0.265);
       anchor.add(trackMesh(portrait));
       overlayGroup.add(anchor);
+      plaza?.registerZeroPointOverlay?.(anchor);
     }
 
     const attachMonumentPBR = (mesh, maps, scale, normalStrength = 0.35) => {

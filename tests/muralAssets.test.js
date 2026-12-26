@@ -4,6 +4,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createMuralHero } from '../src/bongo/muralHero.js';
+import { createHujurCharacter, disposeCampusCharacter } from '../src/player/campusCharacters.js';
 import {
   batchMuralStructure,
   MURAL_HIDE_PATTERN,
@@ -271,46 +272,25 @@ test('real mural-structure.glb strips dead nodes and batches 94 nodes (83 visibl
   }
 });
 
-test('Step 2 real assets: student-hero.glb has Hand_R_Socket, Weapon_Socket, HammerSwing, HammerHeavySmash and mounts sledgehammer.glb with shadows', async () => {
-  let heroGltf = null;
+test('Step 2 real assets: Hujur has Hand_R_Socket and Weapon_Socket and mounts sledgehammer.glb with shadows (no student-hero.glb)', async () => {
+  let hujur = null;
   let hammerGltf = null;
   let hero = null;
   try {
-    heroGltf = await parseRealGlb('../public/assets/models/student-hero.glb');
+    hujur = createHujurCharacter({ scale: 0.81 });
+    hujur.rotation.y = Math.PI;
+    const playerGroup = new THREE.Group();
+    playerGroup.name = 'HujurStudent';
+    playerGroup.add(hujur);
     hammerGltf = await parseRealGlb('../public/assets/models/sledgehammer.glb');
 
-    assert.ok(heroGltf.scene.getObjectByName('Hand_R_Socket'), 'Hand_R_Socket exists');
-    assert.ok(heroGltf.scene.getObjectByName('Weapon_Socket'), 'Weapon_Socket exists');
-    assert.ok(heroGltf.scene.getObjectByName('StudentHero_Mesh'), 'StudentHero_Mesh exists');
+    assert.ok(playerGroup.getObjectByName('Hand_R_Socket'), 'Hand_R_Socket exists on Hujur');
+    assert.ok(playerGroup.getObjectByName('Weapon_Socket'), 'Weapon_Socket exists on Hujur');
 
-    const clipNames = heroGltf.animations.map((a) => a.name);
-    for (const required of [
-      'HammerIdle',
-      'HammerWalk',
-      'HammerRun',
-      'HammerSwing',
-      'HammerHeavySmash',
-      'Idle',
-      'Walk',
-      'Run',
-    ]) {
-      assert.ok(clipNames.includes(required), `missing animation clip ${required}`);
-    }
-
-    hero = createMuralHero({ heroGltf, hammerGltf });
+    hero = createMuralHero({ playerGroup, hammerGltf });
     assert.ok(hero);
     assert.equal(hero.socketName, 'Weapon_Socket');
     assert.equal(hero.hammerHolder.parent === hero.socket, true);
-
-    const heroMeshNode = heroGltf.scene.getObjectByName('StudentHero_Mesh');
-    let heroMeshes = 0;
-    heroMeshNode.traverse((obj) => {
-      if (!obj.isMesh) return;
-      heroMeshes++;
-      assert.equal(obj.castShadow, true);
-      assert.equal(obj.receiveShadow, true);
-    });
-    assert.ok(heroMeshes >= 1, 'StudentHero_Mesh contains skinned mesh primitives with shadows enabled');
 
     let hammerMeshes = 0;
     hammerGltf.scene.traverse((obj) => {
@@ -321,13 +301,13 @@ test('Step 2 real assets: student-hero.glb has Hand_R_Socket, Weapon_Socket, Ham
     });
     assert.ok(hammerMeshes >= 1, 'sledgehammer.glb contains meshes with shadows enabled');
   } finally {
-    hero?.mixer?.stopAllAction?.();
+    hero?.dispose?.();
     disposeGltf(hammerGltf);
-    disposeGltf(heroGltf);
+    disposeCampusCharacter(hujur);
   }
 });
 
-test('Step 3 real assets: tool-table, concrete-breaker, spray-can, and BreakerHold/SprayPaint clips mount on expected sockets with shadows', async () => {
+test('Step 3 real assets: tool-table, concrete-breaker, spray-can mount on Hujur sockets with shadows', async () => {
   const tableGltf = await parseRealGlb('../public/assets/models/tool-table.glb');
   try {
     for (const name of ['ToolTable_Mesh', 'Slot_Hammer', 'Slot_Breaker', 'Slot_Spray', 'COL_ToolTable']) {
@@ -337,13 +317,17 @@ test('Step 3 real assets: tool-table, concrete-breaker, spray-can, and BreakerHo
     disposeGltf(tableGltf);
   }
 
-  let heroGltf = null;
+  let hujur = null;
   let hammerGltf = null;
   let breakerGltf = null;
   let sprayGltf = null;
   let hero = null;
   try {
-    heroGltf = await parseRealGlb('../public/assets/models/student-hero.glb');
+    hujur = createHujurCharacter({ scale: 0.81 });
+    hujur.rotation.y = Math.PI;
+    const playerGroup = new THREE.Group();
+    playerGroup.name = 'HujurStudent';
+    playerGroup.add(hujur);
     hammerGltf = await parseRealGlb('../public/assets/models/sledgehammer.glb');
     breakerGltf = await parseRealGlb('../public/assets/models/concrete-breaker.glb');
     sprayGltf = await parseRealGlb('../public/assets/models/spray-can.glb');
@@ -351,11 +335,7 @@ test('Step 3 real assets: tool-table, concrete-breaker, spray-can, and BreakerHo
     assert.ok(breakerGltf.scene.getObjectByName('ConcreteBreaker_Root'), 'concrete-breaker.glb missing ConcreteBreaker_Root');
     assert.ok(sprayGltf.scene.getObjectByName('SprayCan_Root'), 'spray-can.glb missing SprayCan_Root');
 
-    const clipNames = heroGltf.animations.map((a) => a.name);
-    assert.ok(clipNames.includes('BreakerHold'), 'student-hero.glb missing BreakerHold clip');
-    assert.ok(clipNames.includes('SprayPaint'), 'student-hero.glb missing SprayPaint clip');
-
-    hero = createMuralHero({ heroGltf, hammerGltf, breakerGltf, sprayGltf });
+    hero = createMuralHero({ playerGroup, hammerGltf, breakerGltf, sprayGltf });
     assert.ok(hero);
     assert.equal(hero.socketName, 'Weapon_Socket');
     assert.equal(hero.breakerSocketName, 'Weapon_Socket');
@@ -382,11 +362,11 @@ test('Step 3 real assets: tool-table, concrete-breaker, spray-can, and BreakerHo
       assert.ok(meshCount >= 1, `${label} contains meshes`);
     }
   } finally {
-    hero?.mixer?.stopAllAction?.();
+    hero?.dispose?.();
     disposeGltf(sprayGltf);
     disposeGltf(breakerGltf);
     disposeGltf(hammerGltf);
-    disposeGltf(heroGltf);
+    disposeCampusCharacter(hujur);
   }
 });
 
@@ -433,12 +413,13 @@ const CORRIDOR_GLBS = new Set([
   'diana-chattar.glb',
 ]);
 
-test('Step 8B GLB budget: 9 mural GLBs (excluding corridor GLBs) total <= 9.5 MB (>=50% reduction), 936 shards keep unit scale and Float32 POSITION', () => {
+test('Step 8B GLB budget: 8 mural GLBs (student-hero.glb removed, corridor GLBs excluded) total <= 9.5 MB, 936 shards keep unit scale and Float32 POSITION', () => {
   const modelsDir = new URL('../public/assets/models/', import.meta.url);
   const glbFiles = readdirSync(modelsDir)
     .filter((name) => name.endsWith('.glb') && !CORRIDOR_GLBS.has(name))
     .sort();
-  assert.equal(glbFiles.length, 9, `expected 9 mural GLBs, found ${glbFiles.length}`);
+  assert.equal(glbFiles.includes('student-hero.glb'), false, 'student-hero.glb must be removed');
+  assert.equal(glbFiles.length, 8, `expected 8 mural GLBs, found ${glbFiles.length}`);
 
   let totalBytes = 0;
   for (const name of glbFiles) {

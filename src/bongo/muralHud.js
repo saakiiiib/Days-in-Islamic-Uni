@@ -10,14 +10,18 @@ const TOOL_ITEMS = Object.freeze([
 const HUD_CSS = `
 #${HUD_ROOT_ID} {
   position: fixed;
-  top: 72px;
+  top: auto;
+  bottom: 68px;
   left: 0;
   right: 0;
   z-index: 26;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: 8px;
+  padding: 0 16px;
   pointer-events: none;
   font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
   color: #f4f1ea;
@@ -28,21 +32,21 @@ body.hud-hidden #${HUD_ROOT_ID} { display: none !important; }
 #${HUD_ROOT_ID} .mural-hud__card {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 6px 12px;
+  gap: 8px;
+  padding: 5px 11px;
   border-radius: 999px;
-  background: rgba(11, 28, 24, 0.78);
-  border: 1px solid rgba(235, 224, 198, 0.22);
+  background: rgba(11, 28, 24, 0.82);
+  border: 1px solid rgba(235, 224, 198, 0.24);
   backdrop-filter: blur(8px);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
-  font-size: 11px;
+  font-size: 10px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   pointer-events: none;
 }
 #${HUD_ROOT_ID} .mural-hud__bar {
-  width: 96px;
-  height: 6px;
+  width: 82px;
+  height: 5px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.16);
   overflow: hidden;
@@ -55,17 +59,17 @@ body.hud-hidden #${HUD_ROOT_ID} { display: none !important; }
   transition: width 120ms ease;
 }
 #${HUD_ROOT_ID} .mural-hud__pct {
-  min-width: 34px;
+  min-width: 32px;
   text-align: right;
   font-weight: 700;
   color: #f8e3a1;
 }
 #${HUD_ROOT_ID} .mural-hud__prompt {
-  padding: 6px 12px;
+  padding: 5px 11px;
   border-radius: 999px;
-  background: rgba(19, 44, 37, 0.9);
+  background: rgba(19, 44, 37, 0.92);
   border: 1px solid rgba(251, 191, 36, 0.55);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
   color: #fef3c7;
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3);
@@ -77,25 +81,25 @@ body.hud-hidden #${HUD_ROOT_ID} { display: none !important; }
   border-radius: 5px;
   background: #fbbf24;
   color: #1c1917;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 800;
 }
 #${HUD_ROOT_ID} .mural-hud__tools {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   pointer-events: auto;
 }
 #${HUD_ROOT_ID} .mural-hud__tool {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 5px 10px;
+  padding: 4px 9px;
   border-radius: 999px;
   border: 1px solid rgba(235, 224, 198, 0.24);
-  background: rgba(11, 28, 24, 0.72);
+  background: rgba(11, 28, 24, 0.78);
   color: #f4f1ea;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -112,7 +116,7 @@ body.hud-hidden #${HUD_ROOT_ID} { display: none !important; }
   padding: 1px 5px;
   border-radius: 4px;
   background: rgba(255, 255, 255, 0.14);
-  font-size: 10px;
+  font-size: 9px;
 }
 #${HUD_ROOT_ID} .mural-hud__touch {
   position: fixed;
@@ -141,6 +145,9 @@ body.touch-device.excavator-driving #touch-controls .touch-look-hint {
   display: none !important;
 }
 body.touch-device #${HUD_ROOT_ID} {
+  top: 72px;
+  bottom: auto;
+  flex-direction: column;
   gap: 5px;
 }
 body.touch-device #${HUD_ROOT_ID} .mural-hud__card {

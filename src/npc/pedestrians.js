@@ -169,7 +169,7 @@ export class PedestrianSystem {
   safeMove(agent, x, z, fleet = []) {
     if (!this.graph.segmentWalkable([agent.position.x, agent.position.z], [x, z], .28)) return false;
     if (this.agents.some(other => other !== agent && Math.hypot(other.position.x - x, other.position.z - z) < .52)) return false;
-    if (fleet.some(van => vanDistance(van, x, z) < .55 &&
+    if (fleet.some(van => vanDistance(van, x, z) < .72 &&
       vanDistance(van, x, z) <= vanDistance(van, agent.position.x, agent.position.z) + 1e-5)) return false;
     agent.position.set(x, this.queries.groundHeight(x, z), z);
     return true;
@@ -256,7 +256,7 @@ export class PedestrianSystem {
     const retain = agent.passTime > 0 ? 1 : Math.max(0, 1 - dt * 1.8), ox = agent.offset.x * retain, oz = agent.offset.z * retain;
     const x = MathUtils.lerp(a.x, b.x, progress) + ox, z = MathUtils.lerp(a.z, b.z, progress) + oz;
     const blockingPeer = this.agents.find(other => other !== agent && Math.hypot(other.position.x - x, other.position.z - z) < .52);
-    const blockingVan = fleet.find(van => vanDistance(van, x, z) < .55);
+    const blockingVan = fleet.find(van => vanDistance(van, x, z) < .72);
     if (blockingPeer || blockingVan || !this.safeMove(agent, x, z, fleet)) {
       const reason = blockingPeer ? 'peer' : blockingVan ? 'van' : 'geometry';
       agent.routeStallTime = (agent.routeStallTime ?? 0) + dt;
@@ -293,7 +293,7 @@ export class PedestrianSystem {
       // already checked impact path before trying to advance again.
       const rx = MathUtils.lerp(a.x, b.x, agent.progress) + ox;
       const rz = MathUtils.lerp(a.z, b.z, agent.progress) + oz;
-      if (fleet.every(van => vanDistance(van, rx, rz) >= .55) && this.safeMove(agent, rx, rz, fleet)) {
+      if (fleet.every(van => vanDistance(van, rx, rz) >= .72) && this.safeMove(agent, rx, rz, fleet)) {
         agent.offset.x = ox; agent.offset.z = oz;
       }
       agent.speed = 0; agent.idleTime = .3;
