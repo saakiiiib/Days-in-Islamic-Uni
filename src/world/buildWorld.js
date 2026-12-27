@@ -24,13 +24,12 @@ import { buildWaterDetails } from './waterDetail.js';
 
 export { bridgeHeightAt } from './bridge.js';
 
-const CHUNK_SIZE = 150;
-
 class SpatialBatches {
   constructor(group, collisionGroup) {
     this.group = group;
     this.collisionGroup = collisionGroup;
     this.buckets = new Map();
+    this.collisionBuckets = new Map();
     this.buildingMeshes = [];
     this.bridgeMeshes = [];
   }
@@ -44,7 +43,7 @@ class SpatialBatches {
       geometry.dispose();
       geometry = nonIndexed;
     }
-    const key = `${Math.floor(x / CHUNK_SIZE)},${Math.floor(z / CHUNK_SIZE)},${material.uuid},${collision},${visual},${kind}`;
+    const key = `${material.uuid},${collision},${visual},${kind}`;
     if (!this.buckets.has(key)) this.buckets.set(key, { geometries: [], material, collision, visual, kind });
     this.buckets.get(key).geometries.push(geometry);
   }
@@ -79,7 +78,7 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
   const collisionGroup = new THREE.Group(); collisionGroup.name = 'campus-colliders'; collisionGroup.visible = false;
   const standard = (color, options = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.94, ...options });
   const materials = {
-    ground: standard(LAND_COLORS.ground, { roughness: 0.95, envMapIntensity: 0.22 }),
+    ground: standard(0xffffff, { vertexColors: true, roughness: 0.95, envMapIntensity: 0.22 }),
     pavement: standard(0xffffff, { vertexColors: true, roughness: 0.90, envMapIntensity: 0.28, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
     asphalt: standard(0x2f3538, { roughness: 0.82, envMapIntensity: 0.22, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
     paths: standard(0xd3cebc, { roughness: 0.90, envMapIntensity: 0.28, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
@@ -118,13 +117,14 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
   ground.rotateX(-Math.PI / 2);
   ground.translate((bounds.minX + bounds.maxX) / 2, 0, (bounds.minZ + bounds.maxZ) / 2);
   horizontalUVs(ground, 5);
-  batches.add(ground, materials.ground, 0, 0, { collision: true, kind: 'ground' });
+  batches.add(tintGeometry(ground, LAND_COLORS.ground), materials.ground, 0, 0, { collision: true, kind: 'ground' });
   onProgress('Rendering mapped landscape');
   for (const green of mapData.greens ?? []) {
     const key = /forest|wood/.test(green.kind) ? 'forest' : /orchard/.test(green.kind) ? 'orchard' : /pitch|recreation_ground/.test(green.kind) ? 'pitch' : /garden/.test(green.kind) ? 'garden' : /park/.test(green.kind) ? 'park' : 'grass';
     for (const polygon of green.polygons) {
       const [x, z] = polygonCenter(polygon);
-      batches.add(horizontalUVs(surfaceGeometry(polygon, 0.012), key === 'pitch' ? 6 : 4), materials[key], x, z);
+      const geo = horizontalUVs(surfaceGeometry(polygon, 0.012), key === 'pitch' ? 6 : 4);
+      batches.add(tintGeometry(geo, LAND_COLORS[key]), materials.ground, x, z, { kind: 'ground' });
       if (key === 'pitch') {
         const line = new THREE.LineSegments(lineSegmentsGeometry(polygon, 0.025), materials.pitchLine);
         line.name = 'mapped-pitch-boundary'; group.add(line);
@@ -244,12 +244,61 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
   batches.finish();
   const waterDetails = buildWaterDetails(mapData);
   group.add(waterDetails.group);
-  const monumentsPlaza = buildMonumentsPlaza(mapData);
+  const monumentsPlaza = buildMonumentsPlaza(mapData, { includeZeroPointMural: false });
   landmarkModels.push(monumentsPlaza);
   group.add(monumentsPlaza.group);
   const pondGhat = buildShahAzizurPondGhat(mapData);
   landmarkModels.push(pondGhat);
   group.add(pondGhat.group);
+  // Batch untextured opaque vertex-colored meshes of non-WaveB static landmarks into 1 draw call
+  // while leaving original meshes intact (hidden) so every landmark.dispose() stays safe.
+  {
+    const batchTargets = [
+      'academic-landmark-administration',
+      'academic-landmark-rabindraNazrul',
+      'academic-landmark-ibnSina',
+      'shah-azizur-pond-ghat',
+    ];
+    const parts = [];
+    const hiddenOriginals = [];
+    const mMat = new THREE.Matrix4();
+    group.updateMatrixWorld(true);
+    for (const gName of batchTargets) {
+      const lg = group.getObjectByName(gName);
+      if (!lg) continue;
+      lg.traverse((obj) => {
+        if (!obj.isMesh || !obj.geometry || Array.isArray(obj.material) || !obj.material) return;
+        const m = obj.material;
+        if (!m.isMeshStandardMaterial || !m.vertexColors || m.map || m.normalMap || m.transparent) return;
+        const geo = obj.geometry.index ? obj.geometry.toNonIndexed() : obj.geometry.clone();
+        mMat.copy(obj.matrixWorld);
+        geo.applyMatrix4(mMat);
+        for (const attr of Object.keys(geo.attributes)) {
+          if (attr !== 'position' && attr !== 'normal' && attr !== 'color') geo.deleteAttribute(attr);
+        }
+        if (!geo.getAttribute('normal')) geo.computeVertexNormals();
+        parts.push(geo);
+        hiddenOriginals.push(obj);
+      });
+    }
+    if (parts.length >= 2) {
+      const merged = mergeGeometries(parts, false);
+      parts.forEach((p) => p.dispose());
+      if (merged) {
+        merged.computeBoundingSphere();
+        const sharedLandmarkMat = standard(0xffffff, { vertexColors: true, roughness: 0.78, metalness: 0.08, envMapIntensity: 0.35, side: THREE.DoubleSide });
+        materials._batchedLandmarks = sharedLandmarkMat;
+        const batchMesh = new THREE.Mesh(merged, sharedLandmarkMat);
+        batchMesh.name = 'campus-untextured-landmarks-batch';
+        batchMesh.castShadow = true;
+        batchMesh.receiveShadow = true;
+        group.add(batchMesh);
+        for (const orig of hiddenOriginals) orig.visible = false;
+      }
+    } else {
+      parts.forEach((p) => p.dispose());
+    }
+  }
   const vegetation = preparedData?.vegetation ?? planReferenceVegetation(mapData);
   addCampusFoliage(mapData, group, materials, vegetation);
   const scenery = buildScenery(mapData, { vegetation, preparedProps: preparedData?.scenery });
@@ -275,10 +324,30 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
     landmarkModels, academicFacadeProfiles, waterDetails, mainGate, monumentsPlaza, pondGhat,
     landmarkRecords: (mapData.buildings ?? []).map(getCampusLandmark).filter(Boolean),
     decoration: { roads: roadAppearance, vegetation, entryTreatments }, footprintDebug, labelAnchors: mapData.places ?? [],
-    update(dt) {
+    update(dt, viewerPos = null) {
       elapsed += Math.max(0, dt);
       waterEnhancer.update(dt);
-      for (const model of landmarkModels) model.update?.(dt);
+      for (const model of landmarkModels) model.update?.(dt, viewerPos);
+      if (viewerPos && Number.isFinite(viewerPos.x) && Number.isFinite(viewerPos.z)) {
+        // Cull distant lakeside reed/lotus details (> 260 m from IU Lake) and far residential/pond props
+        const lakeDist = Math.hypot(viewerPos.x + 337, viewerPos.z + 222);
+        if (waterDetails?.group) waterDetails.group.visible = lakeDist < 260;
+        const ghatPos = pondGhat?.diagnostics?.center;
+        if (pondGhat?.group && ghatPos) {
+          pondGhat.group.visible = Math.hypot(viewerPos.x - ghatPos[0], viewerPos.z - ghatPos[1]) < 240;
+        }
+        for (const model of landmarkModels) {
+          if (model === monumentsPlaza || model === pondGhat || !model?.group) continue;
+          const b = model.diagnostics?.bounds ?? model.diagnostics?.footprint;
+          const cx = b?.centerX ?? b?.x ?? model.diagnostics?.center?.[0];
+          const cz = b?.centerZ ?? b?.z ?? model.diagnostics?.center?.[1];
+          if (Number.isFinite(cx) && Number.isFinite(cz)) {
+            const d = Math.hypot(viewerPos.x - cx, viewerPos.z - cz);
+            if (model.group.visible && d > 360) model.group.visible = false;
+            else if (!model.group.visible && d < 330) model.group.visible = true;
+          }
+        }
+      }
       // Restrained tonal movement suggests a breeze on the water, with no
       // per-vertex work and no animated world geometry in the collision tree.
       const lightness = 1 + Math.sin(elapsed * 0.55) * 0.018;

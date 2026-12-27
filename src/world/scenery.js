@@ -493,7 +493,7 @@ export function buildScenery(map, options = {}) {
   const prototypes = new Map(), buckets = new Map(), colliderMaterial = new THREE.MeshBasicMaterial();
   const transform = new THREE.Object3D();
   for (const p of props) {
-    const key = `${p.kind}:${Math.floor(p.x / 150)}:${Math.floor(p.z / 150)}`;
+    const key = p.kind;
     if (!buckets.has(key)) buckets.set(key, { kind: p.kind, props: [] }); buckets.get(key).props.push(p);
     const d = PROP_DIMENSIONS[p.kind];
     const w = p.width ?? d.width, h = p.height ?? d.height, depth = p.depth ?? d.depth;
@@ -561,6 +561,7 @@ export function buildScenery(map, options = {}) {
   const pointLights = Array.from({ length: 10 }, (_, idx) => {
     const light = new THREE.PointLight(0xffcf82, 0, 38, 1.45);
     light.name = `scenery-lamp-point-${idx}`;
+    light.visible = false;
     if (lampTips[idx]) light.position.set(lampTips[idx].x, lampTips[idx].y, lampTips[idx].z);
     lightGroup.add(light);
     return light;
@@ -708,19 +709,22 @@ export function buildScenery(map, options = {}) {
         const nearest = lampTips
           .map((tip, idx) => ({ idx, distSq: (tip.x - position.x) ** 2 + (tip.z - position.z) ** 2 }))
           .sort((a, b) => a.distSq - b.distSq);
-        activeLightCount = Math.min(pointLights.length, nearest.length);
+        activeLightCount = Math.min(4, pointLights.length, nearest.length);
+        const lightsOn = nightBoost > 0.4;
         for (let i = 0; i < pointLights.length; i++) {
-          if (i < activeLightCount) {
+          if (lightsOn && i < activeLightCount) {
             const tip = lampTips[nearest[i].idx];
             pointLights[i].position.set(tip.x, tip.y, tip.z);
             pointLights[i].intensity = nightBoost * 62.0;
+            pointLights[i].visible = true;
           } else {
             pointLights[i].intensity = 0;
+            pointLights[i].visible = false;
           }
         }
       } else {
         activeLightCount = 0;
-        for (const light of pointLights) light.intensity = 0;
+        for (const light of pointLights) { light.intensity = 0; light.visible = false; }
       }
     },
     dispose() {

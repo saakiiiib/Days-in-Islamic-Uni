@@ -404,7 +404,7 @@ test('Step 2 always-default Hujur: keeps upgraded Hujur visible <42m, syncs yaw+
     assert.equal(h.mission.activeTool, 'none');
     assert.equal(h.mission.hero.currentClip, 'Idle');
 
-    // Unlock tools to verify hammer-holding locomotion states (<0.15 idle, 0.15..2.6 walk, >2.6 run).
+    // Unlock tools to verify hammer-holding locomotion states (<0.15 idle, 0.15..3.2 walk, >3.2 run).
     h.unlockTools();
     h.player.speed = 0.05;
     h.mission.update(0.05);
@@ -459,7 +459,7 @@ test('Step 2 timed impact: swing defers shatterAt until t >= 0.47, applies local
     await h.mission.load();
     h.unlockTools();
 
-    // Swing #1 (normal, HammerSwing 1.2s, impact at t >= 0.47 -> 0.564s): no immediate shatter on click.
+    // Swing #1 (normal, HammerSwing 0.95s, impact at t >= 0.47 -> 0.4465s): no immediate shatter on click.
     assert.equal(h.mission.swing(), true);
     assert.equal(h.mission.hero.activeSwingClip, 'HammerSwing');
     assert.equal(h.calls.shatterAt.length, 0);
@@ -467,11 +467,11 @@ test('Step 2 timed impact: swing defers shatterAt until t >= 0.47, applies local
     // Rapid clicks mid-swing are ignored.
     assert.equal(h.mission.swing(), false);
 
-    // Advance 0.50s (t = 0.417 < 0.47): still no shatter.
-    for (let i = 0; i < 5; i++) h.mission.update(0.1);
+    // Advance 0.40s (t = 0.421 < 0.47): still no shatter.
+    for (let i = 0; i < 4; i++) h.mission.update(0.1);
     assert.equal(h.calls.shatterAt.length, 0);
 
-    // Advance 0.10s (t = 0.50 >= 0.47): fires exactly once with progressive normal crack params + 0.085s local hitstop.
+    // Advance 0.10s (t = 0.526 >= 0.47): fires exactly once with progressive normal crack params + 0.085s local hitstop.
     h.mission.update(0.1);
     assert.equal(h.calls.shatterAt.length, 1);
     assert.equal(h.calls.shatterAt[0].radiusM, 0.78);
@@ -479,7 +479,7 @@ test('Step 2 timed impact: swing defers shatterAt until t >= 0.47, applies local
     assert.equal(h.calls.shatterAt[0].baseDamage, 62);
     assert.ok(Math.abs(h.mission.hero.hitstopRemaining - HERO_HITSTOP_NORMAL) < 1e-6);
 
-    // Advance through hitstop (0.085s) + remainder of 1.2s clip without double-firing impact.
+    // Advance through hitstop (0.085s) + remainder of 0.95s clip without double-firing impact.
     h.mission.update(0.05);
     assert.ok(h.mission.hero.hitstopRemaining > 0);
     for (let i = 0; i < 8; i++) h.mission.update(0.1);
@@ -489,25 +489,25 @@ test('Step 2 timed impact: swing defers shatterAt until t >= 0.47, applies local
     // Swing #2 (normal): complete full clip.
     assert.equal(h.mission.swing(), true);
     assert.equal(h.mission.hero.activeSwingClip, 'HammerSwing');
-    for (let i = 0; i < 15; i++) h.mission.update(0.1);
+    for (let i = 0; i < 12; i++) h.mission.update(0.1);
     assert.equal(h.calls.shatterAt.length, 2);
     assert.equal(h.mission.hero.isSwinging, false);
 
-    // Swing #3 (heavy, HammerHeavySmash 1.5s, impact at t >= 0.47 -> 0.705s).
+    // Swing #3 (heavy, HammerHeavySmash 1.15s, impact at t >= 0.47 -> 0.5405s).
     assert.equal(h.mission.swing(), true);
     assert.equal(h.mission.hero.activeSwingClip, 'HammerHeavySmash');
     assert.equal(h.calls.shatterAt.length, 2);
 
-    // 0.70s / 1.5s = 0.4667 < 0.47 -> not yet fired.
-    for (let i = 0; i < 7; i++) h.mission.update(0.1);
+    // 0.50s / 1.15s = 0.4348 < 0.47 -> not yet fired.
+    for (let i = 0; i < 5; i++) h.mission.update(0.1);
     assert.equal(h.calls.shatterAt.length, 2);
 
-    // +0.05s -> 0.75s / 1.5s = 0.50 >= 0.47 -> fires with heavy shatter params + 0.120s local hitstop.
-    h.mission.update(0.05);
+    // +0.10s -> 0.60s / 1.15s = 0.5217 >= 0.47 -> fires with heavy shatter params + 0.120s local hitstop.
+    h.mission.update(0.1);
     assert.equal(h.calls.shatterAt.length, 3);
-    assert.equal(h.calls.shatterAt[2].radiusM, 0.92);
-    assert.equal(h.calls.shatterAt[2].forceScale, 1.75);
-    assert.equal(h.calls.shatterAt[2].baseDamage, 320);
+    assert.equal(h.calls.shatterAt[2].radiusM, 1.28);
+    assert.equal(h.calls.shatterAt[2].forceScale, 1.95);
+    assert.equal(h.calls.shatterAt[2].baseDamage, 420);
     assert.ok(Math.abs(h.mission.hero.hitstopRemaining - HERO_HITSTOP_HEAVY) < 1e-6);
   } finally {
     h.dispose();
@@ -557,11 +557,11 @@ test('Step 2 graceful fallback: missing all tools keeps Hujur visible and Step 1
         assert.equal(h.player.group.visible, true);
         h.unlockTools();
 
-        // Timed hero swing path defers shatterAt until t >= 0.47 (0.60s / 1.2s = 0.50).
+        // Timed hero swing path defers shatterAt until t >= 0.47 (0.50s / 0.95s = 0.526).
         assert.equal(h.mission.swing(), true);
         assert.equal(h.mission.hero.activeSwingClip, 'HammerSwing');
         assert.equal(h.calls.shatterAt.length, 0);
-        for (let i = 0; i < 6; i++) h.mission.update(0.1);
+        for (let i = 0; i < 5; i++) h.mission.update(0.1);
         assert.equal(h.calls.shatterAt.length, 1);
         assert.equal(h.calls.shatterAt[0].radiusM, 0.78);
         assert.equal(h.calls.shatterAt[0].forceScale, 1.45);

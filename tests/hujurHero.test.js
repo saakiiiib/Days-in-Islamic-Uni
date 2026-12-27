@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
 import * as THREE from 'three';
 import { solveTwoBoneIK } from '../src/player/twoHandIK.js';
-import { HUJUR_REQUIRED_CLIPS } from '../src/player/hujurHeroRig.js';
+import { HUJUR_REQUIRED_CLIPS, buildSkinnedHujurHeroRig } from '../src/player/hujurHeroRig.js';
 import { hammerLeftGripSlideY } from '../src/bongo/muralHero.js';
 
 function readGlbJson(relativePath) {
@@ -29,11 +29,22 @@ test('hujur-hero.glb meets uncompressed GLB budget, 1.69 m realistic height, 46-
   for (const sock of ['Weapon_Socket', 'Hand_R_Socket', 'Hand_L_Socket', 'Back_Socket']) {
     assert.ok(nodeNames.has(sock), `hujur-hero.glb missing socket ${sock}`);
   }
+  const weaponNode = (gltf.nodes ?? []).find((n) => n.name === 'Weapon_Socket');
+  assert.ok(weaponNode, 'Weapon_Socket node exists');
+  const ws = weaponNode.scale ?? [1, 1, 1];
+  assert.ok(ws[0] > 0.99 && ws[1] > 0.99 && ws[2] > 0.99, `Weapon_Socket must have positive unit scale, got ${JSON.stringify(ws)}`);
 
   const clipNames = new Set((gltf.animations ?? []).map((a) => a.name));
   for (const clip of HUJUR_REQUIRED_CLIPS) {
     assert.ok(clipNames.has(clip), `hujur-hero.glb missing animation clip ${clip}`);
   }
+  // Verify 30 fps swing durations (~0.95s normal, ~1.15s heavy)
+  const clipDur = (name) => {
+    const a = (gltf.animations ?? []).find((c) => c.name === name);
+    return Math.max(...a.samplers.flatMap((s) => gltf.accessors[s.input].max ?? [0]));
+  };
+  assert.ok(clipDur('HammerSwing') >= 0.90 && clipDur('HammerSwing') <= 1.05, `HammerSwing duration ${clipDur('HammerSwing')}`);
+  assert.ok(clipDur('HammerHeavySmash') >= 1.10 && clipDur('HammerHeavySmash') <= 1.25, `HammerHeavySmash duration ${clipDur('HammerHeavySmash')}`);
 
   // Verify bare skull + ghutrah height is ~1.69–1.73 m (soles at Y = 0)
   let minY = Infinity;
@@ -97,4 +108,64 @@ test('twoHandIK snaps end bone within < 1 mm of target across reachable shaft sl
     assert.equal(res.reached, true);
     assert.ok(res.errorM < 0.001, `expected IK error < 1mm at t=${t}, got ${res.errorM}`);
   }
+});
+
+test('startSwingClip drives full weight 1.0 immediately across scrubbed swing frames without fadeIn stall', () => {
+  const scene = new THREE.Group();
+  const arm = new THREE.Object3D();
+  arm.name = 'UpperArm_R';
+  scene.add(arm);
+
+  const idleClip = new THREE.AnimationClip('HammerIdle', 1.0, [
+    new THREE.NumberKeyframeTrack('UpperArm_R.position[y]', [0, 1], [0, 0]),
+  ]);
+  const swingClip = new THREE.AnimationClip('HammerSwing', 1.0, [
+    new THREE.NumberKeyframeTrack('UpperArm_R.position[y]', [0, 0.35, 0.47, 1.0], [0, 2.5, 0.4, 0]),
+  ]);
+  const heavyClip = new THREE.AnimationClip('HammerHeavySmash', 1.2, [
+    new THREE.NumberKeyframeTrack('UpperArm_R.position[y]', [0, 0.42, 0.56, 1.2], [0, 3.0, 0.5, 0]),
+  ]);
+
+  const rig = buildSkinnedHujurHeroRig({ scene, animations: [idleClip, swingClip, heavyClip] });
+  rig.setToolState('hammer', false);
+  rig.update(0.05, { speed: 0 });
+  assert.equal(rig.startSwingClip(false, 1.0), true);
+
+  // Advance across the 45 ms manual blend into windup peak (t=0.35), respecting the 0.1s dt clamp
+  rig.update(0.05, { speed: 0 });
+  rig.update(0.10, { speed: 0 });
+  rig.update(0.10, { speed: 0 });
+  rig.update(0.10, { speed: 0 });
+  assert.equal(rig.actions.get('HammerSwing').getEffectiveWeight(), 1);
+  assert.ok(arm.position.y > 2.4, `expected swing peak arm Y > 2.4, got ${arm.position.y}`);
+
+  rig.stopSwingClip();
+  rig.dispose();
+});
+
+test('transitionTo completes Idle -> HammerIdle crossfade to full weight 1.0 without resetting each frame', () => {
+  const scene = new THREE.Group();
+  const forearm = new THREE.Object3D();
+  forearm.name = 'Forearm_L';
+  scene.add(forearm);
+
+  const mk = (name, v) => new THREE.AnimationClip(name, 1.0, [
+    new THREE.NumberKeyframeTrack('Forearm_L.position[y]', [0, 1], [v, v]),
+  ]);
+  const rig = buildSkinnedHujurHeroRig({
+    scene,
+    animations: [mk('Idle', 0), mk('HammerIdle', 10), mk('HammerWalk', 20)],
+  });
+  rig.setToolState('hammer', false);
+  for (let i = 0; i < 6; i++) rig.update(0.05, { speed: 0 });
+  assert.equal(rig.activeClipName, 'HammerIdle');
+  assert.ok(rig.actions.get('HammerIdle').getEffectiveWeight() > 0.99);
+  assert.ok(Math.abs(forearm.position.y - 10) < 0.05, `expected Forearm_L Y ~ 10, got ${forearm.position.y}`);
+
+  // Switch to HammerWalk and confirm clean full transition
+  for (let i = 0; i < 6; i++) rig.update(0.05, { speed: 2.8 });
+  assert.equal(rig.activeClipName, 'HammerWalk');
+  assert.ok(rig.actions.get('HammerWalk').getEffectiveWeight() > 0.99);
+  assert.ok(Math.abs(forearm.position.y - 20) < 0.05, `expected Forearm_L Y ~ 20, got ${forearm.position.y}`);
+  rig.dispose();
 });

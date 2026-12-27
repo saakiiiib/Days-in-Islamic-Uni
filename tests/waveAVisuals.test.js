@@ -188,9 +188,8 @@ test('applyWaveAPhotoEnhancements applies Wave A without mutating colliders/coor
 
   // 4. South Monuments decals & stone PBR (albedo + normal + roughness)
   assert.ok(waveA.overlayGroup.getObjectByName('mukta-bangla-plaque-decal'));
-  assert.ok(waveA.overlayGroup.getObjectByName('zero-point-mural-decal'));
-  assert.ok(world.monumentsPlaza.group.getObjectByName('zero-point-mural-monument').material.map);
-  assert.ok(world.monumentsPlaza.group.getObjectByName('zero-point-mural-monument').material.normalMap);
+  assert.equal(world.monumentsPlaza.group.getObjectByName('zero-point-mural-monument'), undefined);
+  assert.equal(waveA.overlayGroup.getObjectByName('zero-point-mural-decal'), undefined);
   assert.ok(world.monumentsPlaza.group.getObjectByName('mukta-bangla-monument').material.map);
   assert.ok(world.monumentsPlaza.group.getObjectByName('sotota-fountain-stonework').material.map);
   assert.ok(world.monumentsPlaza.group.getObjectByName('sotota-fountain-stonework').material.normalMap);

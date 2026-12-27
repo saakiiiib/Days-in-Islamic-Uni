@@ -1,5 +1,38 @@
 import * as THREE from 'three';
 import { createHujurCharacter, createNiqabCharacter, animateCharacterWalk, moveCampusNPCTo, disposeCampusCharacter } from '../player/campusCharacters.js';
+import { batchStaticGlb } from './batchStaticGlb.js';
+
+const SIDE_CHAR_SHOW_DIST = 115;
+const SIDE_CHAR_HIDE_DIST = 128;
+
+function batchCharacterPivots(model) {
+  const ownedGeos = [];
+  const ownedMats = [];
+  const groups = [];
+  model.traverse((node) => {
+    if (node.isGroup || node === model) groups.push(node);
+  });
+  for (const grp of groups) {
+    const hasDirectMeshes = grp.children.filter((c) => c.isMesh).length >= 2;
+    if (!hasDirectMeshes) continue;
+    const before = new Set(grp.children);
+    batchStaticGlb(grp, {
+      mergeUntexturedSolid: true,
+      solidMode: 'coarse',
+      singleSolid: true,
+      disposeReplaced: false,
+      directChildrenOnly: true,
+      prefix: 'side-char-batch',
+    });
+    for (const child of grp.children) {
+      if (!before.has(child) && child.isMesh) {
+        if (child.geometry) ownedGeos.push(child.geometry);
+        if (child.material) ownedMats.push(child.material);
+      }
+    }
+  }
+  return { ownedGeos, ownedMats };
+}
 
 /**
  * Authentic 3D Campus Side Characters placed at landmark locations across Islamic University:
@@ -112,34 +145,44 @@ export class CampusSideCharacters {
       const y = this.queries ? this.queries.groundHeight(def.x, def.z) : 0;
       model.position.set(def.x, y, def.z);
       model.rotation.y = def.yaw;
+      const batched = batchCharacterPivots(model);
 
       this.group.add(model);
       this.characters.push({
         ...def,
         model,
+        batched,
         currentTarget: def.waypointB || null,
         walkSpeed: 0.95,
       });
     }
   }
 
-  update(dt) {
-    if (!Number.isFinite(dt) || dt <= 0) return;
-    this.time += dt;
+  update(dt, viewerPosition = null) {
+    const safeDt = Number.isFinite(dt) && dt > 0 ? dt : 0;
+    this.time += safeDt;
 
     for (const char of this.characters) {
+      if (viewerPosition && Number.isFinite(viewerPosition.x) && Number.isFinite(viewerPosition.z)) {
+        const d = Math.hypot(char.model.position.x - viewerPosition.x, char.model.position.z - viewerPosition.z);
+        if (char.model.visible && d > SIDE_CHAR_HIDE_DIST) char.model.visible = false;
+        else if (!char.model.visible && d < SIDE_CHAR_SHOW_DIST) char.model.visible = true;
+      } else {
+        char.model.visible = true;
+      }
+      if (safeDt <= 0) continue;
       if (char.behavior === 'patrol' && char.currentTarget) {
         const speed = moveCampusNPCTo(char.model, char.currentTarget, dt, char.walkSpeed);
         if (this.queries) {
           char.model.position.y = this.queries.groundHeight(char.model.position.x, char.model.position.z);
         }
-        animateCharacterWalk(char.model, dt, speed);
+        if (char.model.visible) animateCharacterWalk(char.model, dt, speed);
 
         const dist = Math.hypot(char.model.position.x - char.currentTarget.x, char.model.position.z - char.currentTarget.z);
         if (dist < 0.25) {
           char.currentTarget = char.currentTarget === char.waypointB ? char.waypointA : char.waypointB;
         }
-      } else {
+      } else if (char.model.visible) {
         // Idle animation: subtle breathing and gentle head look
         animateCharacterWalk(char.model, dt, 0);
         const rig = char.model.userData?.campusRig;
@@ -153,6 +196,8 @@ export class CampusSideCharacters {
 
   dispose() {
     for (const char of this.characters) {
+      for (const g of char.batched?.ownedGeos ?? []) g.dispose?.();
+      for (const m of char.batched?.ownedMats ?? []) m.dispose?.();
       disposeCampusCharacter(char.model);
     }
     this.characters.length = 0;

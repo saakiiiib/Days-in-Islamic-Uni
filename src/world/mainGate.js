@@ -2307,9 +2307,15 @@ export function buildMainGate(options = {}) {
       uplights.material.emissiveIntensity = isNight ? 3.6 : isDusk ? 3.0 : 1.0 + emissiveBoost * 1.4;
     }
 
-    const archIntensity = isNight ? 46.0 : isDusk ? 28.0 : emissiveBoost > 0 ? 4.0 : 0.8;
+    const archIntensity = isNight ? 38.0 : isDusk ? 22.0 : 0.0;
     for (const light of archLights) {
       light.intensity = light.name.includes('interior') ? archIntensity * 0.88 : archIntensity;
+      light.visible = light.intensity > 0.01;
+    }
+    for (const light of trackedLights) {
+      if (!archLights.includes(light)) {
+        light.visible = light.intensity > 0.01;
+      }
     }
   }
 
@@ -2356,12 +2362,35 @@ export function buildMainGate(options = {}) {
   }
 
   let proceduralVisualsVisible = true;
+  let proceduralDisposed = false;
   function setProceduralVisualsVisible(visible) {
     proceduralVisualsVisible = Boolean(visible);
     glbSlot.visible = proceduralVisualsVisible;
     for (const child of gateRig.children) {
       if (child.isMesh) child.visible = proceduralVisualsVisible;
     }
+  }
+  function disposeProceduralMeshes() {
+    if (proceduralDisposed) return;
+    proceduralDisposed = true;
+    setProceduralVisualsVisible(false);
+    const meshes = [];
+    for (const child of gateRig.children) {
+      if (child.isMesh) meshes.push(child);
+    }
+    for (const m of meshes) {
+      m.removeFromParent();
+      m.geometry?.dispose?.();
+      for (const mat of [m.material].flat().filter(Boolean)) {
+        for (const k of ['map', 'bumpMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap']) {
+          mat[k]?.dispose?.();
+        }
+        mat.dispose?.();
+      }
+    }
+    trackedGeometries.clear();
+    trackedMaterials.clear();
+    trackedTextures.clear();
   }
 
   function loadExternalModel({ url, baseURL, gltfLoader, onLoad, onError } = {}) {
@@ -2404,7 +2433,9 @@ export function buildMainGate(options = {}) {
     get kalimaMesh() { return kalimaMesh; },
     get kalimaMaterial() { return kalimaMaterial; },
     get proceduralVisualsVisible() { return proceduralVisualsVisible; },
+    get proceduralDisposed() { return proceduralDisposed; },
     setProceduralVisualsVisible,
+    disposeProceduralMeshes,
     configureLoadedGlb,
     loadExternalModel,
     applyTimeOfDay,

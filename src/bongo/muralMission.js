@@ -28,7 +28,7 @@ export const SWING_COOLDOWN = 0.55;
 export const SWING_REACH = 2.5;
 export const HEAVY_SWING_CADENCE = 3;
 export const NORMAL_SHATTER_PARAMS = Object.freeze({ radiusM: 0.78, forceScale: 1.45, baseDamage: 62 });
-export const HEAVY_SHATTER_PARAMS = Object.freeze({ radiusM: 0.92, forceScale: 1.75, baseDamage: 320 });
+export const HEAVY_SHATTER_PARAMS = Object.freeze({ radiusM: 1.28, forceScale: 1.95, baseDamage: 420 });
 export const BREAKER_TICK_SEC = 0.14;
 export const BREAKER_SHATTER_PARAMS = Object.freeze({ radiusM: 0.48, forceScale: 1.15, baseDamage: 220 });
 export const SPRAY_TICK_SEC = 0.055;
@@ -60,7 +60,7 @@ export const MURAL_PERF_PRESETS = Object.freeze({
   desktop: Object.freeze({
     name: 'desktop',
     maxActiveDynamicChunks: 180,
-    dynamicChunkCastShadow: true,
+    dynamicChunkCastShadow: false,
     debrisPool: 110,
     dustPool: 180,
     sprayDecalCap: 200,
@@ -452,6 +452,8 @@ export function createMuralMission({
   function setStaticMuralVisible(visible) {
     const staticMural = scene?.getObjectByName?.(STATIC_MURAL_NAME);
     if (staticMural) staticMural.visible = visible;
+    const staticShell = scene?.getObjectByName?.('static-mural-shell');
+    if (staticShell) staticShell.visible = visible;
     const legacyAnchor = scene?.getObjectByName?.('zero-point-mural-anchor');
     if (legacyAnchor) legacyAnchor.visible = visible;
     const legacyDecal = scene?.getObjectByName?.('zero-point-mural-decal');
@@ -1321,7 +1323,10 @@ export function createMuralMission({
     const outNormal = mural.getOutNormal ? mural.getOutNormal() : tmpNormal;
     const heavyBoost = heavy ? 1.25 : 1.0;
 
-    onCameraShake?.(heavy ? 0.055 : 0.025, heavy ? 0.22 : 0.14);
+    onCameraShake?.(heavy ? 0.095 : 0.045, heavy ? 0.24 : 0.16, {
+      fovKick: heavy ? 2.5 : 0.8,
+      dir: outNormal,
+    });
 
     if (totalLost > 0) {
       sound?.playHammerHit?.(Math.min(1.4, (0.85 + totalLost * 0.04) * heavyBoost));
@@ -1460,6 +1465,7 @@ export function createMuralMission({
       return hero.startSwing({
         heavy,
         targetPoint: aimHit?.point ?? null,
+        onWhoosh: () => sound?.playSwingWhoosh?.(heavy),
         onImpact: () => applyHammerImpact(heavy),
       });
     }
@@ -1541,7 +1547,7 @@ export function createMuralMission({
       hero.update(safeDt, simulation?.player);
     }
 
-    if (beco) {
+    if (beco && (drivingExcavator || beco.attack?.active || dist < 24)) {
       const hitTargets = mural?.getHitTargets?.() ?? [];
       const becoInput =
         drivingExcavator && !suspended && !drivingVan
@@ -1553,6 +1559,8 @@ export function createMuralMission({
             }
           : { throttle: 0, steer: 0 };
       beco.update(safeDt, becoInput, hitTargets);
+    }
+    if (beco) {
       if (drivingExcavator && !suspended && excavPendingAttack) {
         if (excavPendingAttack.hitFired) {
           if (!beco.attack?.active) excavPendingAttack = null;

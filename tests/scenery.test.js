@@ -87,7 +87,10 @@ test('scenery remains a separate solid collider layer and nearby furniture uses 
   assert.equal(poolMesh.material.opacity, 0.72);
   assert.equal(poolMesh.material.polygonOffset, true);
   assert.equal(poolMesh.visible, true);
-  assert.ok(pointLights.every(l => l.intensity === 62.0 && Math.abs(l.position.y - 3.75) < 1e-6));
+  const activeLights = pointLights.filter(l => l.visible && l.intensity === 62.0 && Math.abs(l.position.y - 3.75) < 1e-6);
+  const dormantLights = pointLights.filter(l => !l.visible && l.intensity === 0);
+  assert.equal(activeLights.length, 4, 'caps active PointLights at 4 for shader performance');
+  assert.equal(dormantLights.length, 6, 'hides unused pooled PointLights');
   const expectedTipX = lampTarget.x + Math.cos(lampTarget.yaw) * 2.2;
   const expectedTipZ = lampTarget.z - Math.sin(lampTarget.yaw) * 2.2;
   assert.ok(pointLights.some(l => Math.hypot(l.position.x - expectedTipX, l.position.z - expectedTipZ) < 1e-4), 'nearest PointLight snaps to lamp arm tip');

@@ -469,6 +469,7 @@ export async function applyWaveAPhotoEnhancements(world, assetLoader, options = 
     const plaza = world.monumentsPlaza;
     const placements = plaza?.placements ?? MONUMENT_PLACEMENTS;
     const byId = Object.fromEntries(placements.map((p) => [p.id, p]));
+    const zeroPointMesh = plaza?.group?.getObjectByName?.('zero-point-mural-monument') ?? null;
 
     const [
       muktaPlaqueTex,
@@ -479,7 +480,9 @@ export async function applyWaveAPhotoEnhancements(world, assetLoader, options = 
       mukto03Raw,
     ] = await Promise.all([
       safeLoadDecalTexture(assetLoader, 'mukto-bangla__decal-signage__01'),
-      safeLoadDecalTexture(assetLoader, 'islamic-university-main__decal-signage__01'),
+      zeroPointMesh
+        ? safeLoadDecalTexture(assetLoader, 'islamic-university-main__decal-signage__01')
+        : Promise.resolve(null),
       safeLoadPBRMaps(assetLoader, 'smriti-soudho__prop-sculpture__03', { includeAlbedo: true, clamp: true }),
       safeLoadPBRMaps(assetLoader, 'shaheed-minar__prop-sculpture__02', { includeAlbedo: true, clamp: true }),
       safeLoadPBRMaps(assetLoader, 'sotota-fountain__prop-sculpture__03', { includeAlbedo: true, clamp: true }),
@@ -544,7 +547,7 @@ export async function applyWaveAPhotoEnhancements(world, assetLoader, options = 
     }
 
     const zp = byId['zero-point-mural'];
-    if (zp && zeroPointTex) {
+    if (zeroPointMesh && zp && zeroPointTex) {
       const anchor = new THREE.Group();
       anchor.name = 'zero-point-mural-anchor';
       anchor.position.set(zp.x, 0.045, zp.z);
@@ -601,8 +604,7 @@ export async function applyWaveAPhotoEnhancements(world, assetLoader, options = 
       mesh.material.needsUpdate = true;
     };
 
-    const zeroPointMesh = plaza?.group?.getObjectByName?.('zero-point-mural-monument');
-    attachMonumentPBR(zeroPointMesh, plazaStoneMaps, 2.4, 0.40);
+    if (zeroPointMesh) attachMonumentPBR(zeroPointMesh, plazaStoneMaps, 2.4, 0.40);
 
     const muktaMesh = plaza?.group?.getObjectByName?.('mukta-bangla-monument');
     attachMonumentPBR(muktaMesh, muktoStoneMaps, 2.6, 0.36);

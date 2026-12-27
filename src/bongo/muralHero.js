@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 
 export const HERO_IMPACT_T = 0.47;
+export const HERO_WHOOSH_T = 0.35;
 export const HERO_HITSTOP_NORMAL = 0.085;
 export const HERO_HITSTOP_HEAVY = 0.120;
 export const HERO_WALK_MIN_SPEED = 0.15;
-export const HERO_RUN_MIN_SPEED = 2.6;
-export const HERO_SWING_FALLBACK_DURATION = 1.2;
-export const HERO_HEAVY_FALLBACK_DURATION = 1.5;
+export const HERO_RUN_MIN_SPEED = 3.2;
+export const HERO_SWING_FALLBACK_DURATION = 0.95;
+export const HERO_HEAVY_FALLBACK_DURATION = 1.15;
 
 const HAMMER_SCALE_PROCEDURAL = 1.0;
 const HAMMER_SCALE_SKINNED = 1.0; // Real-world 1:1 metres (0.866 m shaft, 0.175 m forged head)
@@ -52,14 +53,18 @@ function smoothstep01(t) {
  * Matches baked Blender IK curve: choked-up during windup, slides down toward right fist on strike.
  */
 export function hammerLeftGripSlideY(t, heavy = false) {
-  const cSl = 0.43;
-  const wSl = heavy ? 0.43 : 0.41;
-  const iSl = 0.295;
-  const fSl = 0.33;
-  if (t < 0.34) return THREE.MathUtils.lerp(cSl, wSl, smoothstep01(t / 0.34));
-  if (t < 0.47) return THREE.MathUtils.lerp(wSl, iSl, Math.pow((t - 0.34) / 0.13, 1.4));
-  if (t < 0.67) return THREE.MathUtils.lerp(iSl, fSl, smoothstep01((t - 0.47) / 0.20));
-  return THREE.MathUtils.lerp(fSl, cSl, smoothstep01((t - 0.67) / 0.33));
+  const cSl = 0.420;
+  const pSl = 0.390;
+  const wSl = heavy ? 0.305 : 0.340;
+  const iSl = 0.275;
+  const rSl = 0.295;
+  const fSl = 0.370;
+  if (t < 0.16) return THREE.MathUtils.lerp(cSl, pSl, smoothstep01(t / 0.16));
+  if (t < 0.35) return THREE.MathUtils.lerp(pSl, wSl, smoothstep01((t - 0.16) / 0.19));
+  if (t < 0.47) return THREE.MathUtils.lerp(wSl, iSl, Math.pow((t - 0.35) / 0.12, 2.0));
+  if (t < 0.55) return THREE.MathUtils.lerp(iSl, rSl, Math.sin(((t - 0.47) / 0.08) * Math.PI * 0.5));
+  if (t < 0.72) return THREE.MathUtils.lerp(rSl, fSl, smoothstep01((t - 0.55) / 0.17));
+  return THREE.MathUtils.lerp(fSl, cSl, smoothstep01((t - 0.72) / 0.28));
 }
 
 /**
@@ -142,11 +147,13 @@ export function createMuralHero({
   let swingActive = false;
   let swingHeavy = false;
   let swingImpactFired = false;
+  let swingWhooshFired = false;
   let swingElapsed = 0;
   let swingDuration = HERO_SWING_FALLBACK_DURATION;
   let swingImpactT = HERO_IMPACT_T;
   let activeSwingClip = null;
   let activeOnImpact = null;
+  let activeOnWhoosh = null;
   let activeTargetPoint = null;
   let hitstopRemaining = 0;
   let poseBlend = 0;
@@ -258,20 +265,37 @@ export function createMuralHero({
     if (activeTool !== 'hammer' || !hammerInner) return;
 
     const t = swingActive ? THREE.MathUtils.clamp(swingElapsed / Math.max(0.01, swingDuration), 0, 1) : 0;
-    // Slight clamped chest aim bias so hammer striking face visually meets hit.point on the wall
-    if (swingActive && activeTargetPoint && player?.position && t >= 0.28 && t <= 0.54) {
-      const shoulderY = player.position.y + 1.40;
-      const dx = activeTargetPoint.x - player.position.x;
-      const dz = activeTargetPoint.z - player.position.z;
-      const horiz = Math.max(0.35, Math.hypot(dx, dz));
-      const desiredPitch = Math.atan2(activeTargetPoint.y - (shoulderY + 0.35), horiz);
-      const blend = t < 0.47 ? smoothstep01((t - 0.28) / 0.19) : 1 - smoothstep01((t - 0.47) / 0.07);
-      campusRig.applyChestAimPitch?.(desiredPitch * 0.65, blend);
+    let aimApplied = false;
+    // Smoothly turn player toward mural contact point during early windup so swing connects straight ahead
+    if (swingActive && activeTargetPoint && player?.position) {
+      if (t <= 0.36) {
+        const dx = activeTargetPoint.x - player.position.x;
+        const dz = activeTargetPoint.z - player.position.z;
+        if (dx * dx + dz * dz > 0.04) {
+          const targetYaw = Math.atan2(-dx, -dz);
+          const diff = Math.atan2(Math.sin(targetYaw - (player.yaw ?? 0)), Math.cos(targetYaw - (player.yaw ?? 0)));
+          player.yaw = (player.yaw ?? 0) + diff * 0.35;
+          if (player.group?.rotation) player.group.rotation.y = player.yaw;
+        }
+      }
+      if (t >= 0.28 && t <= 0.56) {
+        const shoulderY = player.position.y + 1.38;
+        const dx = activeTargetPoint.x - player.position.x;
+        const dz = activeTargetPoint.z - player.position.z;
+        const horiz = Math.max(0.35, Math.hypot(dx, dz));
+        const desiredPitch = Math.atan2(activeTargetPoint.y - (shoulderY + 0.32), horiz);
+        const blend = t < 0.47 ? smoothstep01((t - 0.28) / 0.19) : 1 - smoothstep01((t - 0.47) / 0.09);
+        campusRig.applyChestAimPitch?.(desiredPitch * 0.55, blend);
+        aimApplied = blend > 0.05;
+      }
     }
 
-    // Lock lead (left) hand straight onto the hammer shaft at exact slide Y (0 mm drift!)
-    const slideY = swingActive ? hammerLeftGripSlideY(t, swingHeavy) : 0.43;
-    campusRig.applyTwoHandHammerIK?.(hammerInner, slideY, 1.0);
+    // Only apply lightweight palm-offset IK safety net when chest pitch aim shifts the frame;
+    // baked Blender clips already guarantee 0 mm grip alignment during carry/walk/run/swing.
+    if (aimApplied) {
+      const slideY = swingActive ? hammerLeftGripSlideY(t, swingHeavy) : 0.38;
+      campusRig.applyTwoHandHammerIK?.(hammerInner, slideY, 0.35);
+    }
   }
 
   function applyProceduralPose(safeDt, speed) {
@@ -379,7 +403,9 @@ export function createMuralHero({
       swingElapsed = 0;
       activeSwingClip = null;
       activeOnImpact = null;
+      activeOnWhoosh = null;
       activeTargetPoint = null;
+      swingWhooshFired = false;
       hitstopRemaining = 0;
       if (isSkinned) {
         campusRig?.setHitstop?.(false);
@@ -413,7 +439,7 @@ export function createMuralHero({
     for (const mat of sprayTintMats) mat.color?.set?.(hex);
   }
 
-  function startSwing({ heavy = false, targetPoint = null, onImpact = null } = {}) {
+  function startSwing({ heavy = false, targetPoint = null, onImpact = null, onWhoosh = null } = {}) {
     if (swingActive) return false;
     const isHeavy = Boolean(heavy);
     const desired = isHeavy ? 'HammerHeavySmash' : 'HammerSwing';
@@ -421,11 +447,16 @@ export function createMuralHero({
     swingActive = true;
     swingHeavy = isHeavy;
     swingImpactFired = false;
+    swingWhooshFired = false;
     swingElapsed = 0;
-    swingDuration = isHeavy ? HERO_HEAVY_FALLBACK_DURATION : HERO_SWING_FALLBACK_DURATION;
+    const clipDur = isSkinned ? campusRig?.getClipDuration?.(desired) : null;
+    swingDuration = Number.isFinite(clipDur) && clipDur > 0.25 && clipDur <= 1.35
+      ? clipDur
+      : isHeavy ? HERO_HEAVY_FALLBACK_DURATION : HERO_SWING_FALLBACK_DURATION;
     swingImpactT = HERO_IMPACT_T;
     activeSwingClip = desired;
     activeOnImpact = typeof onImpact === 'function' ? onImpact : null;
+    activeOnWhoosh = typeof onWhoosh === 'function' ? onWhoosh : null;
     activeTargetPoint = targetPoint ? targetPoint.clone?.() ?? { ...targetPoint } : null;
     hitstopRemaining = 0;
     currentClip = desired;
@@ -437,9 +468,11 @@ export function createMuralHero({
     swingActive = false;
     swingHeavy = false;
     swingImpactFired = false;
+    swingWhooshFired = false;
     swingElapsed = 0;
     activeSwingClip = null;
     activeOnImpact = null;
+    activeOnWhoosh = null;
     activeTargetPoint = null;
     hitstopRemaining = 0;
     usingTool = false;
@@ -466,7 +499,6 @@ export function createMuralHero({
 
   function getHammerHeadWorldPos(out = _headWorldPos) {
     if (!hammerInner) return null;
-    hammerInner.updateMatrixWorld(true);
     if (hammerHeadSocket) return hammerHeadSocket.getWorldPosition(out);
     return out.set(0, 0.815, 0.088).applyMatrix4(hammerInner.matrixWorld);
   }
@@ -492,6 +524,10 @@ export function createMuralHero({
     if (swingActive) {
       swingElapsed += safeDt;
       const t = swingElapsed / Math.max(0.01, swingDuration);
+      if (!swingWhooshFired && t >= HERO_WHOOSH_T) {
+        swingWhooshFired = true;
+        activeOnWhoosh?.({ heavy: swingHeavy, t });
+      }
       if (!swingImpactFired && t >= swingImpactT) {
         swingImpactFired = true;
         const impactCb = activeOnImpact;
@@ -506,6 +542,7 @@ export function createMuralHero({
       if (t >= 1.0) {
         swingActive = false;
         activeOnImpact = null;
+        activeOnWhoosh = null;
         activeSwingClip = null;
         activeTargetPoint = null;
         if (isSkinned) {

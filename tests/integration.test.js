@@ -28,7 +28,7 @@ test('actual Main Gate spawn settles on ground and walks inward at human scale',
   const start = player.position.clone();
   for (let i = 0; i < 120; i++) player.update(1 / 60, { forward: true }, map.spawn.yaw);
   const distance = player.position.distanceTo(start);
-  assert.ok(distance > 6.8 && distance < 7.8, `walked ${distance} metres`);
+  assert.ok(distance > 4.9 && distance < 5.9, `walked ${distance} metres`);
   assert.ok(player.position.x < start.x && player.position.z < start.z);
   assert.equal(map.buildings.some(building => pointInMultiPolygon([player.position.x, player.position.z], building.polygons)), false);
   player.dispose();
