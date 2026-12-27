@@ -149,6 +149,9 @@ const _triA = new THREE.Vector3();
 const _triB = new THREE.Vector3();
 const _triC = new THREE.Vector3();
 const _triHit = new THREE.Vector3();
+const _localRay = new THREE.Ray();
+const _clusterBox = new THREE.Box3();
+const _bestLocalHit = new THREE.Vector3();
 
 function slotForMaterialName(name: string): 0 | 1 | 2 {
   if (/Mural_Front/i.test(name)) return 0;
@@ -281,6 +284,8 @@ export class VoronoiMuralSystem implements MuralSystem {
   private readonly activeDrips: PaintDrip[] = [];
   private readonly wetGridW = 64;
   private readonly wetGridH = 96;
+  private sprayTexDirty = false;
+  private sprayUploadCooldown = 0;
 
   private readonly detachedFrontMat: THREE.ShaderMaterial;
   private readonly detachedConcreteMat: THREE.MeshStandardMaterial;
@@ -456,7 +461,8 @@ export class VoronoiMuralSystem implements MuralSystem {
           const matName =
             m.material instanceof THREE.Material ? m.material.name : 'Concrete_Interior';
           const slot = slotForMaterialName(matName);
-          const g = m.geometry.clone();
+          // Reuse source BufferGeometry directly (avoids cloning 1,726 geometries in RAM)
+          const g = m.geometry;
           if (!g.getAttribute('normal')) g.computeVertexNormals();
           sourceParts.push({ slot, geometry: g });
 
@@ -503,6 +509,9 @@ export class VoronoiMuralSystem implements MuralSystem {
       );
       this.clusterShardIds[cr * this.clusterCols + cc].push(id);
     }
+
+    // Release parsed glTF scene graph now that geometries/textures are referenced directly
+    muralGltf.scene.clear();
 
     // Build ONE merged BufferGeometry with 3 material groups (<= 3 draw calls total!)
     const totalPos: number[] = [];
@@ -1136,50 +1145,70 @@ export class VoronoiMuralSystem implements MuralSystem {
    * so rays pass cleanly through jagged holes!
    */
   raycastIntactBlock(raycaster: THREE.Raycaster, maxDist: number): THREE.Intersection | null {
-    const localRay = new THREE.Ray().copy(raycaster.ray).applyMatrix4(this.invRootMatrix);
-    if (!localRay.intersectBox(this.wallLocalBox, _tmpVec)) return null;
+    _localRay.copy(raycaster.ray).applyMatrix4(this.invRootMatrix);
+    if (!_localRay.intersectBox(this.wallLocalBox, _tmpVec)) return null;
+
+    const cw = this.activeWallWidth / this.clusterCols;
+    const ch = this.activeWallHeight / this.clusterRows;
+    const halfW = this.activeWallWidth * 0.5;
+    const halfD = this.manifest.depth * 0.5 + 0.14;
 
     let bestDist = maxDist;
-    let bestLocalHit: THREE.Vector3 | null = null;
     let bestShardId = -1;
 
-    for (let i = 0; i < this.total; i++) {
-      if (!this.intact[i]) continue;
-      const shard = this.shards[i];
-      if (!localRay.intersectBox(shard.localBox, _tmpVec)) continue;
-      const boxDist = _tmpVec.distanceTo(localRay.origin);
-      if (boxDist > bestDist) continue;
+    for (let cr = 0; cr < this.clusterRows; cr++) {
+      const y0 = cr * ch;
+      const y1 = y0 + ch;
+      for (let cc = 0; cc < this.clusterCols; cc++) {
+        const ci = cr * this.clusterCols + cc;
+        if (this.clusterCounts[ci] === 0) continue;
+        const x0 = -halfW + cc * cw;
+        _clusterBox.min.set(x0 - 0.15, y0 - 0.15, -halfD);
+        _clusterBox.max.set(x0 + cw + 0.15, y1 + 0.15, halfD);
+        if (!_localRay.intersectBox(_clusterBox, _tmpVec)) continue;
+        if (_tmpVec.distanceTo(_localRay.origin) > bestDist) continue;
 
-      const tris = shard.rayTris;
-      if (tris.length === 0) {
-        if (boxDist < bestDist) {
-          bestDist = boxDist;
-          bestLocalHit = _tmpVec.clone();
-          bestShardId = i;
-        }
-        continue;
-      }
-      for (let t = 0; t < tris.length; t += 9) {
-        _triA.set(tris[t], tris[t + 1], tris[t + 2]);
-        _triB.set(tris[t + 3], tris[t + 4], tris[t + 5]);
-        _triC.set(tris[t + 6], tris[t + 7], tris[t + 8]);
-        const hit = localRay.intersectTriangle(_triA, _triB, _triC, false, _triHit);
-        if (!hit) continue;
-        const d = hit.distanceTo(localRay.origin);
-        if (d < bestDist) {
-          bestDist = d;
-          bestLocalHit = hit.clone();
-          bestShardId = i;
+        const ids = this.clusterShardIds[ci];
+        for (let s = 0; s < ids.length; s++) {
+          const id = ids[s];
+          if (!this.intact[id]) continue;
+          const shard = this.shards[id];
+          if (!_localRay.intersectBox(shard.localBox, _tmpVec)) continue;
+          const boxDist = _tmpVec.distanceTo(_localRay.origin);
+          if (boxDist > bestDist) continue;
+
+          const tris = shard.rayTris;
+          if (tris.length === 0) {
+            if (boxDist < bestDist) {
+              bestDist = boxDist;
+              _bestLocalHit.copy(_tmpVec);
+              bestShardId = id;
+            }
+            continue;
+          }
+          for (let t = 0; t < tris.length; t += 9) {
+            _triA.set(tris[t], tris[t + 1], tris[t + 2]);
+            _triB.set(tris[t + 3], tris[t + 4], tris[t + 5]);
+            _triC.set(tris[t + 6], tris[t + 7], tris[t + 8]);
+            const hit = _localRay.intersectTriangle(_triA, _triB, _triC, false, _triHit);
+            if (!hit) continue;
+            const d = hit.distanceTo(_localRay.origin);
+            if (d < bestDist) {
+              bestDist = d;
+              _bestLocalHit.copy(hit);
+              bestShardId = id;
+            }
+          }
         }
       }
     }
 
-    if (bestShardId < 0 || !bestLocalHit) return null;
+    if (bestShardId < 0) return null;
 
-    const worldHit = bestLocalHit.clone().applyMatrix4(this.rootMatrix);
+    const worldHit = _bestLocalHit.clone().applyMatrix4(this.rootMatrix);
     const uv = new THREE.Vector2(
-      THREE.MathUtils.clamp((bestLocalHit.x + this.activeWallWidth * 0.5) / this.activeWallWidth, 0, 1),
-      THREE.MathUtils.clamp(bestLocalHit.y / this.activeWallHeight, 0, 1)
+      THREE.MathUtils.clamp((_bestLocalHit.x + this.activeWallWidth * 0.5) / this.activeWallWidth, 0, 1),
+      THREE.MathUtils.clamp(_bestLocalHit.y / this.activeWallHeight, 0, 1)
     );
     return {
       distance: worldHit.distanceTo(raycaster.ray.origin),
@@ -1361,8 +1390,9 @@ export class VoronoiMuralSystem implements MuralSystem {
         z: (Math.random() - 0.5) * 1.4,
       };
     } else {
-      const velWeight = 0.35 + 0.65 * Math.max(0, Math.min(1, falloff));
-      const outVel = (0.95 + Math.random() * 0.95) * Math.min(1.55, forceScale) * velWeight;
+      const velWeight = 0.42 + 0.58 * Math.max(0, Math.min(1, falloff));
+      const heavyBoost = forceScale > 1.6 ? 1.45 : 1.0;
+      const outVel = (1.6 + Math.random() * 1.6) * Math.min(1.65, forceScale) * velWeight * heavyBoost;
       let sx = 0, sy = 0, sz = 0;
       if (impactPoint) {
         const dx = wp.x - impactPoint.x;
@@ -1370,18 +1400,18 @@ export class VoronoiMuralSystem implements MuralSystem {
         const dz = wp.z - impactPoint.z;
         const len = Math.hypot(dx, dy, dz);
         if (len > 1e-4) {
-          const scatter = 0.42 * velWeight * Math.min(1.25, forceScale);
+          const scatter = 0.72 * velWeight * Math.min(1.4, forceScale) * heavyBoost;
           sx = (dx / len) * scatter;
-          sy = (dy / len) * scatter * 0.35;
+          sy = (dy / len) * scatter * 0.45;
           sz = (dz / len) * scatter;
         }
       }
       imp = {
-        x: (outNormal.x * outVel + sx + (Math.random() - 0.5) * 0.24 * velWeight) * m,
-        y: (0.04 + Math.random() * 0.22) * Math.min(1.2, forceScale) * velWeight * m + sy * m,
-        z: (outNormal.z * outVel + sz + (Math.random() - 0.5) * 0.24 * velWeight) * m,
+        x: (outNormal.x * outVel + sx + (Math.random() - 0.5) * 0.36 * velWeight) * m,
+        y: (0.18 + Math.random() * 0.42) * Math.min(1.35, forceScale) * velWeight * m + sy * m,
+        z: (outNormal.z * outVel + sz + (Math.random() - 0.5) * 0.36 * velWeight) * m,
       };
-      const spin = 1.1 + 2.1 * velWeight;
+      const spin = (2.2 + 3.6 * velWeight) * heavyBoost;
       ang = {
         x: (Math.random() - 0.5) * spin,
         y: (Math.random() - 0.5) * spin,
@@ -1769,17 +1799,17 @@ export class VoronoiMuralSystem implements MuralSystem {
     const cx = THREE.MathUtils.clamp(uv.x, 0, 1) * w;
     // raycastIntactBlock sets uv.y=0 at bottom, 1 at top; canvas y=0 is top (matches sprayUV)
     const cy = (1 - THREE.MathUtils.clamp(uv.y, 0, 1)) * h;
-    const baseR = (heavy ? 78 : 54) * Math.max(0.6, Math.min(1.8, intensity));
+    const baseR = (heavy ? 92 : 68) * Math.max(0.6, Math.min(1.8, intensity));
 
     // Crushed concrete pale dust/spall pit around impact centre (reads clearly on dark & light coats)
-    const halo = ctx.createRadialGradient(cx, cy, 2, cx, cy, baseR * 0.68);
-    halo.addColorStop(0.0, heavy ? 'rgba(34, 30, 26, 0.94)' : 'rgba(54, 48, 42, 0.78)');
-    halo.addColorStop(0.26, heavy ? 'rgba(206, 198, 184, 0.82)' : 'rgba(214, 206, 192, 0.62)');
-    halo.addColorStop(0.68, 'rgba(176, 168, 154, 0.26)');
+    const halo = ctx.createRadialGradient(cx, cy, 3, cx, cy, baseR * 0.72);
+    halo.addColorStop(0.0, heavy ? 'rgba(26, 22, 19, 0.96)' : 'rgba(42, 36, 30, 0.88)');
+    halo.addColorStop(0.28, heavy ? 'rgba(220, 212, 198, 0.88)' : 'rgba(224, 216, 200, 0.76)');
+    halo.addColorStop(0.68, 'rgba(186, 178, 162, 0.34)');
     halo.addColorStop(1.0, 'rgba(155, 146, 134, 0.0)');
     ctx.fillStyle = halo;
     ctx.beginPath();
-    ctx.arc(cx, cy, baseR * 0.68, 0, Math.PI * 2);
+    ctx.arc(cx, cy, baseR * 0.72, 0, Math.PI * 2);
     ctx.fill();
 
     // Branching jagged radial fractures radiating outward with pale chipped-plaster bevel rim
@@ -1827,19 +1857,19 @@ export class VoronoiMuralSystem implements MuralSystem {
     };
     for (const pts of rays) {
       const isMain = pts.length > 3;
-      strokePoly(pts, heavy ? 'rgba(218, 210, 196, 0.62)' : 'rgba(212, 204, 188, 0.48)', isMain ? (heavy ? 5.6 : 4.2) : (heavy ? 3.4 : 2.6));
-      strokePoly(pts, heavy ? 'rgba(18, 15, 13, 0.96)' : 'rgba(24, 20, 18, 0.92)', isMain ? (heavy ? 2.9 : 2.1) : (heavy ? 1.6 : 1.2));
+      strokePoly(pts, heavy ? 'rgba(226, 218, 204, 0.78)' : 'rgba(222, 214, 198, 0.68)', isMain ? (heavy ? 8.2 : 6.2) : (heavy ? 5.0 : 3.8));
+      strokePoly(pts, heavy ? 'rgba(14, 12, 10, 0.98)' : 'rgba(18, 15, 13, 0.96)', isMain ? (heavy ? 4.5 : 3.3) : (heavy ? 2.6 : 1.9));
     }
 
     // Concentric stress ring fracture around center pit
-    const ringR = baseR * (0.28 + Math.random() * 0.10);
-    ctx.strokeStyle = 'rgba(214, 206, 192, 0.44)';
-    ctx.lineWidth = heavy ? 3.6 : 2.6;
+    const ringR = baseR * (0.30 + Math.random() * 0.10);
+    ctx.strokeStyle = 'rgba(224, 216, 200, 0.62)';
+    ctx.lineWidth = heavy ? 5.2 : 4.0;
     ctx.beginPath();
     ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.strokeStyle = 'rgba(22, 19, 16, 0.80)';
-    ctx.lineWidth = heavy ? 1.9 : 1.3;
+    ctx.strokeStyle = 'rgba(18, 15, 12, 0.90)';
+    ctx.lineWidth = heavy ? 2.8 : 2.1;
     ctx.beginPath();
     ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
     ctx.stroke();
@@ -1897,11 +1927,24 @@ export class VoronoiMuralSystem implements MuralSystem {
       this.wetness[wi] *= 0.45;
     }
 
-    this.sprayTex.needsUpdate = true;
+    this.sprayTexDirty = true;
+    if (this.sprayUploadCooldown <= 0) {
+      this.sprayTex.needsUpdate = true;
+      this.sprayTexDirty = false;
+      this.sprayUploadCooldown = 1 / 15;
+    }
   }
 
   update(dt: number): void {
-    if (this.activeDrips.length === 0) return;
+    if (this.sprayUploadCooldown > 0) this.sprayUploadCooldown = Math.max(0, this.sprayUploadCooldown - dt);
+    if (this.activeDrips.length === 0) {
+      if (this.sprayTexDirty && this.sprayUploadCooldown <= 0) {
+        this.sprayTex.needsUpdate = true;
+        this.sprayTexDirty = false;
+        this.sprayUploadCooldown = 1 / 15;
+      }
+      return;
+    }
     let dirty = false;
     const h = this.sprayCanvas.height;
     for (let i = this.activeDrips.length - 1; i >= 0; i--) {
@@ -1927,10 +1970,16 @@ export class VoronoiMuralSystem implements MuralSystem {
       dirty = true;
       if (d.len >= d.maxLen || d.y >= h - 2) this.activeDrips.splice(i, 1);
     }
-    if (dirty) this.sprayTex.needsUpdate = true;
+    if (dirty) this.sprayTexDirty = true;
+    if (this.sprayTexDirty && this.sprayUploadCooldown <= 0) {
+      this.sprayTex.needsUpdate = true;
+      this.sprayTexDirty = false;
+      this.sprayUploadCooldown = 1 / 15;
+    }
   }
 
   syncFromPhysics(): void {
+    if (this.physics.dynamicChunks.size === 0) return;
     for (const [id, rec] of this.physics.dynamicChunks.entries()) {
       if (!rec.body.isDynamic() || rec.body.isSleeping()) continue;
       const t = rec.body.translation();

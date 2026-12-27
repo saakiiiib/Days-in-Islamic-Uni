@@ -77,7 +77,27 @@ export class VanOccupants {
           const p = mesh.geometry.parameters;
           const type = mesh.geometry.type === 'BoxGeometry' ? 'box' : p.thetaLength < 3 ? 'hair' : 'head';
           const size = type === 'box' ? [p.width, p.height, p.depth] : [p.radius, p.radius, p.radius];
-          this.slots[type].push({ driver: index, mesh, scale: new THREE.Matrix4().makeScale(...size), matrix: new THREE.Matrix4() });
+          this.slots[type].push({ driver: index, isShuttle: false, mesh, scale: new THREE.Matrix4().makeScale(...size), matrix: new THREE.Matrix4() });
+        });
+      }
+      // Fold visible RHD shuttle drivers into the exact same 3 InstancedMesh batches (0 extra draw calls).
+      for (let i = 0; i < this.shuttles.length; i++) {
+        const rig = createStudent({
+          palette: {
+            shirt: 0xf4f4ee,
+            skin: SKINS[(i + 1) % SKINS.length],
+            navy: 0x1d4e46,
+            bag: 0x2ec4b6,
+          },
+        });
+        rig.group.name = `shuttle-driver-${i + 1}`;
+        this.shuttleDrivers.push(rig);
+        rig.group.traverse(mesh => {
+          if (!mesh.isMesh) return;
+          const p = mesh.geometry.parameters;
+          const type = mesh.geometry.type === 'BoxGeometry' ? 'box' : p.thetaLength < 3 ? 'hair' : 'head';
+          const size = type === 'box' ? [p.width, p.height, p.depth] : [p.radius, p.radius, p.radius];
+          this.slots[type].push({ driver: i, isShuttle: true, mesh, scale: new THREE.Matrix4().makeScale(...size), matrix: new THREE.Matrix4() });
         });
       }
       const geometries = {
@@ -96,27 +116,12 @@ export class VanOccupants {
       }
       // The rigs are only transform hierarchies; their individual meshes never reach the GPU.
       const unusedGeometries = new Set(), unusedMaterials = new Set();
-      for (const rig of this.drivers) rig.group.traverse(o => {
+      for (const rig of [...this.drivers, ...this.shuttleDrivers]) rig.group.traverse(o => {
         if (o.geometry) unusedGeometries.add(o.geometry);
         if (o.material) unusedMaterials.add(o.material);
       });
       unusedGeometries.forEach(g => g.dispose());
       unusedMaterials.forEach(m => m.dispose());
-
-      // Visible RHD drivers for the Electric Campus Shuttles, synced to Seat_Driver_RHD.
-      for (let i = 0; i < this.shuttles.length; i++) {
-        const rig = createStudent({
-          palette: {
-            shirt: 0xf4f4ee,
-            skin: SKINS[(i + 1) % SKINS.length],
-            navy: 0x1d4e46,
-            bag: 0x2ec4b6,
-          },
-        });
-        rig.group.name = `shuttle-driver-${i + 1}`;
-        this.shuttleDrivers.push(rig);
-        this.group.add(rig.group);
-      }
     }
     this.update(0, { driving: false });
   }
@@ -129,17 +134,6 @@ export class VanOccupants {
         rig.group.updateMatrixWorld(true);
         (van.model?.body ?? van.group).updateWorldMatrix(true, false);
       }
-      for (const [type, slots] of Object.entries(this.slots)) {
-        const batch = this.batches[type];
-        for (let i = 0; i < slots.length; i++) {
-          const slot = slots[i];
-          const body = this.vans[slot.driver].model?.body ?? this.vans[slot.driver].group;
-          slot.matrix.multiplyMatrices(body.matrixWorld, slot.mesh.matrixWorld).multiply(slot.scale);
-          batch.setMatrixAt(i, slot.matrix);
-        }
-        batch.instanceMatrix.needsUpdate = true;
-        batch.computeBoundingSphere();
-      }
       for (let i = 0; i < this.shuttleDrivers.length; i++) {
         const shuttle = this.shuttles[i];
         const rig = this.shuttleDrivers[i];
@@ -147,6 +141,22 @@ export class VanOccupants {
         rig.group.position.set(this._seatPos.x, this._seatPos.y - 0.62, this._seatPos.z);
         rig.group.quaternion.copy(this._seatQuat);
         poseSeatedStudent(rig, { driver: true, steering: shuttle.steering ?? 0 });
+        rig.group.updateMatrixWorld(true);
+      }
+      for (const [type, slots] of Object.entries(this.slots)) {
+        const batch = this.batches[type];
+        for (let i = 0; i < slots.length; i++) {
+          const slot = slots[i];
+          if (slot.isShuttle) {
+            slot.matrix.multiplyMatrices(slot.mesh.matrixWorld, slot.scale);
+          } else {
+            const body = this.vans[slot.driver].model?.body ?? this.vans[slot.driver].group;
+            slot.matrix.multiplyMatrices(body.matrixWorld, slot.mesh.matrixWorld).multiply(slot.scale);
+          }
+          batch.setMatrixAt(i, slot.matrix);
+        }
+        batch.instanceMatrix.needsUpdate = true;
+        batch.computeBoundingSphere();
       }
     }
 

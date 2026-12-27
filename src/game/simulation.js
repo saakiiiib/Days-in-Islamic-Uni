@@ -111,7 +111,7 @@ export class CampusSimulation {
           onImpact: impact => this.impacts.handle(impact),
         });
       }
-      if (this.sideCharacters) this.sideCharacters.update(step);
+      if (this.sideCharacters) this.sideCharacters.update(step, this.session.entity?.position ?? null);
       if (this.ambulance) {
         const ambEvent = this.ambulance.update(step, { crowd: this.crowd });
         if (ambEvent) this.events.push(ambEvent);
@@ -136,13 +136,29 @@ export class CampusSimulation {
     }
     return event;
   }
+  updateDistanceCulling(viewerPos = this.session.entity?.position) {
+    if (!viewerPos || !Number.isFinite(viewerPos.x) || !Number.isFinite(viewerPos.z)) return;
+    const cull = (entity, showDist, hideDist) => {
+      if (!entity?.group) return;
+      if (this.session.driving && this.session.van === entity) { entity.group.visible = true; return; }
+      const d = Math.hypot(entity.position.x - viewerPos.x, entity.position.z - viewerPos.z);
+      if (entity.group.visible && d > hideDist) entity.group.visible = false;
+      else if (!entity.group.visible && d < showDist) entity.group.visible = true;
+    };
+    for (const van of this.vans) cull(van, 70, 84);
+    for (const shuttle of this.shuttles) cull(shuttle, 95, 110);
+    if (this.bus) cull(this.bus, 155, 170);
+    if (this.ambulance) cull(this.ambulance, 140, 155);
+    this.sideCharacters?.update?.(0, viewerPos);
+  }
   animate(dt) {
     if (this.suspended) return;
     if (!this.session.driving) this.player.animate(dt);
-    for (const van of this.vans) van.syncVisuals(dt);
-    for (const shuttle of this.shuttles) shuttle.syncVisuals(dt);
-    if (this.bus) this.bus.syncVisuals(dt);
-    if (this.ambulance) this.ambulance.syncVisuals(dt);
+    this.updateDistanceCulling();
+    for (const van of this.vans) if (van.group.visible) van.syncVisuals(dt);
+    for (const shuttle of this.shuttles) if (shuttle.group.visible) shuttle.syncVisuals(dt);
+    if (this.bus?.group.visible) this.bus.syncVisuals(dt);
+    if (this.ambulance?.group.visible) this.ambulance.syncVisuals(dt);
     this.occupants.update(dt, this.session); this.crowd.animate(dt);
   }
   reset(spawn = this.map.spawn) {

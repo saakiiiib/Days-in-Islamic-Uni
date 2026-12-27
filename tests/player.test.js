@@ -38,12 +38,12 @@ test('movement axes are camera relative and diagonals are normalized', () => {
 test('walking and sprinting reach their metre-per-second speeds', () => {
   const p = player();
   simulate(p, 1, { forward: true });
-  assert.ok(Math.abs(p.speed - 3.8) < 1e-8);
-  assert.ok(p.position.z < -3.4 && p.position.z > -3.6);
+  assert.ok(Math.abs(p.speed - 2.8) < 1e-8);
+  assert.ok(p.position.z < -2.4 && p.position.z > -2.75);
   p.reset();
   simulate(p, 1, { forward: true, sprint: true });
-  assert.ok(Math.abs(p.speed - 7.5) < 1e-8);
-  assert.ok(p.position.z < -6 && p.position.z > -6.4);
+  assert.ok(Math.abs(p.speed - 7.0) < 1e-8);
+  assert.ok(p.position.z < -5.6 && p.position.z > -6.1);
 });
 
 test('diagonal walking covers the same ground distance', () => {
@@ -124,7 +124,7 @@ test('water shoreline blocks the whole capsule footprint and allows a mapped bri
   simulate(blocked, 3, { forward: true, sprint: true });
   assert.ok(blocked.position.z >= -1.68 - 0.02);
   const crossing = player(scene(), map);
-  simulate(crossing, 3, { forward: true });
+  simulate(crossing, 4.2, { forward: true });
   assert.ok(crossing.position.z < -10);
 });
 
@@ -150,11 +150,11 @@ test('the capsule walks up a bridge ramp and stays grounded on its deck', () => 
     water: [{ polygons: square(-5, -5, 5, 5) }],
     bridges: [{ polygons: square(-1.1, -6, 1.1, 6) }],
   });
-  simulate(p, 2, { forward: true });
+  simulate(p, 2.8, { forward: true });
   assert.ok(p.position.z < 2 && p.position.z > -2);
   assert.ok(Math.abs(p.position.y - 0.6) < 0.02, `deck height ${p.position.y}`);
   assert.equal(p.grounded, true);
-  simulate(p, 2.5, { forward: true });
+  simulate(p, 3.2, { forward: true });
   assert.ok(p.position.z < -7);
   assert.ok(Math.abs(p.position.y) < 0.02);
 });

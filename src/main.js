@@ -141,6 +141,9 @@ async function play() {
       handoff.cancel();
       document.body.classList.remove('entering-campus');
     }
+    simulation.updateDistanceCulling?.(simulation.entity?.position ?? null);
+    world?.update?.(0, simulation.entity?.position ?? null);
+    simulation.animate(0);
   }
   const landingElement = $('landing'); if (landingElement) landingElement.hidden = true;
   $('start-screen').hidden = true; $('pause-screen').hidden = true; $('play-hud').hidden = false;
@@ -166,6 +169,7 @@ function resetPlayer() {
   if (inspectionSession.active) { inspectionSession.exit(); syncView(); }
   muralMission?.exitExcavator?.({ teleportToExit: false, notify: false });
   simulation.reset(MAIN_GATE_CONFIG.exteriorSpawn); simulation.setSuspended(false); chase.setDriving(false); chase.reset(MAIN_GATE_CONFIG.exteriorSpawn); accumulator = 0;
+  simulation.updateDistanceCulling?.(MAIN_GATE_CONFIG.exteriorSpawn);
   muralMission?.syncHeroVisibility?.();
   muralMission?.setSuspended?.(false);
   reactions?.reset();
@@ -301,7 +305,9 @@ function tick(t) {
       muralMission.applyExcavatorLook(look);
     } else {
       chase.setDriving(simulation.session.driving);
-      chase.updateTravel(elapsed, simulation.entity, look);
+      // Apply mouse/touch orbit angle before physics step WITHOUT running 5 raycasts twice per frame
+      chase.yaw -= (look.dx ?? 0) * 0.0025;
+      chase.pitch = THREE.MathUtils.clamp(chase.pitch + (look.dy ?? 0) * 0.0025, 0.1, 1.05);
     }
     visibility.prepare(camera);
     simulation.crowd.setView?.({ position: simulation.entity.position, camera, visible: visibility.visible });
@@ -365,13 +371,18 @@ function tick(t) {
       agent.voicePlaying = String(agent.id) === reactions.active?.npcId;
       if (agent.voicePlaying) agent.lastVoiceAt = simulation.crowd.time;
     }
-    if (!muralMission?.isDrivingExcavator) chase.updateTravel(0, simulation.entity);
+    if (!muralMission?.isDrivingExcavator) chase.updateTravel(elapsed, simulation.entity, { dx: 0, dy: 0 });
     world.update(elapsed, simulation.entity.position);
     world.scenery?.update(simulation.entity.position);
     corridorPolish?.update?.(simulation.entity.position, elapsed);
     muralMission?.update(elapsed);
-    sun.target.position.set(Math.round(simulation.entity.position.x * 8) / 8, 0, Math.round(simulation.entity.position.z * 8) / 8);
-    sun.position.copy(sun.target.position).add(sunOffset);
+    const snapX = Math.round(simulation.entity.position.x);
+    const snapZ = Math.round(simulation.entity.position.z);
+    if (sun.target.position.x !== snapX || sun.target.position.z !== snapZ) {
+      sun.target.position.set(snapX, 0, snapZ);
+      sun.position.copy(sun.target.position).add(sunOffset);
+      if (!renderer.shadowMap.autoUpdate) renderer.shadowMap.needsUpdate = true;
+    }
     hud.update(elapsed, simulation.entity, renderer, fps, { simulation, visibility: visibility.sample(elapsed, simulation, simulation.entity.position), headingYaw: muralMission?.isDrivingExcavator ? muralMission.excavatorAimYaw : chase.yaw });
   } else if (state === 'inspection') {
     // No physics, character animation or catch-up accumulation in inspection.
@@ -394,16 +405,14 @@ function tick(t) {
       if (wantsLive && gateFrameDirty && !document.hidden) renderGatePreview();
       requestAnimationFrame(tick); return;
     }
-    if (device.touch) {
-      shadowElapsed += elapsed;
-      if (shadowElapsed >= device.shadowInterval) { renderer.shadowMap.needsUpdate = true; shadowElapsed = 0; }
-    }
+    const shadowRefreshInterval = device.touch ? device.shadowInterval : 1 / 30;
+    shadowElapsed += elapsed;
+    if (shadowElapsed >= shadowRefreshInterval) { renderer.shadowMap.needsUpdate = true; shadowElapsed = 0; }
     const activeCamera = inspectionSession.active ? inspection.camera : handoff.update(elapsed, camera);
     if (!handoff.active) document.body.classList.remove('entering-campus');
     atmosphere?.update(elapsed);
     atmosphere?.follow(activeCamera.position);
     renderer.setScissorTest(false); renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
-    muralMission?.syncHeroVisibility?.();
     renderer.render(scene, activeCamera);
     labels.update(elapsed, activeCamera, simulation.entity.position, { inspection: inspectionSession.active, visible: !handoff.active && ['playing', 'inspection'].includes(state), width: window.innerWidth, height: window.innerHeight });
   }
@@ -455,12 +464,14 @@ async function initialize() {
     simulation = new CampusSimulation(mapData, world.collisionGroup, { scenery: world.scenery, preparedData, characterType: landing.selection.value, touch: device.touch, riggedPedestrians: true, riggedOptions: { baseURL: import.meta.env.BASE_URL } }); player = simulation.player;
     simulation.setSuspended(true);
     player.teleport(MAIN_GATE_CONFIG.exteriorSpawn, MAIN_GATE_CONFIG.exteriorSpawn.yaw);
+    simulation.updateDistanceCulling?.(player.position);
+    world?.update?.(0, player.position);
     visibility = new CampusVisibility([player.world, player.sceneryWorld]);
     renderer = new THREE.WebGLRenderer({ canvas, antialias: device.antialias, powerPreference: 'high-performance' });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.04;
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = device.touch ? THREE.BasicShadowMap : THREE.PCFShadowMap;
-    renderer.shadowMap.autoUpdate = !device.touch; renderer.shadowMap.needsUpdate = true;
+    renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
     scene = new THREE.Scene(); scene.background = new THREE.Color(lightingConfig.skyColor);
     gameplayFog = new THREE.Fog(lightingConfig.fog.color, lightingConfig.fog.near, lightingConfig.fog.far); scene.fog = gameplayFog;
     scene.add(world.group, player.group, simulation.fleetGroup, simulation.shuttleGroup, simulation.busGroup, simulation.ambulanceGroup, simulation.occupants.group, simulation.crowd.group, ...(simulation.riggedCrowdGroup ? [simulation.riggedCrowdGroup] : []), simulation.sideCharactersGroup);
@@ -479,7 +490,7 @@ async function initialize() {
       hudParent: $('app'),
       touch: device.touch,
       onToast: (message, duration) => hud?.toast?.(message, duration),
-      onCameraShake: (mag, dur) => chase?.shake?.(mag, dur),
+      onCameraShake: (mag, dur, opts) => chase?.shake?.(mag, dur, opts),
       onExcavatorChange: (active, { notify = true } = {}) => {
         input?.clear?.();
         syncTouch();
@@ -509,6 +520,7 @@ async function initialize() {
         if (kind === 'main-gate') {
           if (status === 'loaded') {
             canvas.dataset.gateSource = 'bongo-glb';
+            world.mainGate?.disposeProceduralMeshes?.();
             corridorPolish?.applyTimeOfDay?.(lightingConfig);
             gateFrameDirty = true;
             if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
@@ -599,7 +611,9 @@ async function initialize() {
     canvas.dataset.gateSource = 'loading';
     canvas.dataset.dianaSource = 'idle';
     if (corridorPolish) {
-      corridorPolish.loadMainGatePack();
+      void corridorPolish.loadMainGatePack();
+      void corridorPolish.loadStaticMuralShell?.();
+      void corridorPolish.loadDianaChattar?.();
     } else if (typeof world.mainGate?.loadExternalModel === 'function') {
       world.mainGate.loadExternalModel({
         baseURL: import.meta.env.BASE_URL,
