@@ -2186,19 +2186,19 @@ export function buildMainGate(options = {}) {
     return light;
   };
   const archLights = [
-    addGatePointLight('gate-arch-light-left', 0xffc670, 0.8, 38, 1.45, -6.3, 4.9, 2.2),
-    addGatePointLight('gate-arch-light-right', 0xffc670, 0.8, 38, 1.45, 6.3, 4.9, 2.2),
-    addGatePointLight('gate-pavilion-light', 0xffcf7e, 0.8, 30, 1.45, 0, 4.2, 2.2),
-    addGatePointLight('gate-interior-arch-light-left', 0xffc670, 0.7, 38, 1.45, -6.3, 4.9, -2.2),
-    addGatePointLight('gate-interior-arch-light-right', 0xffc670, 0.7, 38, 1.45, 6.3, 4.9, -2.2),
-    addGatePointLight('gate-interior-pavilion-light', 0xffcf7e, 0.7, 30, 1.45, 0, 4.2, -2.2),
+    addGatePointLight('gate-arch-light-left', 0xffc670, 0.8, 24, 2.0, -6.3, 4.9, 2.2),
+    addGatePointLight('gate-arch-light-right', 0xffc670, 0.8, 24, 2.0, 6.3, 4.9, 2.2),
+    addGatePointLight('gate-pavilion-light', 0xffcf7e, 0.8, 20, 2.0, 0, 4.2, 2.2),
+    addGatePointLight('gate-interior-arch-light-left', 0xffc670, 0.7, 24, 2.0, -6.3, 4.9, -2.2),
+    addGatePointLight('gate-interior-arch-light-right', 0xffc670, 0.7, 24, 2.0, 6.3, 4.9, -2.2),
+    addGatePointLight('gate-interior-pavilion-light', 0xffcf7e, 0.7, 20, 2.0, 0, 4.2, -2.2),
   ];
-  addGatePointLight('gate-approach-ext-near', 0xffcf82, 0, 40, 1.45, 0, 4.0, 8.5);
-  addGatePointLight('gate-approach-ext-left', 0xffcf82, 0, 40, 1.45, -9.0, 3.75, 16.5);
-  addGatePointLight('gate-approach-ext-right', 0xffcf82, 0, 40, 1.45, 6.5, 3.75, 16.5);
-  addGatePointLight('gate-approach-ext-far', 0xffcf82, 0, 40, 1.45, 1.5, 4.0, 25.0);
-  addGatePointLight('gate-approach-int-near', 0xffcf82, 0, 40, 1.45, 0, 4.0, -8.5);
-  addGatePointLight('gate-approach-int-mid', 0xffcf82, 0, 42, 1.45, 0, 4.0, -18.5);
+  addGatePointLight('gate-approach-ext-near', 0xffcf82, 0, 22, 2.0, 0, 4.0, 8.5);
+  addGatePointLight('gate-approach-ext-left', 0xffcf82, 0, 22, 2.0, -9.0, 3.75, 16.5);
+  addGatePointLight('gate-approach-ext-right', 0xffcf82, 0, 22, 2.0, 6.5, 3.75, 16.5);
+  addGatePointLight('gate-approach-ext-far', 0xffcf82, 0, 22, 2.0, 1.5, 4.0, 25.0);
+  addGatePointLight('gate-approach-int-near', 0xffcf82, 0, 22, 2.0, 0, 4.0, -8.5);
+  addGatePointLight('gate-approach-int-mid', 0xffcf82, 0, 24, 2.0, 0, 4.0, -18.5);
 
   // ==========================================================================
   // 11. LIGHTWEIGHT WORLD-SPACE BOX COLLIDERS & OBSTACLES (never collide vs GLB tris)
@@ -2295,19 +2295,19 @@ export function buildMainGate(options = {}) {
     const tod = lastLightingConfig.timeOfDay ?? 'golden';
     const emissiveBoost = Number.isFinite(lastLightingConfig.emissiveBoost) ? lastLightingConfig.emissiveBoost : 0;
     const isNight = tod === 'night';
-    const isDusk = tod === 'dusk';
+    const isDusk = tod === 'dusk' || tod === 'bluehour';
 
-    const kalimaIntensity = isNight ? 2.6 : isDusk ? 1.85 : emissiveBoost > 0 ? 0.45 : 0.18;
+    const kalimaIntensity = isNight ? 1.85 : isDusk ? 1.55 : emissiveBoost > 0 ? 0.45 : 0.18;
     if (kalimaMaterial) {
       kalimaMaterial.emissiveIntensity = kalimaIntensity;
     }
 
     const uplights = gateRig.getObjectByName('warm-uplights');
     if (uplights?.material) {
-      uplights.material.emissiveIntensity = isNight ? 3.6 : isDusk ? 3.0 : 1.0 + emissiveBoost * 1.4;
+      uplights.material.emissiveIntensity = isNight ? 2.4 : isDusk ? 1.9 : 1.0 + emissiveBoost * 1.1;
     }
 
-    const archIntensity = isNight ? 38.0 : isDusk ? 22.0 : 0.0;
+    const archIntensity = isNight ? 6.5 : isDusk ? 3.8 : 0.0;
     for (const light of archLights) {
       light.intensity = light.name.includes('interior') ? archIntensity * 0.88 : archIntensity;
       light.visible = light.intensity > 0.01;

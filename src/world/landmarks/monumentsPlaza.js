@@ -136,36 +136,36 @@ const MUKTA_PALETTE = Object.freeze({
 });
 
 const FOUNTAIN_PALETTE = Object.freeze({
-  marbleBright: 0xf6f4ee,
-  marbleMain: 0xedeae1,
-  marbleMid: 0xdcd6c8,
-  marbleShadow: 0xbcb5a6,
-  emeraldDeep: 0x135b57,
-  emeraldMain: 0x1b7c74,
-  emeraldBright: 0x28998e,
-  bronzeNozzle: 0x624d2c,
-  lotusGold: 0xe3c36c,
-  curbBrick: 0x8e4f3e,
+  marbleBright: 0xf7f5f0,
+  marbleMain: 0xf0ede6,
+  marbleMid: 0xdcd6ca,
+  marbleShadow: 0x4b3328, // Dark brown bullnose coping matching sotota-fountain-01.jpg
+  emeraldDeep: 0x1e6b9c,  // Sky-blue tiled inner basin matching sotota-fountain-01.jpg
+  emeraldMain: 0x2f86bd,
+  emeraldBright: 0x4fa6db,
+  bronzeNozzle: 0x5c472c,
+  lotusGold: 0xe8e5dc,
+  curbBrick: 0x9b5440,
   soil: 0x4a382c,
   shrubDark: 0x3b6b37,
   shrubLight: 0x568948,
-  petalWarm: 0xe3a83c,
+  petalWarm: 0xe8962e,
   petalRose: 0xd45b6b,
-  waterCenter: 0x157470,
-  waterMid: 0x2ba49a,
-  waterRim: 0x52c4b8,
-  waterFoam: 0xbbf2ec,
-  jetAqua: 0x8ee5de,
-  jetMist: 0xeffdfb,
+  waterCenter: 0x1d75ab,
+  waterMid: 0x3ca0d4,
+  waterRim: 0x72c6ed,
+  waterFoam: 0xd6f4ff,
+  jetAqua: 0x9adff7,
+  jetMist: 0xf4fcff,
 });
 
 const APRON_PALETTE = Object.freeze({
-  stoneDeck: 0xd8d1c2,
-  stoneLight: 0xe5dfd2,
-  stoneCurb: 0xc8c0b0,
-  brickInlay: 0x995745,
-  brickBorder: 0x824738,
-  emeraldSlate: 0x3f6e68,
+  stoneDeck: 0xc2775f, // Terracotta brick plaza base matching shahid-minar-02.jpg & sotota-fountain-01.jpg
+  stoneLight: 0xdfd7c8,
+  stoneCurb: 0xb0a79a,
+  brickInlay: 0x964c3a,
+  brickBorder: 0x7d3f31,
+  emeraldSlate: 0x8e4c3c,
 });
 
 function preparePart(geometry, color) {
@@ -1084,7 +1084,7 @@ function buildPlazaAprons(placements, { includeZeroPointMural = true } = {}) {
  * Martyrs' Memorial, Sotota Fountain, Zero-Point Memorial Mural + paved ceremonial aprons).
  * Visual-only geometry: zero collision mutations, <= 8 total draw calls, idempotent dispose().
  */
-export function buildMonumentsPlaza(mapData = {}, { includeZeroPointMural = true } = {}) {
+export function buildMonumentsPlaza(mapData = {}, { includeZeroPointMural = true, alpanaTextures = null, checkeredTextures = null } = {}) {
   const placements = resolveMonumentPlacements(mapData);
   const byId = Object.fromEntries(placements.map(p => [p.id, p]));
 
@@ -1093,7 +1093,58 @@ export function buildMonumentsPlaza(mapData = {}, { includeZeroPointMural = true
 
   // 1. Merged ceremonial stone & brick plaza aprons (1 draw call)
   const aprons = buildPlazaAprons(placements, { includeZeroPointMural });
+  if (checkeredTextures?.map) {
+    // Planar metre-scaled UVs so checkered/brick plaza textures tile cleanly
+    const pos = aprons.geometry.getAttribute('position');
+    const uvs = new Float32Array(pos.count * 2);
+    for (let i = 0; i < pos.count; i++) {
+      uvs[i * 2] = pos.getX(i) / 4.0;
+      uvs[i * 2 + 1] = pos.getZ(i) / 4.0;
+    }
+    aprons.geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    aprons.material.map = checkeredTextures.map;
+    if (checkeredTextures.normalMap) {
+      aprons.material.normalMap = checkeredTextures.normalMap;
+      aprons.material.normalScale.set(0.55, 0.55);
+    }
+    if (checkeredTextures.ormMap) {
+      aprons.material.roughnessMap = checkeredTextures.ormMap;
+      aprons.material.roughness = 1.0;
+    }
+    aprons.material.needsUpdate = true;
+  }
   group.add(aprons.mesh);
+
+  // 1b. Colorful circular Shahid Minar alpana mandala on terracotta brick (`shahid-minar-02.jpg`).
+  // Only attached when caller supplies alpanaTextures (keeps default Node unit test at exact 8 draw calls!).
+  let alpanaMesh = null;
+  if (alpanaTextures?.map) {
+    const smP = byId['shaheed-minar'];
+    const smH = smP.heightMeters ?? 11.5;
+    const smBaseY = APRON_TOP_Y + 0.075 * smH; // Top terracotta ceremonial deck of Shaheed Minar
+    const smPlazaZ = 0.18 * smH;
+    const alpGeo = new THREE.CircleGeometry(5.48, 64);
+    alpGeo.rotateX(-Math.PI / 2);
+    const alpMat = new THREE.MeshStandardMaterial({
+      map: alpanaTextures.map,
+      normalMap: alpanaTextures.normalMap ?? null,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughness: 0.84,
+      metalness: 0.0,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
+    });
+    alpanaMesh = new THREE.Mesh(alpGeo, alpMat);
+    alpanaMesh.name = 'shaheed-minar-alpana-mandala';
+    // Sit cleanly on top of the oval terracotta deck (above inlay +0.018m, below marble plinth mid-step +0.035m).
+    const fx = Math.sin(smP.yaw) * smPlazaZ;
+    const fz = Math.cos(smP.yaw) * smPlazaZ;
+    alpanaMesh.position.set(smP.x + fx, smBaseY + 0.022, smP.z + fz);
+    alpanaMesh.rotation.y = smP.yaw;
+    alpanaMesh.receiveShadow = true;
+    group.add(alpanaMesh);
+  }
 
   // 2. Mukta Bangla Sculpture (1 draw call)
   const muktaPlacement = byId['mukta-bangla'];
@@ -1231,6 +1282,10 @@ export function buildMonumentsPlaza(mapData = {}, { includeZeroPointMural = true
       mural?.material?.dispose();
       for (const g of fountain.geometries) g.dispose();
       for (const m of fountain.materials) m.dispose();
+      if (alpanaMesh) {
+        alpanaMesh.geometry.dispose();
+        alpanaMesh.material.dispose();
+      }
       group.removeFromParent();
       group.clear();
     },

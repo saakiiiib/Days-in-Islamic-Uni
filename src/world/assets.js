@@ -120,6 +120,8 @@ export function createWorldAssetPipeline({
     if (disposed) return;
     const [color, normal, orm] = maps;
     for (const key of MATERIAL_ASSETS[asset]) {
+      // Preserve procedural checkered brick plazas & weathered red brick relief maps when active.
+      if (world.overhaul?.textures?.active && (key === 'paths' || key === 'brick')) continue;
       const material = world.materials[key]; if (!material) continue;
       material.map = color; material.normalMap = normal; material.normalScale.setScalar(asset === 'Grass004' ? .3 : asset === 'Asphalt010' ? .45 : .5);
       material.aoMap = orm; material.aoMapIntensity = .35;

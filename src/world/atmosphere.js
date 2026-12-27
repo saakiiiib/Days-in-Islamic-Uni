@@ -37,14 +37,26 @@ const LEGACY_SKY_DEFAULTS = Object.freeze({
     exposure: 0.88,
     envColors: { zenith: 0x8a9aa0, horizon: 0xc2c8c8, ground: 0x62685a },
   },
+  monsoon: {
+    turbidity: 11.5,
+    rayleigh: 0.52,
+    mieCoefficient: 0.018,
+    mieDirectionalG: 0.68,
+    cloudOpacity: 0.84,
+    cloudTint: 0x64747e,
+    exposure: 0.84,
+    envColors: { zenith: 0x3b4d5a, horizon: 0x6e808a, ground: 0x36423a },
+  },
 });
 
 const VISIBLE_SKY_TUNING = Object.freeze({
+  sunrise: { skyGain: 0.58, horizonBlend: 0.90, sunGlowHex: 0xffa67a, sunGlowStrength: 0.88 },
   morning: { skyGain: 0.42, horizonBlend: 0.88, sunGlowHex: 0xffe4b8, sunGlowStrength: 0.24 },
   midday: { skyGain: 0.26, horizonBlend: 0.85, sunGlowHex: 0xfff3de, sunGlowStrength: 0.12 },
   golden: { skyGain: 0.44, horizonBlend: 0.92, sunGlowHex: 0xffb35c, sunGlowStrength: 0.85 },
   dusk: { skyGain: 1.05, horizonBlend: 0.84, sunGlowHex: 0xf28246, sunGlowStrength: 0.88 },
-  night: { skyGain: 0.08, horizonBlend: 0.94, sunGlowHex: 0x3b588f, sunGlowStrength: 0.06 },
+  bluehour: { skyGain: 0.48, horizonBlend: 0.86, sunGlowHex: 0x6b8fd4, sunGlowStrength: 0.45 },
+  night: { skyGain: 0.05, horizonBlend: 0.92, sunGlowHex: 0x2f4b82, sunGlowStrength: 0.05 },
   default: { skyGain: 0.34, horizonBlend: 0.86, sunGlowHex: 0xfff0d4, sunGlowStrength: 0.18 },
 });
 

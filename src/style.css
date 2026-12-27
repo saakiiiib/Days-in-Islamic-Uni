@@ -19,5 +19,40 @@
 @media(max-width:800px){.location-banner{min-width:8.2rem;padding:8px 11px 9px}}
 .view-menu{position:relative}.view-menu>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:6px;padding:8px 10px;border:1px solid #e2e9d144;border-radius:3px;background:#17362fe6;color:#e7eadb;font:9px monospace;box-shadow:0 2px 10px #112d2720;user-select:none}.view-menu>summary::-webkit-details-marker{display:none}.view-menu[open]>summary{border-color:#eab859aa;background:#294c3fec;color:#ffda91}.view-menu>summary:hover{background:#35574bf5}
 .view-menu-panel{position:absolute;right:0;top:calc(100% + 4px);display:flex;flex-direction:column;gap:5px;min-width:170px;padding:8px;background:#14392ff5;border:1px solid #d4dfc588;border-radius:3px;box-shadow:0 6px 24px #08191366;z-index:10}.view-menu-panel>button{width:100%;justify-content:flex-start}.view-menu-panel .lighting-controls summary{width:100%;min-height:0;padding:7px 10px;font:9px monospace;color:#e7eadb;list-style:none}.view-menu-panel .lighting-controls summary::-webkit-details-marker{display:none}.view-menu-panel .lighting-options{position:static;width:auto;margin-top:4px;border-color:#e2e9d144}
-body.hud-hidden #play-hud,body.hud-hidden #view-toolbar,body.hud-hidden #place-labels,body.hud-hidden .game-header,body.hud-hidden .attribution,body.hud-hidden #inspection-banner,body.hud-hidden #debug-panel{display:none!important}
+body.hud-hidden #play-hud,body.hud-hidden #view-toolbar,body.hud-hidden #graphics-panel,body.hud-hidden #place-labels,body.hud-hidden .game-header,body.hud-hidden .attribution,body.hud-hidden #inspection-banner,body.hud-hidden #debug-panel{display:none!important}
 @media(max-height:600px){.map-compass{width:36px;height:36px;top:4px;right:4px}}
+/* ---- DIU Immersive 1.0 Inspired Graphics Overhaul HUD (IU Emerald & Gold Glass) ---- */
+.minimap-card{border-radius:50%;width:210px;height:210px;padding:7px;background:rgba(12,26,23,0.78);backdrop-filter:blur(12px);border:1.5px solid rgba(234,184,89,0.48);box-shadow:0 8px 28px rgba(4,14,11,0.52);display:grid;place-items:center}
+.minimap-frame{width:194px;height:194px;border-radius:50%;overflow:hidden;border:1px solid rgba(255,255,255,0.18)}
+#minimap{width:194px;height:194px;border-radius:50%;display:block}
+.minimap-card .map-heading,.minimap-card .map-caption{position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap;text-shadow:0 1px 6px rgba(0,0,0,0.75);pointer-events:none}
+.minimap-card .map-heading{top:-22px;gap:0;justify-content:center;align-items:center;font:700 8px/1 monospace;letter-spacing:0.9px;color:#efe8d0;background:rgba(11,22,20,0.78);padding:4px 10px;border-radius:99px;border:1px solid rgba(234,184,89,0.32)}
+.minimap-card .map-heading span:last-child::before{content:'·';margin:0 6px;color:rgba(234,184,89,0.75);font-weight:700}
+.minimap-card .map-caption{bottom:-18px;font:7px/1 monospace;color:#d6e2d0;background:rgba(11,22,20,0.68);padding:3px 8px;border-radius:99px}
+.map-compass{width:40px;height:40px;top:10px;right:10px;background:rgba(11,22,20,0.82);backdrop-filter:blur(6px)}
+.controls-strip{background:rgba(11,22,20,0.68);backdrop-filter:blur(10px);padding:6px 14px;border-radius:999px;border:1px solid rgba(255,255,255,0.12);box-shadow:0 4px 18px rgba(0,0,0,0.34);gap:14px}
+.place-label{background:rgba(11,24,21,0.76);backdrop-filter:blur(8px);border:1px solid rgba(234,184,89,0.35);border-radius:999px;padding:5px 12px}
+.place-label:after{border-top-color:rgba(234,184,89,0.75)}
+.graphics-panel{position:absolute;right:24px;top:138px;width:288px;z-index:4;background:rgba(11,22,20,0.74);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(234,184,89,0.30);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,0.42);color:#f3eee0;font:11px/1.35 'Plus Jakarta Sans',system-ui,sans-serif;overflow:hidden}
+.graphics-panel.is-collapsed{width:auto;min-width:138px}
+.graphics-panel.is-collapsed .gp-body{display:none}
+.gp-header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;border-bottom:1px solid rgba(255,255,255,0.08);background:rgba(18,42,36,0.55)}
+.graphics-panel.is-collapsed .gp-header{border-bottom:0}
+.gp-title{font-weight:700;font-size:11.5px;letter-spacing:0.2px;color:#f6efd8}
+.gp-toggle{background:transparent;border:0;color:#eab859;font-size:15px;line-height:1;padding:2px 4px;cursor:pointer;border-radius:4px}
+.gp-toggle:hover{background:rgba(234,184,89,0.16)}
+.gp-body{display:flex;flex-direction:column;gap:8px;padding:10px 12px}
+.gp-row{display:flex;flex-direction:column;gap:4px}
+.gp-label{font-size:9.5px;font-weight:600;text-transform:uppercase;letter-spacing:0.8px;color:#b8c9be}
+.gp-pills{display:flex;flex-wrap:nowrap;gap:4px}
+.gp-pill{flex:1 1 auto;padding:4px 6px;font:600 9.5px/1.2 'Plus Jakarta Sans',sans-serif;color:#d6e2d8;background:rgba(255,255,255,0.07);border:1px solid rgba(255,255,255,0.12);border-radius:6px;cursor:pointer;white-space:nowrap;text-align:center;transition:background .15s,border-color .15s}
+.gp-pill:hover{background:rgba(255,255,255,0.14)}
+.gp-pill.is-active{background:#eab859;color:#112620;border-color:#f6d380}
+.gp-slider-wrap{display:flex;align-items:center;gap:8px}
+.gp-slider{flex:1;accent-color:#eab859;height:4px;cursor:pointer}
+.gp-val{font:600 9.5px monospace;color:#d9e2d2;min-width:34px;text-align:right}
+.gp-check{display:flex;align-items:center;gap:6px;font-size:10.5px;color:#d8e3da;cursor:pointer}
+.gp-check input{accent-color:#eab859;margin:0}
+.gp-reset{margin-top:2px;padding:6px 10px;border-radius:7px;border:1px solid rgba(234,184,89,0.34);background:rgba(255,255,255,0.06);color:#f2e7ca;font:600 10px sans-serif;cursor:pointer}
+.gp-reset:hover{background:rgba(234,184,89,0.18)}
+@media(max-width:800px){.minimap-card{width:144px;height:144px}.minimap-frame,#minimap{width:130px;height:130px}.minimap-card .map-heading{font-size:6.5px;padding:3px 8px;letter-spacing:0.6px}.graphics-panel{right:12px;top:128px;width:236px}.gp-pills{flex-wrap:wrap}}

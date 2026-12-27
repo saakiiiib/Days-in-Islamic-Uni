@@ -21,6 +21,13 @@ import { horizontalUVs, facadeUVs, ensureBatchUVs, disposeWorldTextures } from '
 import { buildScenery } from './scenery.js';
 import { buildMainGate } from './mainGate.js';
 import { buildWaterDetails } from './waterDetail.js';
+import { createOverhaulUniforms, syncOverhaulUniformsFromLighting } from './overhaulUniforms.js';
+import { getQualityPreset } from './qualityPresets.js';
+import { createOverhaulTextureBundle } from './proceduralTextures.js';
+import { attachVolumetricFogAndHooks } from './shaders/parallaxRelief.js';
+import { buildLivingCampus } from './livingCampus.js';
+import { createWaterPlanarReflector } from './waterReflection.js';
+import { ringBounds } from '../map/geometry.js';
 
 export { bridgeHeightAt } from './bridge.js';
 
@@ -73,14 +80,17 @@ class SpatialBatches {
   }
 }
 
-export function buildWorld(mapData, { onProgress = () => {}, preparedData = null } = {}) {
+export function buildWorld(mapData, { onProgress = () => {}, preparedData = null, qualityId = 'high' } = {}) {
+  const qualityPreset = getQualityPreset(qualityId);
+  const overhaulUniforms = createOverhaulUniforms();
+  const overhaulTextures = createOverhaulTextureBundle(qualityPreset);
   const group = new THREE.Group(); group.name = 'islamic-university-map';
   const collisionGroup = new THREE.Group(); collisionGroup.name = 'campus-colliders'; collisionGroup.visible = false;
   const standard = (color, options = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.94, ...options });
   const materials = {
     ground: standard(0xffffff, { vertexColors: true, roughness: 0.95, envMapIntensity: 0.22 }),
     pavement: standard(0xffffff, { vertexColors: true, roughness: 0.90, envMapIntensity: 0.28, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
-    asphalt: standard(0x2f3538, { roughness: 0.82, envMapIntensity: 0.22, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
+    asphalt: standard(0x2f3538, { roughness: 0.82, envMapIntensity: 0.28, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
     paths: standard(0xd3cebc, { roughness: 0.90, envMapIntensity: 0.28, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
     edges: standard(0xaeb5aa, { vertexColors: true, roughness: 0.90, envMapIntensity: 0.28, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
     building: standard(0xffffff, { vertexColors: true, roughness: 0.86, envMapIntensity: 0.35 }),
@@ -106,11 +116,58 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
   // Concrete roof/wall appearance is carried by their own UVs and vertex tints;
   // sharing the material retains batching instead of doubling academic chunks.
   materials.roof.dispose(); materials.roof = materials.building;
-  const waterEnhancer = enhanceWaterMaterial(materials.water);
+  // Attach procedural overhaul shaders only when running with a browser canvas (preserves Node tests cleanly).
+  if (overhaulTextures.active) {
+    attachVolumetricFogAndHooks(materials.ground, overhaulUniforms, { cacheKey: 'iu-ground', macroGrass: true });
+    attachVolumetricFogAndHooks(materials.asphalt, overhaulUniforms, { cacheKey: 'iu-asphalt', wetPlaza: true });
+    attachVolumetricFogAndHooks(materials.paths, overhaulUniforms, { cacheKey: 'iu-paths', parallaxSteps: qualityPreset.parallaxSteps, wetPlaza: true });
+    attachVolumetricFogAndHooks(materials.pavement, overhaulUniforms, { cacheKey: 'iu-pavement', parallaxSteps: qualityPreset.parallaxSteps, wetPlaza: true });
+    attachVolumetricFogAndHooks(materials.edges, overhaulUniforms, { cacheKey: 'iu-edges', wetPlaza: true });
+    attachVolumetricFogAndHooks(materials.building, overhaulUniforms, { cacheKey: 'iu-building' });
+    attachVolumetricFogAndHooks(materials.brick, overhaulUniforms, { cacheKey: 'iu-brick', parallaxSteps: qualityPreset.parallaxSteps });
+    attachVolumetricFogAndHooks(materials.decor, overhaulUniforms, { cacheKey: 'iu-decor' });
+    attachVolumetricFogAndHooks(materials.bridge, overhaulUniforms, { cacheKey: 'iu-bridge' });
+    attachVolumetricFogAndHooks(materials.windows, overhaulUniforms, {
+      cacheKey: 'iu-windows',
+      windowEmissiveMap: overhaulTextures.windowEmissive,
+    });
+    if (overhaulTextures.checkeredBrick?.map) {
+      materials.paths.map = overhaulTextures.checkeredBrick.map;
+      materials.paths.normalMap = overhaulTextures.checkeredBrick.normalMap;
+      materials.paths.normalScale.set(0.45, 0.45);
+      materials.paths.roughnessMap = overhaulTextures.checkeredBrick.ormMap;
+      materials.paths.roughness = 1.0;
+    }
+    if (overhaulTextures.redBrick?.map) {
+      materials.brick.map = overhaulTextures.redBrick.map;
+      materials.brick.normalMap = overhaulTextures.redBrick.normalMap;
+      materials.brick.normalScale.set(0.5, 0.5);
+      materials.brick.roughnessMap = overhaulTextures.redBrick.ormMap;
+      materials.brick.roughness = 1.0;
+    }
+  }
+  const waterEnhancer = enhanceWaterMaterial(materials.water, { uniforms: overhaulTextures.active ? overhaulUniforms : null });
   // Keep calibrated lake sheen even after the browser ripple normal-map enhancer attaches.
   materials.water.roughness = 0.14;
   materials.water.metalness = 0.16;
   materials.water.envMapIntensity = 1.05;
+  const waterBoxes = [];
+  for (const w of mapData.water ?? []) {
+    for (const poly of w.polygons ?? []) {
+      if (poly?.[0]?.length >= 4) waterBoxes.push(ringBounds(poly[0]));
+    }
+  }
+  const waterReflector = overhaulTextures.active
+    ? createWaterPlanarReflector({
+        waterY: 0.021,
+        maxDistance: 260,
+        waterBoxes,
+        scale: qualityPreset.waterReflectScale,
+        interval: qualityPreset.waterReflectInterval,
+        useHalfFloat: qualityPreset.bloomEnabled,
+      })
+    : null;
+  const waterMeshes = [];
   const batches = new SpatialBatches(group, collisionGroup);
   const bounds = mapData.bounds;
   const ground = new THREE.PlaneGeometry(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ);
@@ -242,9 +299,16 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
     for (const rail of geometries.rails) batches.add(rail, materials.rail, ...centre, { kind: 'bridge-rail' });
   }
   batches.finish();
+  group.traverse((obj) => {
+    if (obj.isMesh && obj.name === 'water-chunk') waterMeshes.push(obj);
+  });
   const waterDetails = buildWaterDetails(mapData);
   group.add(waterDetails.group);
-  const monumentsPlaza = buildMonumentsPlaza(mapData, { includeZeroPointMural: false });
+  const monumentsPlaza = buildMonumentsPlaza(mapData, {
+    includeZeroPointMural: false,
+    alpanaTextures: overhaulTextures.active ? overhaulTextures.alpana : null,
+    checkeredTextures: overhaulTextures.active ? overhaulTextures.checkeredBrick : null,
+  });
   landmarkModels.push(monumentsPlaza);
   group.add(monumentsPlaza.group);
   const pondGhat = buildShahAzizurPondGhat(mapData);
@@ -300,7 +364,15 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
     }
   }
   const vegetation = preparedData?.vegetation ?? planReferenceVegetation(mapData);
-  addCampusFoliage(mapData, group, materials, vegetation);
+  addCampusFoliage(mapData, group, materials, vegetation, {
+    textures: overhaulTextures,
+    uniforms: overhaulUniforms,
+    preset: qualityPreset,
+  });
+  const livingCampus = overhaulTextures.active
+    ? buildLivingCampus(mapData, { textures: overhaulTextures, uniforms: overhaulUniforms, preset: qualityPreset })
+    : null;
+  if (livingCampus) group.add(livingCampus.group);
   const scenery = buildScenery(mapData, { vegetation, preparedProps: preparedData?.scenery });
   group.add(scenery.group);
   if (scenery.lightGroup) group.add(scenery.lightGroup);
@@ -319,14 +391,38 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
   group.updateMatrixWorld(true); collisionGroup.updateMatrixWorld(true);
   onProgress('Campus geometry ready');
   let elapsed = 0, disposed = false;
+  let currentQuality = qualityPreset;
   const world = {
     group, collisionGroup, materials, scenery, bridgeMeshes: batches.bridgeMeshes, buildingMeshes: batches.buildingMeshes,
     landmarkModels, academicFacadeProfiles, waterDetails, mainGate, monumentsPlaza, pondGhat,
+    livingCampus,
+    overhaul: {
+      uniforms: overhaulUniforms,
+      textures: overhaulTextures,
+      waterEnhancer,
+      waterReflector,
+      waterMeshes,
+      waterBoxes,
+      get quality() { return currentQuality; },
+      applyTimeOfDay(config = {}, overrides = {}) {
+        syncOverhaulUniformsFromLighting(overhaulUniforms, config, overrides);
+        livingCampus?.applyTimeOfDay?.(config, overrides.campusLights !== false);
+      },
+      setQuality(nextPreset) {
+        currentQuality = nextPreset;
+        waterReflector?.setQuality?.({
+          scale: nextPreset.waterReflection ? nextPreset.waterReflectScale : 0,
+          interval: nextPreset.waterReflectInterval,
+        });
+      },
+    },
     landmarkRecords: (mapData.buildings ?? []).map(getCampusLandmark).filter(Boolean),
     decoration: { roads: roadAppearance, vegetation, entryTreatments }, footprintDebug, labelAnchors: mapData.places ?? [],
-    update(dt, viewerPos = null) {
+    update(dt, viewerPos = null, { playerPos = null, agents = [] } = {}) {
       elapsed += Math.max(0, dt);
+      overhaulUniforms.uTime.value = elapsed;
       waterEnhancer.update(dt);
+      livingCampus?.update?.(viewerPos, { playerPos, agents });
       for (const model of landmarkModels) model.update?.(dt, viewerPos);
       if (viewerPos && Number.isFinite(viewerPos.x) && Number.isFinite(viewerPos.z)) {
         // Cull distant lakeside reed/lotus details (> 260 m from IU Lake) and far residential/pond props
@@ -359,6 +455,9 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
       if (disposed) return;
       disposed = true;
       waterEnhancer.dispose();
+      waterReflector?.dispose();
+      livingCampus?.dispose();
+      overhaulTextures.dispose();
       landmarkModels.forEach(model => model.dispose());
       waterDetails.dispose();
       world.waveAResources?.dispose?.();
