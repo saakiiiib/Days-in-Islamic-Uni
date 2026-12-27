@@ -3,14 +3,19 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { pointInMultiPolygon, pointToSegmentDistance } from '../map/geometry.js';
 import { MAIN_GATE_CONFIG } from './mainGate.js';
-import { MURAL_CENTER, EXCAVATOR_START_POS, TOOL_TABLE_POS } from '../bongo/muralMission.js';
+import { MURAL_CENTER, MURAL_FRONT, MURAL_YAW, MURAL_PORTRAIT_W, MURAL_PORTRAIT_BASE_Y, EXCAVATOR_START_POS, TOOL_TABLE_POS } from '../bongo/muralMission.js';
+import { batchStaticGlb } from './batchStaticGlb.js';
 
 export const MAIN_GATE_GLB_RELATIVE_PATH = 'assets/models/main-gate.glb';
 export const MAIN_GATE_SURROUNDINGS_GLB_RELATIVE_PATH = 'assets/models/main-gate-surroundings.glb';
 export const DIANA_CHATTAR_GLB_RELATIVE_PATH = 'assets/models/diana-chattar.glb';
+export const MURAL_STRUCTURE_GLB_RELATIVE_PATH = 'assets/models/mural-structure.glb';
+export const MURAL_PORTRAIT_RELATIVE_PATH = 'assets/mural_cropped.jpg';
+export const STATIC_MURAL_SHELL_NAME = 'static-mural-shell';
+const GATE_DECORATIVE_SHADOW_SKIP = /Hedge|Pine|TreeBark|FloodlightHousing|FloodlightEmissive|WroughtIron|IronGold|Rail|Spear/i;
 
 export const DIANA_CHATTAR_HIDE_PATTERN = /^(COL_|Diana_Mural_WhitePlinthDeck|Diana_Mural_TerracottaApron)/i;
-export const MAIN_GATE_SURROUNDINGS_GROUND_PATTERN = /^Floor_|^Highway_Shoulder/i;
+export const MAIN_GATE_SURROUNDINGS_GROUND_PATTERN = /^Floor_|^Highway_Shoulder|SoilGrass|Petals$/i;
 export const DIANA_CHATTAR_GROUND_PATTERN = /Asphalt|Lawn|Grass|Walkway|Dropoff/i;
 export const MAIN_GATE_SIGN_DECAL_PATTERN = /^(Center_SignFront|Center_PlaquePhoto)$/i;
 export const MAIN_GATE_SIGN_Z_OFFSET = 0.015;
@@ -252,6 +257,9 @@ export function applyGlbPolishRules(kind, sceneRoot, preset = CORRIDOR_PERF_PRES
       }
     }
 
+    if (castShadow && kind === 'main-gate' && GATE_DECORATIVE_SHADOW_SKIP.test(obj.name)) {
+      castShadow = false;
+    }
     if (castShadow && !preset.decorativeCastShadow && DECORATIVE_SHADOW_SKIP_PATTERN.test(obj.name)) {
       castShadow = false;
     }
@@ -818,8 +826,10 @@ export function createCorridorPolish({
   glbMainGateGroup.name = 'corridor-main-gate-glb-pack';
   const glbDianaGroup = new THREE.Group();
   glbDianaGroup.name = 'corridor-diana-chattar-glb';
+  const staticMuralGroup = new THREE.Group();
+  staticMuralGroup.name = 'corridor-static-mural-shell';
 
-  rootGroup.add(greeneryGroup, decalsGroup, glbMainGateGroup, glbDianaGroup);
+  rootGroup.add(greeneryGroup, decalsGroup, glbMainGateGroup, glbDianaGroup, staticMuralGroup);
   scene?.add?.(rootGroup);
 
   const ownedGeometries = new Set();
@@ -998,6 +1008,10 @@ export function createCorridorPolish({
   let dianaPromise = null;
   let dianaFailedAt = -Infinity;
   let dianaRoot = null;
+  let staticMuralStatus = 'idle';
+  let staticMuralPromise = null;
+  let staticMuralRoot = null;
+  let staticMuralTex = null;
   const nightGlowMaterials = [];
   const signBacklightMaterials = [];
 
@@ -1086,6 +1100,19 @@ export function createCorridorPolish({
 
         const gateStats = applyGlbPolishRules('main-gate', gateGltf.scene, preset);
         const surrStats = applyGlbPolishRules('main-gate-surroundings', surrGltf.scene, preset);
+        const gateBatch = batchStaticGlb(gateGltf.scene, {
+          pruneHidden: true,
+          mergeUntexturedSolid: true,
+          solidMode: 'coarse',
+          prefix: 'main-gate-batch',
+        });
+        const surrBatch = batchStaticGlb(surrGltf.scene, {
+          pruneHidden: true,
+          mergeUntexturedSolid: true,
+          solidMode: 'coarse',
+          sprayableMeshes: surrStats.sprayableMeshes,
+          prefix: 'main-gate-surr-batch',
+        });
 
         mainGateRoot = wrapPlacement('main-gate-glb', gateGltf.scene, CORRIDOR_GLB_PLACEMENTS.mainGate);
         mainGateSurroundingsRoot = wrapPlacement(
@@ -1097,14 +1124,16 @@ export function createCorridorPolish({
 
         collectNightGlowMaterials(mainGateRoot);
         collectSignBacklightMaterials(mainGateRoot);
-        trackSprayables(surrStats.sprayableMeshes);
+        trackSprayables(surrBatch.sprayableMeshes);
         world?.mainGate?.setProceduralVisualsVisible?.(false);
 
         mainGateStatus = 'loaded';
         onStatusChange?.('main-gate', 'loaded', {
-          mainGateMeshes: gateStats.meshCount,
-          surroundingsMeshes: surrStats.meshCount,
-          sprayableCount: surrStats.sprayableMeshes.length,
+          mainGateMeshes: gateBatch.stats.visibleOutputMeshes,
+          mainGateRawMeshes: gateStats.meshCount,
+          surroundingsMeshes: surrBatch.stats.visibleOutputMeshes,
+          surroundingsRawMeshes: surrStats.meshCount,
+          sprayableCount: surrBatch.sprayableMeshes.length,
         });
         return { status: 'loaded', gateRoot: mainGateRoot, surroundingsRoot: mainGateSurroundingsRoot };
       })
@@ -1137,18 +1166,26 @@ export function createCorridorPolish({
         }
 
         const stats = applyGlbPolishRules('diana-chattar', gltf.scene, preset);
+        const dianaBatch = batchStaticGlb(gltf.scene, {
+          pruneHidden: true,
+          mergeUntexturedSolid: true,
+          solidMode: 'coarse',
+          sprayableMeshes: stats.sprayableMeshes,
+          prefix: 'diana-chattar-batch',
+        });
         dianaRoot = wrapPlacement('diana-chattar-glb', gltf.scene, CORRIDOR_GLB_PLACEMENTS.dianaChattar);
         glbDianaGroup.add(dianaRoot);
 
         collectNightGlowMaterials(dianaRoot);
-        trackSprayables(stats.sprayableMeshes);
+        trackSprayables(dianaBatch.sprayableMeshes);
         world?.scenery?.setDianaChattarVisualsSuppressed?.(true);
 
         dianaStatus = 'loaded';
         onStatusChange?.('diana-chattar', 'loaded', {
-          meshCount: stats.meshCount,
+          meshCount: dianaBatch.stats.visibleOutputMeshes,
+          rawMeshCount: stats.meshCount,
           hiddenCount: stats.hiddenCount,
-          sprayableCount: stats.sprayableMeshes.length,
+          sprayableCount: dianaBatch.sprayableMeshes.length,
         });
         return { status: 'loaded', root: dianaRoot };
       })
@@ -1165,6 +1202,109 @@ export function createCorridorPolish({
         dianaPromise = null;
       });
     return dianaPromise;
+  }
+
+  /**
+   * Load real lightweight mural-structure.glb + 1 intact portrait quad on frame 1
+   * with ZERO Rapier WASM and ZERO mural-fractured.glb cost, matching muralMission's
+   * exact position/yaw/portrait bounds so the 42m swap is completely invisible.
+   */
+  function loadStaticMuralShell() {
+    if (disposed) return Promise.resolve({ status: 'disposed' });
+    if (staticMuralStatus === 'loaded') return Promise.resolve({ status: 'loaded', root: staticMuralRoot });
+    if (staticMuralPromise) return staticMuralPromise;
+
+    staticMuralStatus = 'loading';
+    const texUrl = resolveCorridorAssetUrl(MURAL_PORTRAIT_RELATIVE_PATH, baseURL);
+    const loadTex = () => new Promise((resolve) => {
+      if (typeof document === 'undefined') { resolve(null); return; }
+      const tl = new THREE.TextureLoader();
+      tl.load(texUrl, (t) => resolve(t), undefined, () => resolve(null));
+    });
+
+    staticMuralPromise = Promise.all([
+      fetchGlb(MURAL_STRUCTURE_GLB_RELATIVE_PATH).catch(() => null),
+      loadTex(),
+    ])
+      .then(([gltf, tex]) => {
+        if (disposed) {
+          if (gltf?.scene) disposeObjectTree(gltf.scene);
+          tex?.dispose?.();
+          return { status: 'disposed' };
+        }
+        if (!gltf?.scene) {
+          tex?.dispose?.();
+          staticMuralStatus = 'failed';
+          return { status: 'failed' };
+        }
+
+        const msX = MURAL_FRONT.x - 0.21 * Math.sin(MURAL_YAW);
+        const msZ = MURAL_FRONT.z - 0.21 * Math.cos(MURAL_YAW);
+        gltf.scene.traverse((obj) => {
+          if (!obj.isMesh) return;
+          if (/^(COL_|Mural_Tile_|Mural_Backing|Rubble_Prefab)/i.test(obj.name)) {
+            obj.visible = false;
+            obj.castShadow = false;
+            obj.receiveShadow = false;
+            return;
+          }
+          obj.castShadow = true;
+          obj.receiveShadow = true;
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const m of mats) {
+            if (m?.isMeshStandardMaterial) {
+              m.envMapIntensity = Math.min(0.42, Math.max(m.envMapIntensity ?? 0.28, 0.25));
+            }
+          }
+        });
+        batchStaticGlb(gltf.scene, {
+          pruneHidden: true,
+          mergeUntexturedSolid: true,
+          solidMode: 'coarse',
+          prefix: 'static-mural-batch',
+        });
+
+        const shell = new THREE.Group();
+        shell.name = STATIC_MURAL_SHELL_NAME;
+        const structWrap = wrapPlacement('static-mural-structure', gltf.scene, {
+          x: msX, y: 0, z: msZ, yaw: MURAL_YAW,
+        });
+        shell.add(structWrap);
+
+        if (tex) {
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.anisotropy = 4;
+          staticMuralTex = tex;
+        }
+        const portraitH = 7.92;
+        const portraitGeo = new THREE.PlaneGeometry(MURAL_PORTRAIT_W, portraitH);
+        const portraitMat = new THREE.MeshStandardMaterial({
+          map: tex ?? null,
+          color: tex ? 0xffffff : 0x5c5347,
+          roughness: 0.62,
+          metalness: 0.0,
+          envMapIntensity: 0.28,
+        });
+        const portraitMesh = new THREE.Mesh(portraitGeo, portraitMat);
+        portraitMesh.name = 'static-mural-intact-portrait';
+        portraitMesh.position.set(MURAL_FRONT.x, MURAL_PORTRAIT_BASE_Y + portraitH * 0.5, MURAL_FRONT.z);
+        portraitMesh.rotation.y = MURAL_YAW;
+        // Slight +Z offset aligns identically with voronoiMural.ts slot 0 (+0.012)
+        portraitMesh.translateZ(0.012);
+        portraitMesh.castShadow = true;
+        portraitMesh.receiveShadow = true;
+        shell.add(portraitMesh);
+
+        staticMuralRoot = shell;
+        staticMuralGroup.add(shell);
+        staticMuralStatus = 'loaded';
+        onStatusChange?.('static-mural', 'loaded', {});
+        return { status: 'loaded', root: shell };
+      })
+      .finally(() => {
+        staticMuralPromise = null;
+      });
+    return staticMuralPromise;
   }
 
   function applyTimeOfDay(config = {}) {
@@ -1222,6 +1362,8 @@ export function createCorridorPolish({
     if (mainGateRoot) { disposeObjectTree(mainGateRoot); mainGateRoot = null; }
     if (mainGateSurroundingsRoot) { disposeObjectTree(mainGateSurroundingsRoot); mainGateSurroundingsRoot = null; }
     if (dianaRoot) { disposeObjectTree(dianaRoot); dianaRoot = null; }
+    if (staticMuralRoot) { disposeObjectTree(staticMuralRoot); staticMuralRoot = null; }
+    if (staticMuralTex) { staticMuralTex.dispose?.(); staticMuralTex = null; }
 
     for (const mesh of ownedInstanced) mesh.dispose();
     ownedInstanced.length = 0;
@@ -1235,6 +1377,7 @@ export function createCorridorPolish({
     decalsGroup.clear();
     glbMainGateGroup.clear();
     glbDianaGroup.clear();
+    staticMuralGroup.clear();
     rootGroup.removeFromParent();
     rootGroup.clear();
   }
@@ -1268,6 +1411,7 @@ export function createCorridorPolish({
     get sprayableCount() { return registeredSprayables.size; },
     loadMainGatePack,
     loadDianaChattar,
+    loadStaticMuralShell,
     applyTimeOfDay,
     update,
     dispose,

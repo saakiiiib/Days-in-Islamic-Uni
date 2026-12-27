@@ -931,7 +931,7 @@ function buildSototaFountain() {
  * Builds all 4 ceremonial paved stone & brick forecourt aprons (plus the linking memorial walkway)
  * merged into a single world-space draw call cleanly elevated above garden turf (y = 0.014..0.045 m).
  */
-function buildPlazaAprons(placements) {
+function buildPlazaAprons(placements, { includeZeroPointMural = true } = {}) {
   const parts = [];
   const slabH = APRON_TOP_Y - APRON_BASE_Y;
   const curbH = 0.032;
@@ -1037,7 +1037,7 @@ function buildPlazaAprons(placements) {
   pushSegmentPath(273.8, 41.3, sf.x - 4.7, sf.z + 0.5, 2.8);
 
   // 5. Zero-Point Memorial Mural (way/1317423289) forecourt apron at eastern tip of Diana Chattar
-  const zp = byId['zero-point-mural'];
+  const zp = includeZeroPointMural ? byId['zero-point-mural'] : null;
   if (zp) {
     const zpW = 8.9, zpD = 4.9;
     pushLocal(new THREE.BoxGeometry(zpW, slabH, zpD).translate(0, APRON_BASE_Y + slabH / 2, 0),
@@ -1084,7 +1084,7 @@ function buildPlazaAprons(placements) {
  * Martyrs' Memorial, Sotota Fountain, Zero-Point Memorial Mural + paved ceremonial aprons).
  * Visual-only geometry: zero collision mutations, <= 8 total draw calls, idempotent dispose().
  */
-export function buildMonumentsPlaza(mapData = {}) {
+export function buildMonumentsPlaza(mapData = {}, { includeZeroPointMural = true } = {}) {
   const placements = resolveMonumentPlacements(mapData);
   const byId = Object.fromEntries(placements.map(p => [p.id, p]));
 
@@ -1092,7 +1092,7 @@ export function buildMonumentsPlaza(mapData = {}) {
   group.name = 'campus-heritage-monuments-plaza';
 
   // 1. Merged ceremonial stone & brick plaza aprons (1 draw call)
-  const aprons = buildPlazaAprons(placements);
+  const aprons = buildPlazaAprons(placements, { includeZeroPointMural });
   group.add(aprons.mesh);
 
   // 2. Mukta Bangla Sculpture (1 draw call)
@@ -1125,12 +1125,14 @@ export function buildMonumentsPlaza(mapData = {}) {
   fountain.group.rotation.y = fountainPlacement.yaw;
   group.add(fountain.group);
 
-  // 6. Zero-Point Memorial Mural (1 draw call, total plaza drawCalls = 8)
+  // 6. Zero-Point Memorial Mural (1 draw call when enabled; omitted in live game where static mural-structure.glb owns it from frame 1)
   const muralPlacement = byId['zero-point-mural'];
-  const mural = buildZeroPointMural();
-  mural.group.position.set(muralPlacement.x, APRON_TOP_Y, muralPlacement.z);
-  mural.group.rotation.y = muralPlacement.yaw;
-  group.add(mural.group);
+  const mural = includeZeroPointMural ? buildZeroPointMural() : null;
+  if (mural) {
+    mural.group.position.set(muralPlacement.x, APRON_TOP_Y, muralPlacement.z);
+    mural.group.rotation.y = muralPlacement.yaw;
+    group.add(mural.group);
+  }
 
   // Count actual draw calls (meshes) and vertex budgets across the entire group
   let drawCalls = 0;
@@ -1153,7 +1155,7 @@ export function buildMonumentsPlaza(mapData = {}) {
       shaheedMinar: shaheedMinar.group.children[0].geometry.getAttribute('position').count,
       martyrsMemorial: martyrsMemorial.group.children[0].geometry.getAttribute('position').count,
       sototaFountain: fountain.vertexCounts,
-      zeroPointMural: mural.vertexCount,
+      zeroPointMural: mural?.vertexCount ?? 0,
     },
     monuments: placements.map(p => ({ ...p })),
     nested: {
@@ -1176,11 +1178,18 @@ export function buildMonumentsPlaza(mapData = {}) {
   function setZeroPointMuralSuppressed(suppressed) {
     zeroPointSuppressed = Boolean(suppressed);
     if (!disposed) {
-      mural.group.visible = !zeroPointSuppressed;
+      if (mural) mural.group.visible = !zeroPointSuppressed;
       for (const overlay of zeroPointOverlays) overlay.visible = !zeroPointSuppressed;
     }
     return zeroPointSuppressed;
   }
+
+  const cullTargets = [
+    { obj: mukta.group, x: muktaPlacement.x, z: muktaPlacement.z },
+    { obj: shaheedMinar.group, x: minarPlacement.x, z: minarPlacement.z },
+    { obj: martyrsMemorial.group, x: memorialPlacement.x, z: memorialPlacement.z },
+    { obj: fountain.group, x: fountainPlacement.x, z: fountainPlacement.z },
+  ];
 
   return {
     group,
@@ -1189,8 +1198,15 @@ export function buildMonumentsPlaza(mapData = {}) {
     get zeroPointMuralSuppressed() { return zeroPointSuppressed; },
     registerZeroPointOverlay,
     setZeroPointMuralSuppressed,
-    update(dt) {
+    update(dt, viewerPos = null) {
       if (disposed) return;
+      if (viewerPos && Number.isFinite(viewerPos.x) && Number.isFinite(viewerPos.z)) {
+        for (const t of cullTargets) {
+          const d = Math.hypot(t.x - viewerPos.x, t.z - viewerPos.z);
+          if (t.obj.visible && d > 110) t.obj.visible = false;
+          else if (!t.obj.visible && d < 98) t.obj.visible = true;
+        }
+      }
       const step = Number.isFinite(dt) && dt > 0 ? dt : 0;
       elapsed += step;
       // Gentle zero-allocation pulse on water-jet arcs & turquoise pool shimmer
@@ -1211,8 +1227,8 @@ export function buildMonumentsPlaza(mapData = {}) {
       aprons.material.dispose();
       mukta.geometry.dispose();
       mukta.material.dispose();
-      mural.geometry.dispose();
-      mural.material.dispose();
+      mural?.geometry?.dispose();
+      mural?.material?.dispose();
       for (const g of fountain.geometries) g.dispose();
       for (const m of fountain.materials) m.dispose();
       group.removeFromParent();

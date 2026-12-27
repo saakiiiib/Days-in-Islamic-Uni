@@ -11,8 +11,9 @@ function resolveHeroAssetUrl(path) {
 }
 
 export const HUJUR_HERO_GLB_PATH = 'assets/models/hujur-hero.glb';
-export const HUJUR_WALK_REF_SPEED = 1.75;
-export const HUJUR_RUN_REF_SPEED = 4.5;
+export const HUJUR_WALK_REF_SPEED = 1.92;
+export const HUJUR_RUN_REF_SPEED = 3.12;
+export const HUJUR_RUN_SPEED_THRESHOLD = 3.2;
 
 export const HUJUR_REQUIRED_CLIPS = Object.freeze([
   'Idle',
@@ -41,6 +42,9 @@ const MATERIAL_TEX_KEYS = [
 const _tmpTarget = new THREE.Vector3();
 const _tmpPole = new THREE.Vector3();
 const _tmpShoulder = new THREE.Vector3();
+const _tmpRootWorld = new THREE.Vector3();
+const _tmpWorldRight = new THREE.Vector3();
+const _tmpParentWorldQuat = new THREE.Quaternion();
 const _tmpEuler = new THREE.Euler();
 const _tmpQuat = new THREE.Quaternion();
 const _baseQuat = new THREE.Quaternion();
@@ -51,8 +55,12 @@ function tuneHeroMeshes(root) {
     if (!obj.isMesh) return;
     obj.castShadow = true;
     obj.receiveShadow = true;
-    // Prevent premature culling on skinned meshes during wide swing arcs
-    obj.frustumCulled = false;
+    // Expand bounding sphere slightly instead of disabling frustum culling outright
+    if (obj.geometry) {
+      if (!obj.geometry.boundingSphere) obj.geometry.computeBoundingSphere();
+      if (obj.geometry.boundingSphere) obj.geometry.boundingSphere.radius = Math.max(obj.geometry.boundingSphere.radius, 1.8);
+    }
+    obj.frustumCulled = true;
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
     for (const mat of mats) {
       if (!mat || !mat.isMeshStandardMaterial) continue;
@@ -168,10 +176,12 @@ export function buildSkinnedHujurHeroRig(gltf) {
   let activeTool = 'none';
   let usingTool = false;
   let swingClipName = null;
+  let prevSwingAction = null;
   let swingTime = 0;
   let swingDuration = 1.2;
   let hitstopActive = false;
   let disposed = false;
+  const SWING_BLEND_SEC = 0.045;
 
   if (activeAction) {
     activeAction.reset().play();
@@ -186,8 +196,10 @@ export function buildSkinnedHujurHeroRig(gltf) {
     const prev = activeAction;
     activeAction = next;
     activeClipName = name;
+    next.stopFading?.();
     next.reset().setEffectiveWeight(1).fadeIn(fadeSec).play();
     if (prev && prev !== next) {
+      prev.stopFading?.();
       prev.fadeOut(fadeSec);
     }
     return true;
@@ -198,11 +210,11 @@ export function buildSkinnedHujurHeroRig(gltf) {
     if (activeTool === 'breaker' && (usingTool || speed < 0.2)) return 'BreakerHold';
     if (activeTool === 'spray' && (usingTool || speed < 0.2)) return 'SprayPaint';
     if (activeTool === 'hammer') {
-      if (speed > 2.6) return 'HammerRun';
+      if (speed > HUJUR_RUN_SPEED_THRESHOLD) return 'HammerRun';
       if (speed >= 0.15) return 'HammerWalk';
       return 'HammerIdle';
     }
-    if (speed > 2.6) return 'Run';
+    if (speed > HUJUR_RUN_SPEED_THRESHOLD) return 'Run';
     if (speed >= 0.15) return 'Walk';
     return 'Idle';
   }
@@ -232,20 +244,31 @@ export function buildSkinnedHujurHeroRig(gltf) {
     const desired = heavy ? 'HammerHeavySmash' : 'HammerSwing';
     const act = actions.get(desired);
     if (!act) return false;
+    const prev = activeAction && activeAction !== act ? activeAction : null;
+    // Cancel any Three.js time-driven fade interpolants because swing progress is scrubbed via
+    // act.time + mixer.update(0); otherwise fadeIn(0.06) pins the swing clip at weight 0 forever!
+    for (const other of actions.values()) {
+      other.stopFading?.();
+      if (other !== act && other !== prev) {
+        other.setEffectiveWeight(0);
+        other.stop?.();
+      }
+    }
     swingClipName = desired;
+    prevSwingAction = prev;
     swingTime = 0;
     swingDuration = Number.isFinite(duration) && duration > 0 ? duration : act.getClip().duration;
     hitstopActive = false;
-    const prev = activeAction;
     activeAction = act;
     activeClipName = desired;
-    act.reset().setEffectiveWeight(1).setEffectiveTimeScale(1).fadeIn(0.06).play();
-    if (prev && prev !== act) prev.fadeOut(0.06);
+    act.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).play();
+    if (prev) prev.setEffectiveWeight(0);
     return true;
   }
 
   function stopSwingClip() {
     swingClipName = null;
+    prevSwingAction = null;
     hitstopActive = false;
   }
 
@@ -266,6 +289,18 @@ export function buildSkinnedHujurHeroRig(gltf) {
           const clipDur = Math.max(0.01, act.getClip().duration);
           act.time = Math.min(clipDur, (swingTime / Math.max(0.01, swingDuration)) * clipDur);
         }
+        // Deterministic manual blend so scrubbed swing ALWAYS reaches full weight 1.0 even with mixer.update(0)
+        const blend = prevSwingAction ? THREE.MathUtils.clamp(swingTime / SWING_BLEND_SEC, 0, 1) : 1.0;
+        act.stopFading?.();
+        act.setEffectiveWeight(blend);
+        if (prevSwingAction) {
+          prevSwingAction.stopFading?.();
+          prevSwingAction.setEffectiveWeight(1 - blend);
+          if (blend >= 1) {
+            prevSwingAction.stop?.();
+            prevSwingAction = null;
+          }
+        }
         mixer.update(0);
       }
       return;
@@ -274,9 +309,9 @@ export function buildSkinnedHujurHeroRig(gltf) {
     const desired = resolveLocomotionClip(speed);
     let ts = 1.0;
     if (desired === 'Walk' || desired === 'HammerWalk') {
-      ts = THREE.MathUtils.clamp(speed / HUJUR_WALK_REF_SPEED, 0.65, 1.45);
+      ts = THREE.MathUtils.clamp(speed / HUJUR_WALK_REF_SPEED, 0.70, 1.70);
     } else if (desired === 'Run' || desired === 'HammerRun') {
-      ts = THREE.MathUtils.clamp(speed / HUJUR_RUN_REF_SPEED, 0.72, 1.40);
+      ts = THREE.MathUtils.clamp(speed / HUJUR_RUN_REF_SPEED, 0.80, 1.95);
     }
     transitionTo(desired, desired === 'BreakerHold' ? 0.10 : 0.16, ts);
     if (!hitstopActive && safeDt > 0) mixer.update(safeDt);
@@ -296,33 +331,41 @@ export function buildSkinnedHujurHeroRig(gltf) {
     }
   }
 
-  /** Optional clamped chest pitch bias so hammer strike face visually meets wall contact point. */
+  /** Clamped world-right-axis chest pitch bias so hammer strike face visually meets wall contact point. */
   function applyChestAimPitch(pitchRad, weight = 1.0) {
     if (!bones.chest || !Number.isFinite(pitchRad) || Math.abs(weight) < 1e-4) return;
-    const clamped = THREE.MathUtils.clamp(pitchRad, -0.28, 0.28) * THREE.MathUtils.clamp(weight, 0, 1);
-    _tmpEuler.set(clamped, 0, 0, 'XYZ');
-    _tmpQuat.setFromEuler(_tmpEuler);
-    bones.chest.quaternion.multiply(_tmpQuat).normalize();
+    const clamped = THREE.MathUtils.clamp(pitchRad, -0.26, 0.26) * THREE.MathUtils.clamp(weight, 0, 1);
+    sceneRoot.getWorldQuaternion(_baseQuat);
+    _tmpWorldRight.set(1, 0, 0).applyQuaternion(_baseQuat).normalize();
+    _tmpQuat.setFromAxisAngle(_tmpWorldRight, clamped);
+    bones.chest.getWorldQuaternion(_tmpParentWorldQuat);
+    _tmpParentWorldQuat.premultiply(_tmpQuat).normalize();
+    if (bones.chest.parent) {
+      bones.chest.parent.getWorldQuaternion(_baseQuat);
+      bones.chest.quaternion.copy(_baseQuat.invert()).multiply(_tmpParentWorldQuat).normalize();
+    } else {
+      bones.chest.quaternion.copy(_tmpParentWorldQuat);
+    }
     bones.chest.updateMatrixWorld(true);
   }
 
   /**
-   * Lightweight runtime two-bone IK safety net locking Hand_L directly onto the sledgehammer
-   * shaft slide position (`slideY` in hammer-local +Y metres from butt end y=0).
+   * Lightweight runtime palm-offset safety IK locking lead (left) hand gently onto the
+   * hammer shaft only as a soft correction (default blend=0.35 so baked Blender clips dominate).
    */
-  function applyTwoHandHammerIK(hammerInner, slideY = 0.43, blend = 1.0) {
-    if (!hammerInner || !bones.upperArmL || !bones.forearmL || !bones.handL) {
+  function applyTwoHandHammerIK(hammerInner, slideY = 0.42, blend = 0.35) {
+    if (!hammerInner || !bones.upperArmL || !bones.forearmL || !bones.handL || blend <= 1e-3) {
       return { reached: false, errorM: Infinity };
     }
-    hammerInner.updateMatrixWorld(true);
     _tmpTarget.set(0, slideY, 0);
     hammerInner.localToWorld(_tmpTarget);
 
-    // Outward-back-down elbow pole relative to left shoulder in hero frame
+    // Outward-back-down elbow pole relative to left shoulder in hero frame (zero allocation)
     bones.upperArmL.getWorldPosition(_tmpShoulder);
-    _tmpPole.set(0.42, -0.24, -0.28);
+    sceneRoot.getWorldPosition(_tmpRootWorld);
+    _tmpPole.set(0.36, -0.32, -0.18);
     sceneRoot.localToWorld(_tmpPole);
-    _tmpPole.sub(sceneRoot.getWorldPosition(new THREE.Vector3())).add(_tmpShoulder);
+    _tmpPole.sub(_tmpRootWorld).add(_tmpShoulder);
 
     return solveTwoBoneIK(bones.upperArmL, bones.forearmL, bones.handL, _tmpTarget, _tmpPole, blend);
   }
@@ -381,6 +424,10 @@ export function buildSkinnedHujurHeroRig(gltf) {
     initialHeadY: 0,
     get activeClipName() { return activeClipName; },
     get swingClipName() { return swingClipName; },
+    getClipDuration(name) {
+      const act = actions.get(name);
+      return act ? act.getClip().duration : null;
+    },
     setSeated,
     setToolState,
     startSwingClip,

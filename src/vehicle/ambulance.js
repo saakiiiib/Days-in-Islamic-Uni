@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { localToWorld, worldToLocal, rectangleFootprint } from '../navigation/campusQueries.js';
 import { buildVehicleGraph, shortestVehiclePath } from './routes.js';
 import { hornAudio } from '../audio/horn.js';
+import { batchStaticGlb } from '../world/batchStaticGlb.js';
 
 export const AMBULANCE_CONFIG = Object.freeze({
   maxSpeed: 24.0,
@@ -205,9 +206,18 @@ export function createAmbulanceModel() {
     return wGroup;
   };
 
+  // Batch static solid body parts & each wheel's tire+rim into low draw-call vertex-colored meshes
+  batchStaticGlb(body, {
+    mergeUntexturedSolid: true,
+    solidMode: 'coarse',
+    skipMesh: (m) => m === redBeacon || m === blueBeacon || Boolean(m.material?.map),
+    prefix: 'ambulance-body-batch',
+  });
+
   // Front steering wheels (Z: -1.5)
   for (const sign of [-1, 1]) {
     const wheel = makeWheel();
+    batchStaticGlb(wheel, { mergeUntexturedSolid: true, solidMode: 'coarse', prefix: 'ambulance-wheel-batch' });
     wheel.position.set(sign * (W / 2 - 0.08), AMBULANCE_CONFIG.wheelRadius, -1.5);
     steering.add(wheel);
     wheels.push(wheel);
@@ -216,6 +226,7 @@ export function createAmbulanceModel() {
   // Rear wheels (Z: 1.5)
   for (const sign of [-1, 1]) {
     const wheel = makeWheel();
+    batchStaticGlb(wheel, { mergeUntexturedSolid: true, solidMode: 'coarse', prefix: 'ambulance-wheel-batch' });
     wheel.position.set(sign * (W / 2 - 0.08), AMBULANCE_CONFIG.wheelRadius, 1.5);
     group.add(wheel);
     wheels.push(wheel);

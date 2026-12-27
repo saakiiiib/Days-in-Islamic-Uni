@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { batchStaticGlb } from '../world/batchStaticGlb.js';
 
 export const SHUTTLE_MODEL_RELATIVE_PATH = 'models/electric_campus_shuttle.glb';
 
@@ -133,6 +134,37 @@ export function loadShuttleTemplate({ url, baseURL, gltfLoader } = {}) {
       const scene = gltf?.scene;
       if (!scene) throw new Error('Loaded electric_campus_shuttle.glb contains no scene');
       applyShuttleShadowFlags(scene);
+      const dynamicNodes = new Set(['Steer_FL', 'Steer_FR', 'Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR', 'SteeringWheel_Pivot']);
+      const isDynamicChild = (obj) => {
+        let cur = obj;
+        while (cur && cur !== scene) {
+          if (dynamicNodes.has(cur.name)) return true;
+          cur = cur.parent;
+        }
+        return false;
+      };
+      batchStaticGlb(scene, { pruneHidden: false, skipMesh: isDynamicChild, mergeUntexturedSolid: true, solidMode: 'coarse', prefix: 'shuttle-static-batch' });
+      for (const dynName of ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR', 'SteeringWheel_Pivot']) {
+        const node = scene.getObjectByName(dynName);
+        if (!node) continue;
+        if (node.isMesh && node.parent) {
+          // Wrap mesh node in a Group pivot of the same name so batchStaticGlb merges tire+rim+disc safely without detaching the wheel!
+          const pivot = new THREE.Group();
+          pivot.name = dynName;
+          pivot.position.copy(node.position);
+          pivot.quaternion.copy(node.quaternion);
+          pivot.scale.copy(node.scale);
+          node.parent.add(pivot);
+          node.position.set(0, 0, 0);
+          node.quaternion.identity();
+          node.scale.set(1, 1, 1);
+          node.name = `${dynName}_Tire`;
+          pivot.add(node);
+          batchStaticGlb(pivot, { pruneHidden: false, mergeUntexturedSolid: true, solidMode: 'coarse', singleSolid: dynName.startsWith('Wheel_'), prefix: `shuttle-${dynName}-batch` });
+        } else {
+          batchStaticGlb(node, { pruneHidden: false, mergeUntexturedSolid: true, solidMode: 'coarse', singleSolid: dynName.startsWith('Wheel_'), prefix: `shuttle-${dynName}-batch` });
+        }
+      }
       if (!gltfLoader) {
         cachedTemplateScene = scene;
       }

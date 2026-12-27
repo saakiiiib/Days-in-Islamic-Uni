@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MAIN_GATE, MURAL } from '../config';
 import { batchMuralStructure } from './batchMuralStructure.js';
+import { batchStaticGlb } from '../../world/batchStaticGlb.js';
 
 export interface BoxColliderDef {
   name: string;
@@ -345,7 +346,11 @@ export async function loadSledgehammerGltf(): Promise<GLTF | null> {
 }
 
 export async function loadConcreteBreakerGltf(): Promise<GLTF | null> {
-  return loadGlbSafe('assets/models/concrete-breaker.glb');
+  const gltf = await loadGlbSafe('assets/models/concrete-breaker.glb');
+  if (gltf?.scene) {
+    batchStaticGlb(gltf.scene, { pruneHidden: false, mergeUntexturedSolid: true, prefix: 'concrete-breaker-batch' });
+  }
+  return gltf;
 }
 
 export async function loadSprayCanGltf(): Promise<GLTF | null> {

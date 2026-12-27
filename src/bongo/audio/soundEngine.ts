@@ -13,6 +13,7 @@ export class SoundEngine {
   private lastRubbleAt = 0;
   private lastBreakAt = 0;
   private activeRubbleVoices = 0;
+  private whooshBuffer: AudioBuffer | null = null;
 
   isMuted(): boolean {
     return this.muted;
@@ -66,6 +67,36 @@ export class SoundEngine {
         }
       })
     );
+  }
+
+  /** Procedural filtered-noise downswing whoosh (zero external asset download). */
+  playSwingWhoosh(heavy = false): void {
+    if (this.muted || !this.ctx || !this.masterGain) return;
+    const dur = heavy ? 0.24 : 0.17;
+    if (!this.whooshBuffer) {
+      const len = Math.floor(this.ctx.sampleRate * 0.28);
+      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const ch = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        ch[i] = (Math.random() * 2 - 1) * Math.sin((i / len) * Math.PI);
+      }
+      this.whooshBuffer = buf;
+    }
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.whooshBuffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(heavy ? 320 : 480, now);
+    filter.frequency.exponentialRampToValueAtTime(heavy ? 110 : 190, now + dur);
+    filter.Q.value = heavy ? 1.4 : 1.8;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.005, now);
+    gain.gain.linearRampToValueAtTime(heavy ? 0.36 : 0.24, now + dur * 0.45);
+    gain.gain.exponentialRampToValueAtTime(0.005, now + dur);
+    src.connect(filter).connect(gain).connect(this.masterGain);
+    src.start(now);
+    src.stop(now + dur + 0.02);
   }
 
   /** Play sledgehammer impact scaled by force/blocks shattered */

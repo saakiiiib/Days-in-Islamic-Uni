@@ -30,7 +30,7 @@ test('shoreline contact stops stored speed but preserves tangent walking and jum
   const before = p.position.clone();
   p.update(1 / 60, { jump: true, forward: true });
   assert.ok(p.velocity.y > 5 && !p.grounded, 'bank contact cannot swallow a grounded jump');
-  advance(p, { forward: true, right: true });
+  advance(p, { forward: true, right: true }, 165);
   assert.ok(p.position.x > before.x + 4, 'blocked forward motion must still slide along the bank');
   assert.equal(p.velocity.z, 0);
   assert.ok(p.grounded);

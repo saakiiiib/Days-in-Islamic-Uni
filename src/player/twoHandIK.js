@@ -14,6 +14,7 @@ const _newDir = new THREE.Vector3();
 const _worldQuat = new THREE.Quaternion();
 const _deltaQuat = new THREE.Quaternion();
 const _parentQuat = new THREE.Quaternion();
+const _identityQuat = new THREE.Quaternion();
 const _fallbackUp = new THREE.Vector3(0, 1, 0);
 const _fallbackAlt = new THREE.Vector3(1, 0, 0);
 
@@ -76,7 +77,7 @@ export function solveTwoBoneIK(upperBone, lowerBone, endBone, targetWorldPos, po
   _curDir.copy(_midPos).sub(_rootPos).normalize();
   _newDir.copy(_desiredMid).sub(_rootPos).normalize();
   _deltaQuat.setFromUnitVectors(_curDir, _newDir);
-  if (w < 1) _deltaQuat.slerp(new THREE.Quaternion(), 1 - w);
+  if (w < 1) _deltaQuat.slerp(_identityQuat, 1 - w);
 
   upperBone.getWorldQuaternion(_worldQuat);
   _worldQuat.premultiply(_deltaQuat).normalize();
@@ -94,7 +95,7 @@ export function solveTwoBoneIK(upperBone, lowerBone, endBone, targetWorldPos, po
   _curDir.copy(_endPos).sub(_midPos).normalize();
   _newDir.copy(_desiredEnd).sub(_midPos).normalize();
   _deltaQuat.setFromUnitVectors(_curDir, _newDir);
-  if (w < 1) _deltaQuat.slerp(new THREE.Quaternion(), 1 - w);
+  if (w < 1) _deltaQuat.slerp(_identityQuat, 1 - w);
 
   lowerBone.getWorldQuaternion(_worldQuat);
   _worldQuat.premultiply(_deltaQuat).normalize();

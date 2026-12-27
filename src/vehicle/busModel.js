@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { batchStaticGlb } from '../world/batchStaticGlb.js';
 import { localToWorld, worldToLocal, rectangleFootprint } from '../navigation/campusQueries.js';
 import { pedestrianContact, touchesPedestrian, vansOverlap } from './contacts.js';
 
@@ -486,7 +487,7 @@ export function createDoubleDeckerBusModel() {
   const batch = createMaterialBatcher();
   batch.register('bus-red-shell', busRed, { castShadow: true, receiveShadow: true });
   batch.register('bus-cream-livery', creamLivery, { castShadow: true, receiveShadow: true });
-  batch.register('bus-gold-accent', goldAccent, { castShadow: false, receiveShadow: true });
+  batch.register('bus-gold-accent', goldAccent, { castShadow: true, receiveShadow: true });
   batch.register('bus-dark-trim', darkTrim, { castShadow: true, receiveShadow: true });
   batch.register('bus-chrome-trim', chromeTrim, { castShadow: true, receiveShadow: true });
   batch.register('bus-interior-cabin', interiorMat, { castShadow: false, receiveShadow: true, vertexColors: true });
@@ -1023,6 +1024,13 @@ export function createDoubleDeckerBusModel() {
   for (const geo of batch.flush(body)) {
     ownedGeometries.add(geo);
   }
+  batchStaticGlb(body, {
+    mergeUntexturedSolid: true,
+    solidMode: 'coarse',
+    disposeReplaced: false,
+    skipMesh: (m) => m.name === 'bus-red-shell' || m.name === 'bus-cream-livery',
+    prefix: 'bus-body-solid',
+  });
 
   // ---------------------------------------------------------------------------
   // 8. UPGRADED HEAVY-DUTY WHEELS (6 WHEELS: FRONT STEERING + REAR TANDEM AXLES)
@@ -1060,6 +1068,7 @@ export function createDoubleDeckerBusModel() {
     rim.receiveShadow = true;
     wGroup.add(rim);
 
+    batchStaticGlb(wGroup, { mergeUntexturedSolid: true, solidMode: 'coarse', singleSolid: true, disposeReplaced: false, prefix: `bus-${name}-batch` });
     return wGroup;
   };
 

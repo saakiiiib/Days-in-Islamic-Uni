@@ -304,7 +304,7 @@ test('Step 8A perf presets: touch=false selects desktop preset and overrides Vor
   assert.deepEqual(MURAL_PERF_PRESETS.desktop, {
     name: 'desktop',
     maxActiveDynamicChunks: 180,
-    dynamicChunkCastShadow: true,
+    dynamicChunkCastShadow: false,
     debrisPool: 110,
     dustPool: 180,
     sprayDecalCap: 200,
@@ -333,11 +333,11 @@ test('Step 8A perf presets: touch=false selects desktop preset and overrides Vor
     assert.deepEqual(h.calls.groundSprayInits, [200]);
     assert.equal(h.mission.groundSpray.capacity, 200);
     assert.deepEqual(h.calls.muralInits, [
-      { dynamicChunkCastShadow: true, wallCastShadow: true },
+      { dynamicChunkCastShadow: false, wallCastShadow: true },
     ]);
-    assert.deepEqual(h.calls.dynamicChunkShadowCalls, [true]);
+    assert.deepEqual(h.calls.dynamicChunkShadowCalls, [false]);
     assert.equal(h.mural.wallMesh.castShadow, true);
-    assert.equal(h.mural.detachedChunk.castShadow, true);
+    assert.equal(h.mural.detachedChunk.castShadow, false);
   } finally {
     h.dispose();
   }
@@ -400,7 +400,7 @@ test('Step 8A perf presets: explicit perfPreset overrides touch and invalid valu
     assert.deepEqual(desktopOverride.calls.debrisPoolInits, [{ debrisPool: 110, dustPool: 180 }]);
     assert.deepEqual(desktopOverride.calls.groundSprayInits, [200]);
     assert.equal(desktopOverride.mural.wallMesh.castShadow, true);
-    assert.equal(desktopOverride.mural.detachedChunk.castShadow, true);
+    assert.equal(desktopOverride.mural.detachedChunk.castShadow, false);
 
     invalidFallback = createHarness({ touch: true, perfPreset: 'ultra-invalid' });
     assert.equal(invalidFallback.mission.perfPresetName, 'phone');
