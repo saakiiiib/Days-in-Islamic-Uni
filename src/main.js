@@ -26,6 +26,17 @@ import { CampusVisibility } from './activity/visibility.js';
 import { GateMenuCamera, CameraHandoff } from './ui/gateCamera.js';
 import { createMuralMission } from './bongo/muralMission.js';
 import { createCorridorPolish } from './world/corridorPolish.js';
+import {
+  resolveQualityLevel,
+  getQualityPreset,
+  getShadowMode,
+  saveQuality,
+  isSoftwareWebGLRenderer,
+} from './world/qualityPresets.js';
+import { createCampusPostProcessing } from './world/postProcessing.js';
+import { createWeatherEffects } from './world/weatherEffects.js';
+import { attachCharacterWrapShader } from './world/shaders/characterWrapShader.js';
+import { mountGraphicsPanel } from './ui/graphicsPanel.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('game');
@@ -41,6 +52,16 @@ let touch, shadowElapsed = Infinity;
 let visibility;
 let muralMission;
 let corridorPolish;
+let postProcessing;
+let weatherEffects;
+let graphicsPanel;
+let currentQualityId = 'high';
+let currentQualityPreset = getQualityPreset('high');
+let currentShadowMode = 'soft';
+let graphicsOverrides = { timeOfDay: null, weather: 'clear', wind: 0.35, fogScale: 1.0, campusLights: true, autoCycle: false };
+let autoCycleElapsed = 0;
+const AUTO_CYCLE_ORDER = ['sunrise', 'morning', 'midday', 'golden', 'bluehour', 'night'];
+let lastDrawCalls = 0;
 let gateCamera, gateFrameDirty = true, liveLandingPreview = false;
 const handoff = new CameraHandoff();
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -75,8 +96,11 @@ async function warmOpeningFrame() {
 function resize() {
   if (!renderer) return;
   const width = window.innerWidth, height = window.innerHeight;
-  renderer.setPixelRatio(renderPixelRatio(device, width, height, window.devicePixelRatio));
+  const baseRatio = renderPixelRatio(device, width, height, window.devicePixelRatio);
+  const qRatio = Math.min(baseRatio, currentQualityPreset.maxDPR, Math.sqrt((currentQualityPreset.maxPixels || Infinity) / Math.max(1, width * height)));
+  renderer.setPixelRatio(qRatio);
   renderer.setSize(width, height, false);
+  postProcessing?.resize?.(width, height, qRatio);
   camera.aspect = width / Math.max(1, height); camera.updateProjectionMatrix();
   inspection?.resize(width / Math.max(1, height));
   gateFrameDirty = true;
@@ -103,6 +127,7 @@ function pause(reason = 'escape') {
   if (document.pointerLockElement === canvas) document.exitPointerLock();
   $('pause-reason').textContent = reason === 'focus' ? 'The game paused while you stepped away.' : 'Your campus is waiting.';
   $('pause-screen').hidden = false;
+  graphicsPanel?.setVisible?.(false);
   syncTouch();
   $('announcer').textContent = 'Game paused.';
   $('resume-button').focus({ preventScroll: true });
@@ -149,6 +174,7 @@ async function play() {
   $('start-screen').hidden = true; $('pause-screen').hidden = true; $('play-hud').hidden = false;
   $('pause-button').disabled = false;
   $('view-toolbar').hidden = false;
+  graphicsPanel?.setVisible?.(true);
   document.querySelector('.game-header').hidden = false;
   document.querySelector('#app > .attribution').hidden = false;
   syncTouch();
@@ -181,6 +207,9 @@ function syncView() {
   const active = inspectionSession.active;
   if (!active) setPlaceSearchVisible(false);
   scene.fog = active ? null : gameplayFog;
+  if (world?.overhaul?.uniforms?.uFogEnabled) {
+    world.overhaul.uniforms.uFogEnabled.value = active ? 0.0 : 1.0;
+  }
   simulation.setSuspended(active);
   muralMission?.setSuspended?.(active);
   reactions?.setSuspended(active);
@@ -233,31 +262,90 @@ function toggleAlignment() {
   hud.toast(world.footprintDebug.visible ? 'Map alignment: cyan roads · amber building outlines.' : 'Map alignment hidden.', 2400);
 }
 
+function applyShadowSettings() {
+  if (!renderer || !sun) return;
+  const mode = getShadowMode(currentShadowMode);
+  renderer.shadowMap.enabled = mode.enabled;
+  renderer.shadowMap.type = currentQualityPreset.shadowType === 'basic'
+    ? THREE.BasicShadowMap
+    : THREE.PCFShadowMap; // Three.js 0.186.1 removed PCFSoftShadowMap; PCFShadowMap + radius gives soft shadows with zero warnings.
+  sun.castShadow = mode.enabled;
+  sun.shadow.radius = mode.radius * (currentQualityPreset.shadowRadius / 3.0);
+  sun.shadow.intensity = mode.intensity;
+  const extent = currentQualityPreset.shadowExtent;
+  Object.assign(sun.shadow.camera, { left: -extent, right: extent, top: extent, bottom: -extent, near: 1, far: 360 });
+  sun.shadow.camera.updateProjectionMatrix();
+  if (sun.shadow.mapSize.x !== currentQualityPreset.shadowSize) {
+    sun.shadow.mapSize.set(currentQualityPreset.shadowSize, currentQualityPreset.shadowSize);
+    sun.shadow.map?.dispose?.();
+    sun.shadow.map = null;
+  }
+  sun.shadow.needsUpdate = true;
+  renderer.shadowMap.needsUpdate = true;
+}
+
+function applyQualityPreset(nextId, { persist = false } = {}) {
+  currentQualityPreset = getQualityPreset(nextId);
+  currentQualityId = currentQualityPreset.id;
+  if (persist) saveQuality(currentQualityId);
+  world?.overhaul?.setQuality?.(currentQualityPreset);
+  weatherEffects?.setQuality?.(currentQualityPreset);
+  postProcessing?.setQuality?.(currentQualityPreset);
+  applyShadowSettings();
+  resize();
+  applyLighting();
+  if (canvas) canvas.dataset.quality = currentQualityId;
+}
+
+function boostVehicleEmissives(boost = 0, timeOfDay = 'golden') {
+  const isDark = timeOfDay === 'night' || timeOfDay === 'bluehour' || timeOfDay === 'dusk';
+  const target = isDark ? Math.max(0.8, boost * 2.4) : boost * 0.4;
+  for (const grp of [simulation?.busGroup, simulation?.shuttleGroup, simulation?.fleetGroup]) {
+    if (!grp) continue;
+    grp.traverse((obj) => {
+      if (!obj.isMesh || !obj.material) return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const mat of mats) {
+        if (!mat?.isMeshStandardMaterial) continue;
+        if (/headlight|lamp|marquee|led|tail|brake|beacon/i.test(`${obj.name} ${mat.name}`)) {
+          if (mat.emissive && (mat.emissive.r + mat.emissive.g + mat.emissive.b) > 0.05) {
+            mat.emissiveIntensity = target;
+          }
+        }
+      }
+    });
+  }
+}
+
 function lighting() {
   atmosphere = createCampusAtmosphere(renderer, scene);
   hemisphere = new THREE.HemisphereLight(); scene.add(hemisphere);
   sun = new THREE.DirectionalLight();
   sun.castShadow = true;
-  sun.shadow.mapSize.set(device.shadowSize, device.shadowSize);
-  const extent = device.shadowExtent;
+  sun.shadow.mapSize.set(currentQualityPreset.shadowSize, currentQualityPreset.shadowSize);
+  const extent = currentQualityPreset.shadowExtent;
   Object.assign(sun.shadow.camera, { left: -extent, right: extent, top: extent, bottom: -extent, near: 1, far: 360 });
   sun.shadow.bias = -.00018; sun.shadow.normalBias = .035;
-  sun.shadow.intensity = .76;
+  sun.shadow.radius = currentQualityPreset.shadowRadius;
+  sun.shadow.intensity = .72;
   scene.add(sun, sun.target);
   sun.position.copy(player.position).add(sunOffset); sun.target.position.copy(player.position);
+  applyShadowSettings();
   applyLighting();
 }
 function applyLighting() {
   if (!sun || !hemisphere) return;
   const season = $('lighting-season')?.value || 'march';
-  const timeOfDay = landing.timeOfDay?.value || $('lighting-time')?.value || 'golden';
-  const sky = $('lighting-sky')?.value || 'clear';
+  const timeOfDay = graphicsOverrides.timeOfDay || landing.timeOfDay?.value || $('lighting-time')?.value || 'golden';
+  const sky = graphicsOverrides.weather || $('lighting-sky')?.value || 'clear';
   lightingConfig = campusTimeOfDayLighting({ season, timeOfDay, sky });
   const config = lightingConfig;
   if (scene.background?.isColor) {
     scene.background.setHex(config.skyColor);
   }
-  gameplayFog.color.setHex(config.fog.color); gameplayFog.near = config.fog.near; gameplayFog.far = config.fog.far;
+  gameplayFog.color.setHex(config.fog.color);
+  gameplayFog.near = config.fog.near / Math.max(0.25, graphicsOverrides.fogScale || 1);
+  gameplayFog.far = config.fog.far / Math.max(0.25, graphicsOverrides.fogScale || 1);
   sun.color.setHex(config.sun.color); sun.intensity = config.sun.intensity;
   hemisphere.color.setHex(config.hemisphere.skyColor); hemisphere.groundColor.setHex(config.hemisphere.groundColor); hemisphere.intensity = config.hemisphere.intensity;
   sunOffset.set(config.sunOffset.x, config.sunOffset.y, config.sunOffset.z);
@@ -265,12 +353,17 @@ function applyLighting() {
   atmosphere?.apply(config);
   world?.waveCResources?.applyTimeOfDay?.(config);
   corridorPolish?.applyTimeOfDay?.(config);
-  const emissiveBoost = config.emissiveBoost ?? 0;
+  world?.overhaul?.applyTimeOfDay?.(config, graphicsOverrides);
+  weatherEffects?.applyLighting?.(config, { wind: graphicsOverrides.wind });
+  const rawBoost = config.emissiveBoost ?? 0;
+  const emissiveBoost = graphicsOverrides.campusLights !== false ? rawBoost : 0;
   if (world?.materials?.windows) {
     world.materials.windows.emissive?.setHex(0xffc978);
-    world.materials.windows.emissiveIntensity = config.timeOfDay === 'night' ? 0.45 : emissiveBoost * 0.28;
+    world.materials.windows.emissiveIntensity = config.timeOfDay === 'night' ? emissiveBoost * 0.62 : emissiveBoost * 0.34;
   }
   world?.scenery?.setNightLighting?.(emissiveBoost);
+  boostVehicleEmissives(emissiveBoost, config.timeOfDay);
+  postProcessing?.setBloomBoost?.(config.timeOfDay === 'night' || config.timeOfDay === 'bluehour' ? 0.62 : 0.72);
   if (world?.mainGate?.applyTimeOfDay) {
     world.mainGate.applyTimeOfDay(config);
   }
@@ -285,7 +378,7 @@ function applyLighting() {
       'gate-approach-int-mid',
     ]) {
       const approachLight = gateGroup.getObjectByName(lightName);
-      if (approachLight) approachLight.intensity = emissiveBoost * 58.0;
+      if (approachLight) approachLight.intensity = emissiveBoost * 4.8;
     }
   }
   sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; gateFrameDirty = true;
@@ -294,6 +387,8 @@ function applyLighting() {
   canvas.dataset.lightingDate = config.solar.date;
   canvas.dataset.skyPreset = config.preset;
   canvas.dataset.timeOfDay = config.timeOfDay;
+  canvas.dataset.weather = sky;
+  canvas.dataset.quality = currentQualityId;
 }
 function tick(t) {
   const elapsed = Math.max(0, Math.min((t - lastTime) / 1000, .1)); lastTime = t;
@@ -372,13 +467,27 @@ function tick(t) {
       if (agent.voicePlaying) agent.lastVoiceAt = simulation.crowd.time;
     }
     if (!muralMission?.isDrivingExcavator) chase.updateTravel(elapsed, simulation.entity, { dx: 0, dy: 0 });
-    world.update(elapsed, simulation.entity.position);
+    world.update(elapsed, simulation.entity.position, { playerPos: player.position, agents: simulation.crowd.agents });
     world.scenery?.update(simulation.entity.position);
     corridorPolish?.update?.(simulation.entity.position, elapsed);
+    weatherEffects?.update?.(elapsed, simulation.entity.position, graphicsOverrides.wind);
     muralMission?.update(elapsed);
-    const snapX = Math.round(simulation.entity.position.x);
-    const snapZ = Math.round(simulation.entity.position.z);
-    if (sun.target.position.x !== snapX || sun.target.position.z !== snapZ) {
+    if (graphicsOverrides.autoCycle) {
+      autoCycleElapsed += elapsed;
+      if (autoCycleElapsed >= 14) {
+        autoCycleElapsed = 0;
+        const cur = graphicsOverrides.timeOfDay || lightingConfig.timeOfDay;
+        const nextTod = AUTO_CYCLE_ORDER[(AUTO_CYCLE_ORDER.indexOf(cur) + 1) % AUTO_CYCLE_ORDER.length];
+        graphicsOverrides.timeOfDay = nextTod;
+        graphicsPanel?.setState?.({ timeOfDay: nextTod });
+        applyLighting();
+      }
+    }
+    // Snap shadow target to exact shadow-map texel step to prevent shadow swimming!
+    const texelStep = Math.max(0.02, (currentQualityPreset.shadowExtent * 2) / Math.max(256, currentQualityPreset.shadowSize));
+    const snapX = Math.round(simulation.entity.position.x / texelStep) * texelStep;
+    const snapZ = Math.round(simulation.entity.position.z / texelStep) * texelStep;
+    if (Math.abs(sun.target.position.x - snapX) > 1e-4 || Math.abs(sun.target.position.z - snapZ) > 1e-4) {
       sun.target.position.set(snapX, 0, snapZ);
       sun.position.copy(sun.target.position).add(sunOffset);
       if (!renderer.shadowMap.autoUpdate) renderer.shadowMap.needsUpdate = true;
@@ -413,7 +522,28 @@ function tick(t) {
     atmosphere?.update(elapsed);
     atmosphere?.follow(activeCamera.position);
     renderer.setScissorTest(false); renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
-    renderer.render(scene, activeCamera);
+    // Distance/frustum-gated planar water reflection (0 cost at Main Gate & Mural Front!).
+    const wr = world?.overhaul?.waterReflector;
+    const didReflect = Boolean(
+      wr && currentQualityPreset.waterReflection && wr.renderIfVisible(renderer, scene, activeCamera, activeCamera.position, {
+        enabled: true,
+        waterMeshes: world.overhaul.waterMeshes,
+        hideObjects: weatherEffects ? [weatherEffects.rainLines, weatherEffects.shaftMesh] : [],
+      })
+    );
+    world?.overhaul?.waterEnhancer?.setReflection?.({
+      enabled: didReflect,
+      texture: didReflect ? wr.texture : null,
+      textureMatrix: didReflect ? wr.textureMatrix : null,
+    });
+    const callsBeforeMain = renderer.info.render.calls;
+    if (postProcessing?.active) {
+      postProcessing.render(activeCamera);
+      lastDrawCalls = postProcessing.lastSceneCalls;
+    } else {
+      renderer.render(scene, activeCamera);
+      lastDrawCalls = Math.max(0, renderer.info.render.calls - callsBeforeMain);
+    }
     labels.update(elapsed, activeCamera, simulation.entity.position, { inspection: inspectionSession.active, visible: !handoff.active && ['playing', 'inspection'].includes(state), width: window.innerWidth, height: window.innerHeight });
   }
   requestAnimationFrame(tick);
@@ -455,9 +585,12 @@ async function initialize() {
     startupStage = 'preparation';
     const preparedData = await loadCampusPreparation(mapData, { pendingPacket: pendingPreparation, onProgress: message => progress(message) });
     performance.mark('campus-map-ready');
+    const initialQuality = resolveQualityLevel({ search: window.location.search, touch: device.touch });
+    currentQualityId = initialQuality;
+    currentQualityPreset = getQualityPreset(initialQuality);
     progress('Creating roads, courtyards, gardens and water…');
     await paint();
-    world = buildWorld(mapData, { preparedData, onProgress: message => progress(message) });
+    world = buildWorld(mapData, { preparedData, qualityId: currentQualityId, onProgress: message => progress(message) });
     performance.mark('campus-world-ready');
     progress('Starting traffic, characters and collision systems…');
     await paint();
@@ -468,14 +601,26 @@ async function initialize() {
     world?.update?.(0, player.position);
     visibility = new CampusVisibility([player.world, player.sceneryWorld]);
     renderer = new THREE.WebGLRenderer({ canvas, antialias: device.antialias, powerPreference: 'high-performance' });
+    // Refine auto-detected quality once WebGL renderer string is available (Recommended Default 8A).
+    const explicitQ = new URLSearchParams(window.location.search).get('quality');
+    if (!explicitQ && !localStorage?.getItem?.('iu-graphics-quality') && !device.touch && isSoftwareWebGLRenderer(renderer)) {
+      currentQualityId = 'medium';
+      currentQualityPreset = getQualityPreset('medium');
+      world?.overhaul?.setQuality?.(currentQualityPreset);
+    }
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.04;
-    renderer.shadowMap.enabled = true; renderer.shadowMap.type = device.touch ? THREE.BasicShadowMap : THREE.PCFShadowMap;
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = currentQualityPreset.shadowType === 'basic' ? THREE.BasicShadowMap : THREE.PCFShadowMap;
     renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
     scene = new THREE.Scene(); scene.background = new THREE.Color(lightingConfig.skyColor);
     gameplayFog = new THREE.Fog(lightingConfig.fog.color, lightingConfig.fog.near, lightingConfig.fog.far); scene.fog = gameplayFog;
-    scene.add(world.group, player.group, simulation.fleetGroup, simulation.shuttleGroup, simulation.busGroup, simulation.ambulanceGroup, simulation.occupants.group, simulation.crowd.group, ...(simulation.riggedCrowdGroup ? [simulation.riggedCrowdGroup] : []), simulation.sideCharactersGroup);
+    weatherEffects = createWeatherEffects({ rainCount: currentQualityPreset.rainCount, sunShafts: currentQualityPreset.sunShafts });
+    if (currentQualityPreset.characterWrapEnabled && simulation?.crowd?.renderer?.material && world?.overhaul?.uniforms) {
+      attachCharacterWrapShader(simulation.crowd.renderer.material, world.overhaul.uniforms, { cacheKey: 'iu-crowd-wrap', wrap: 0.24, rimStrength: 0.14 });
+    }
+    scene.add(world.group, player.group, simulation.fleetGroup, simulation.shuttleGroup, simulation.busGroup, simulation.ambulanceGroup, simulation.occupants.group, simulation.crowd.group, ...(simulation.riggedCrowdGroup ? [simulation.riggedCrowdGroup] : []), simulation.sideCharactersGroup, weatherEffects.group);
     camera = new THREE.PerspectiveCamera(60, 1, .08, 3500);
+    postProcessing = createCampusPostProcessing(renderer, scene, camera, currentQualityPreset);
     gateCamera = new GateMenuCamera();
     gateCamera.camera.far = 3500; gateCamera.camera.updateProjectionMatrix();
     const cameraColliders = new THREE.Group();
@@ -580,6 +725,42 @@ async function initialize() {
       if (event.key === 'Escape' && !event.isComposing) { setPlaceSearchVisible(false); canvas.focus({ preventScroll: true }); }
     });
     setPlaceSearchVisible(false);
+    graphicsPanel = mountGraphicsPanel({
+      parent: $('app'),
+      touch: device.touch,
+      initial: {
+        timeOfDay: landing.timeOfDay?.value || 'golden',
+        weather: 'clear',
+        wind: 0.35,
+        fogScale: 1.0,
+        campusLights: true,
+        shadowMode: currentShadowMode,
+        quality: currentQualityId,
+      },
+      onChange: (next, changedKey) => {
+        graphicsOverrides.timeOfDay = next.timeOfDay;
+        graphicsOverrides.weather = next.weather;
+        graphicsOverrides.wind = next.wind;
+        graphicsOverrides.fogScale = next.fogScale;
+        graphicsOverrides.campusLights = next.campusLights;
+        graphicsOverrides.autoCycle = next.autoCycle;
+        if ($('lighting-time') && $('lighting-time').value !== next.timeOfDay) {
+          $('lighting-time').value = next.timeOfDay;
+        }
+        if ($('lighting-sky') && $('lighting-sky').value !== next.weather) {
+          $('lighting-sky').value = next.weather;
+        }
+        if (changedKey === 'shadowMode') {
+          currentShadowMode = next.shadowMode;
+          applyShadowSettings();
+        }
+        if (changedKey === 'quality') {
+          applyQualityPreset(next.quality, { persist: true });
+        } else {
+          applyLighting();
+        }
+      },
+    });
     lighting(); resize();
     if (device.touch) {
       $('inspection-banner').querySelector('p').textContent = 'Left stick: pan · Swipe right: orbit · Zoom buttons · Tap Back to return';
@@ -697,6 +878,14 @@ async function initialize() {
       canvas.dataset.riggedNpcs = simulation.crowd.riggedLod?.activeCount ?? 0;
       canvas.dataset.visibleVans = visibility.stats.vanVisible ?? 0;
       canvas.dataset.movingVans = visibility.stats.vanMoving ?? 0;
+      canvas.dataset.drawCalls = String(lastDrawCalls || renderer.info.render.calls);
+      canvas.dataset.triangles = String(renderer.info.render.triangles);
+      canvas.dataset.bloomActive = String(Boolean(postProcessing?.active));
+      canvas.dataset.waterReflectActive = String(Boolean(world?.overhaul?.waterReflector?.activeThisFrame));
+      canvas.dataset.waterReflectCalls = String(world?.overhaul?.waterReflector?.lastReflectCalls ?? 0);
+      canvas.dataset.shadowMode = currentShadowMode;
+      canvas.dataset.quality = currentQualityId;
+      canvas.dataset.fps = fps.toFixed(1);
     }, 250);
     lastTime = performance.now(); requestAnimationFrame(tick);
   } catch (error) {
@@ -737,10 +926,20 @@ $('reset-button').addEventListener('click', () => { resetPlayer(); play(); });
 $('inspection-button').addEventListener('click', toggleInspection);
 $('labels-button').addEventListener('click', toggleLabels);
 $('place-search-button').addEventListener('click', togglePlaceSearch);
-$('lighting-time')?.addEventListener('change', applyLighting);
+$('lighting-time')?.addEventListener('change', () => {
+  graphicsOverrides.timeOfDay = $('lighting-time').value;
+  graphicsPanel?.setState?.({ timeOfDay: graphicsOverrides.timeOfDay, autoCycle: false });
+  applyLighting();
+});
 $('lighting-season').addEventListener('change', applyLighting);
-$('lighting-sky').addEventListener('change', applyLighting);
-landing.timeOfDay?.subscribe(() => {
+$('lighting-sky')?.addEventListener('change', () => {
+  graphicsOverrides.weather = $('lighting-sky').value;
+  graphicsPanel?.setState?.({ weather: graphicsOverrides.weather });
+  applyLighting();
+});
+landing.timeOfDay?.subscribe((val) => {
+  graphicsOverrides.timeOfDay = val;
+  graphicsPanel?.setState?.({ timeOfDay: val });
   applyLighting();
   if (state === 'ready') {
     liveLandingPreview = true;

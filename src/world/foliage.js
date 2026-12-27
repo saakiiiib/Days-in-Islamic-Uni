@@ -1,8 +1,17 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { pointInMultiPolygon, pointToSegmentDistance } from '../map/geometry.js';
 import { measurePath, samplePath } from './bridge.js';
 import { hashId } from './appearance.js';
 import { MONUMENT_PLACEMENTS } from './landmarks/monumentsPlaza.js';
+import {
+  buildAlphaCutMango,
+  buildAlphaCutRoyalPalm,
+  buildAlphaCutKrishnachura,
+  buildAlphaCutDebdaru,
+  buildAlphaCutShrub,
+} from './foliageCards.js';
+import { attachFoliageShader, createFoliageDepthMaterial } from './shaders/foliageShader.js';
 
 const TMP_COLOR_A = new THREE.Color();
 const TMP_COLOR_B = new THREE.Color();
@@ -470,7 +479,9 @@ function populateInstances(mesh, items, { scaleMin, scaleMax, yScaleSpread = 0.0
  * existing deterministic mapped + planned vegetation coordinates (5 draw calls
  * maximum total, zero added colliders, clean single-pass disposal via world.dispose()).
  */
-export function addCampusFoliage(mapData = {}, group, materials, decoration = {}) {
+export function addCampusFoliage(mapData = {}, group, materials, decoration = {}, options = {}) {
+  const { textures = null, uniforms = null, preset = {} } = options;
+  const useAlphaCut = Boolean(textures?.foliageAtlas);
   const greenKinds = buildGreenKindLookup(mapData);
   const clearOfMonuments = p =>
     MONUMENT_PLACEMENTS.every(m => Math.hypot(p.x - m.x, p.z - m.z) >= m.clearRadius)
@@ -478,6 +489,48 @@ export function addCampusFoliage(mapData = {}, group, materials, decoration = {}
   const points = [...(mapData.trees ?? [])]
     .map(p => ({ x: p.x, z: p.z, id: p.id, greenKind: 'mapped' }))
     .filter(clearOfMonuments);
+
+  // Curated IU Royal Palm avenues with whitewashed trunk bases (`hall-khaleda-zia-road-01.jpg`, `main-gate-04.jpg`).
+  // Strictly cleared off OSM roads (>= 3.5 m edge clearance), buildings (>= 2.0 m), and water.
+  const clearOfRoadsBuildingsWater = (p) => {
+    for (const r of mapData.roads ?? []) {
+      if (pointInMultiPolygon([p.x, p.z], r.polygons ?? [])) return false;
+      const halfW = (r.width ?? 4) * 0.5;
+      for (const path of r.paths ?? []) {
+        for (let i = 1; i < path.length; i++) {
+          if (pointToSegmentDistance([p.x, p.z], path[i - 1], path[i]) - halfW < 3.5) return false;
+        }
+      }
+    }
+    for (const b of mapData.buildings ?? []) {
+      if (pointInMultiPolygon([p.x, p.z], b.polygons ?? [])) return false;
+      for (const poly of b.polygons ?? []) {
+        const ring = poly[0];
+        if (!ring) continue;
+        for (let i = 1; i < ring.length; i++) {
+          if (pointToSegmentDistance([p.x, p.z], ring[i - 1], ring[i]) < 2.0) return false;
+        }
+      }
+    }
+    for (const w of mapData.water ?? []) {
+      if (pointInMultiPolygon([p.x, p.z], w.polygons ?? [])) return false;
+    }
+    return true;
+  };
+  const avenuePalms = [
+    { x: 294.2, z: -72.0, id: 'iu-avenue-palm-mg-l1', species: 'palm' },
+    { x: 287.5, z: -74.3, id: 'iu-avenue-palm-mg-l2', species: 'palm' },
+    { x: 298.8, z: -48.5, id: 'iu-avenue-palm-mg-r1', species: 'palm' },
+    { x: 292.5, z: -44.5, id: 'iu-avenue-palm-mg-r2', species: 'palm' },
+    { x: 296.5, z: -40.5, id: 'iu-avenue-palm-mg-r3', species: 'palm' },
+    { x: -286.0, z: 162.0, id: 'iu-avenue-palm-kz-1', species: 'palm' },
+    { x: -286.0, z: 173.0, id: 'iu-avenue-palm-kz-2', species: 'palm' },
+    { x: -274.0, z: 161.0, id: 'iu-avenue-palm-kz-3', species: 'palm' },
+    { x: -274.0, z: 176.5, id: 'iu-avenue-palm-kz-4', species: 'palm' },
+  ].filter(p => clearOfMonuments(p) && clearOfRoadsBuildingsWater(p) && !points.some(q => Math.hypot(q.x - p.x, q.z - p.z) < 2.2));
+  if (useAlphaCut && (mapData.buildings?.length ?? 0) > 5) {
+    points.push(...avenuePalms.map(p => ({ ...p, greenKind: 'avenue' })));
+  }
 
   for (const row of mapData.treeRows ?? []) {
     for (const path of row.paths ?? []) {
@@ -506,7 +559,7 @@ export function addCampusFoliage(mapData = {}, group, materials, decoration = {}
 
   const buckets = { mango: [], palm: [], krishnachura: [], debdaru: [] };
   for (const point of points) {
-    const species = classifyTreeSpecies(point, point.greenKind);
+    const species = point.species ?? classifyTreeSpecies(point, point.greenKind);
     buckets[species].push(point);
   }
 
@@ -520,7 +573,43 @@ export function addCampusFoliage(mapData = {}, group, materials, decoration = {}
     }
   }
 
-  const foliageMaterial = materials.foliage;
+  let foliageMaterial = materials.foliage;
+  let barkMaterial = null;
+  let depthMaterial = null;
+  if (useAlphaCut) {
+    foliageMaterial = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: textures.foliageAtlas,
+      alphaTest: 0.44,
+      vertexColors: true,
+      roughness: 0.80,
+      metalness: 0.0,
+      side: THREE.DoubleSide,
+      envMapIntensity: 0.34,
+    });
+    attachFoliageShader(foliageMaterial, uniforms, {
+      cacheKey: 'iu-campus-foliage',
+      sssEnabled: preset.sssEnabled !== false,
+      windSway: preset.windSway !== false,
+    });
+    barkMaterial = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 0.94,
+      metalness: 0.0,
+      envMapIntensity: 0.22,
+    });
+    if (preset.foliageDepthShadows !== false) {
+      depthMaterial = createFoliageDepthMaterial(textures.foliageAtlas, uniforms, {
+        alphaTest: 0.44,
+        windSway: preset.windSway !== false,
+      });
+    }
+    materials._alphaFoliage = foliageMaterial;
+    materials._treeBark = barkMaterial;
+    if (depthMaterial) materials._foliageDepth = depthMaterial;
+  }
+
   const meshes = [];
 
   const specs = [
@@ -528,6 +617,7 @@ export function addCampusFoliage(mapData = {}, group, materials, decoration = {}
       key: 'mango',
       name: 'mapped-tree-canopies',
       build: buildMangoRainTreeGeometry,
+      buildAlpha: buildAlphaCutMango,
       items: buckets.mango,
       castShadow: true,
       receiveShadow: true,
@@ -541,6 +631,7 @@ export function addCampusFoliage(mapData = {}, group, materials, decoration = {}
       key: 'palm',
       name: 'campus-royal-palms',
       build: buildRoyalPalmGeometry,
+      buildAlpha: buildAlphaCutRoyalPalm,
       items: buckets.palm,
       castShadow: true,
       receiveShadow: true,
@@ -553,6 +644,7 @@ export function addCampusFoliage(mapData = {}, group, materials, decoration = {}
       key: 'krishnachura',
       name: 'campus-krishnachura-trees',
       build: buildKrishnachuraGeometry,
+      buildAlpha: buildAlphaCutKrishnachura,
       items: buckets.krishnachura,
       castShadow: true,
       receiveShadow: true,
@@ -565,6 +657,7 @@ export function addCampusFoliage(mapData = {}, group, materials, decoration = {}
       key: 'debdaru',
       name: 'campus-debdaru-trees',
       build: buildDebdaruGeometry,
+      buildAlpha: buildAlphaCutDebdaru,
       items: buckets.debdaru,
       castShadow: true,
       receiveShadow: true,
@@ -577,6 +670,7 @@ export function addCampusFoliage(mapData = {}, group, materials, decoration = {}
       key: 'shrubs',
       name: 'campus-garden-shrubs',
       build: buildGardenShrubGeometry,
+      buildAlpha: buildAlphaCutShrub,
       items: shrubs,
       castShadow: false,
       receiveShadow: true,
@@ -589,15 +683,37 @@ export function addCampusFoliage(mapData = {}, group, materials, decoration = {}
 
   for (const spec of specs) {
     if (!spec.items.length) continue;
-    const geometry = spec.build();
-    const mesh = new THREE.InstancedMesh(geometry, foliageMaterial, spec.items.length);
-    mesh.name = spec.name;
-    mesh.castShadow = spec.castShadow;
-    mesh.receiveShadow = spec.receiveShadow;
-    if (spec.includesTrunksAndShrubs) mesh.userData.includesTrunksAndShrubs = true;
-    populateInstances(mesh, spec.items, spec);
-    group.add(mesh);
-    meshes.push(mesh);
+    if (useAlphaCut && spec.buildAlpha) {
+      const built = spec.buildAlpha();
+      const mesh = new THREE.InstancedMesh(built.foliage, foliageMaterial, spec.items.length);
+      mesh.name = spec.name;
+      mesh.castShadow = spec.castShadow;
+      mesh.receiveShadow = spec.receiveShadow;
+      if (depthMaterial && spec.castShadow) mesh.customDepthMaterial = depthMaterial;
+      if (spec.includesTrunksAndShrubs) mesh.userData.includesTrunksAndShrubs = true;
+      populateInstances(mesh, spec.items, spec);
+      group.add(mesh);
+      meshes.push(mesh);
+      if (built.bark) {
+        const barkMesh = new THREE.InstancedMesh(built.bark, barkMaterial, spec.items.length);
+        barkMesh.name = `${spec.name}-trunks`;
+        barkMesh.castShadow = spec.castShadow;
+        barkMesh.receiveShadow = true;
+        populateInstances(barkMesh, spec.items, { ...spec, tintRange: [0.94, 1.02] });
+        group.add(barkMesh);
+        meshes.push(barkMesh);
+      }
+    } else {
+      const geometry = spec.build();
+      const mesh = new THREE.InstancedMesh(geometry, foliageMaterial, spec.items.length);
+      mesh.name = spec.name;
+      mesh.castShadow = spec.castShadow;
+      mesh.receiveShadow = spec.receiveShadow;
+      if (spec.includesTrunksAndShrubs) mesh.userData.includesTrunksAndShrubs = true;
+      populateInstances(mesh, spec.items, spec);
+      group.add(mesh);
+      meshes.push(mesh);
+    }
   }
 
   return {
