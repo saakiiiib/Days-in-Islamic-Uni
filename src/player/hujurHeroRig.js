@@ -40,7 +40,14 @@ const MATERIAL_TEX_KEYS = [
 ];
 
 const _tmpTarget = new THREE.Vector3();
+const _tmpPalm = new THREE.Vector3();
+const _tmpWrist = new THREE.Vector3();
+const _tmpShaft0 = new THREE.Vector3();
+const _tmpShaft1 = new THREE.Vector3();
+const _tmpShaftDir = new THREE.Vector3();
+const _tmpClosest = new THREE.Vector3();
 const _tmpPole = new THREE.Vector3();
+const _HAND_L_PALM_LOCAL = new THREE.Vector3(-0.02665, 0.06132, -0.00062);
 const _tmpShoulder = new THREE.Vector3();
 const _tmpRootWorld = new THREE.Vector3();
 const _tmpWorldRight = new THREE.Vector3();
@@ -311,7 +318,7 @@ export function buildSkinnedHujurHeroRig(gltf) {
     if (desired === 'Walk' || desired === 'HammerWalk') {
       ts = THREE.MathUtils.clamp(speed / HUJUR_WALK_REF_SPEED, 0.70, 1.70);
     } else if (desired === 'Run' || desired === 'HammerRun') {
-      ts = THREE.MathUtils.clamp(speed / HUJUR_RUN_REF_SPEED, 0.80, 1.95);
+      ts = THREE.MathUtils.clamp(speed / HUJUR_RUN_REF_SPEED, 0.80, 2.25);
     }
     transitionTo(desired, desired === 'BreakerHold' ? 0.10 : 0.16, ts);
     if (!hitstopActive && safeDt > 0) mixer.update(safeDt);
@@ -350,15 +357,34 @@ export function buildSkinnedHujurHeroRig(gltf) {
   }
 
   /**
-   * Lightweight runtime palm-offset safety IK locking lead (left) hand gently onto the
-   * hammer shaft only as a soft correction (default blend=0.35 so baked Blender clips dominate).
+   * Lightweight runtime palm-offset safety IK locking lead (left) hand palm center onto the
+   * hammer shaft (preserves baked 1 mm grip after applyChestAimPitch instead of pulling the wrist).
    */
   function applyTwoHandHammerIK(hammerInner, slideY = 0.42, blend = 0.35) {
     if (!hammerInner || !bones.upperArmL || !bones.forearmL || !bones.handL || blend <= 1e-3) {
       return { reached: false, errorM: Infinity };
     }
+    hammerInner.updateMatrixWorld(true);
+    bones.handL.updateMatrixWorld(true);
     _tmpTarget.set(0, slideY, 0);
     hammerInner.localToWorld(_tmpTarget);
+
+    // Offset target from palm center back to wrist joint so the wrist is never pulled into the shaft.
+    // Measure perpendicular drift from the shaft axis first so baked 1 mm grips are never perturbed.
+    _tmpPalm.copy(_HAND_L_PALM_LOCAL).applyMatrix4(bones.handL.matrixWorld);
+    _tmpShaft0.set(0, 0, 0);
+    _tmpShaft1.set(0, 0.866, 0);
+    hammerInner.localToWorld(_tmpShaft0);
+    hammerInner.localToWorld(_tmpShaft1);
+    _tmpShaftDir.copy(_tmpShaft1).sub(_tmpShaft0).normalize();
+    const tAlong = THREE.MathUtils.clamp(_tmpClosest.copy(_tmpPalm).sub(_tmpShaft0).dot(_tmpShaftDir), 0.14, 0.72);
+    _tmpClosest.copy(_tmpShaft0).addScaledVector(_tmpShaftDir, tAlong);
+    const perpErr = _tmpPalm.distanceTo(_tmpClosest);
+    if (perpErr <= 0.004) {
+      return { reached: true, errorM: perpErr };
+    }
+    bones.handL.getWorldPosition(_tmpWrist);
+    _tmpTarget.sub(_tmpPalm).add(_tmpWrist);
 
     // Outward-back-down elbow pole relative to left shoulder in hero frame (zero allocation)
     bones.upperArmL.getWorldPosition(_tmpShoulder);
@@ -367,7 +393,7 @@ export function buildSkinnedHujurHeroRig(gltf) {
     sceneRoot.localToWorld(_tmpPole);
     _tmpPole.sub(_tmpRootWorld).add(_tmpShoulder);
 
-    return solveTwoBoneIK(bones.upperArmL, bones.forearmL, bones.handL, _tmpTarget, _tmpPole, blend);
+    return solveTwoBoneIK(bones.upperArmL, bones.forearmL, bones.handL, _tmpTarget, _tmpPole, blend, { minFlexDeg: 8 });
   }
 
   function dispose() {
