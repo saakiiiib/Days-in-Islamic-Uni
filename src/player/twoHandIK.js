@@ -22,10 +22,11 @@ const _fallbackAlt = new THREE.Vector3(1, 0, 0);
  * Analytic two-bone law-of-cosines IK solver in world space.
  * Preserves each bone's existing twist/roll from the baked AnimationClip while snapping
  * `endBone` cleanly onto `targetWorldPos` (sub-millimetre accuracy when within reach).
+ * Optional `options.minFlexDeg` prevents full elbow/knee hyperextension.
  *
  * Returns `{ reached, errorM }` for verification and telemetry.
  */
-export function solveTwoBoneIK(upperBone, lowerBone, endBone, targetWorldPos, poleWorldPos = null, blend = 1.0) {
+export function solveTwoBoneIK(upperBone, lowerBone, endBone, targetWorldPos, poleWorldPos = null, blend = 1.0, options = {}) {
   if (!upperBone || !lowerBone || !endBone || !targetWorldPos) {
     return { reached: false, errorM: Infinity };
   }
@@ -49,7 +50,13 @@ export function solveTwoBoneIK(upperBone, lowerBone, endBone, targetWorldPos, po
   _toTarget.copy(targetWorldPos).sub(_rootPos);
   const rawDist = _toTarget.length();
   const minDist = Math.abs(l1 - l2) + 0.005;
-  const maxDist = l1 + l2 - 0.002;
+  let maxDist = l1 + l2 - 0.002;
+  const minFlexDeg = Number(options?.minFlexDeg) || 0;
+  if (minFlexDeg > 0 && minFlexDeg < 120) {
+    const interiorRad = Math.PI - THREE.MathUtils.degToRad(minFlexDeg);
+    const flexMax = Math.sqrt(Math.max(0, l1 * l1 + l2 * l2 - 2 * l1 * l2 * Math.cos(interiorRad)));
+    maxDist = Math.min(maxDist, Math.max(minDist, flexMax));
+  }
   const d = THREE.MathUtils.clamp(rawDist, minDist, maxDist);
   if (rawDist > 1e-5) _dirT.copy(_toTarget).divideScalar(rawDist);
   else _dirT.set(0, -1, 0);

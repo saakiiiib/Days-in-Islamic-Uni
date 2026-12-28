@@ -169,3 +169,88 @@ test('transitionTo completes Idle -> HammerIdle crossfade to full weight 1.0 wit
   assert.ok(Math.abs(forearm.position.y - 20) < 0.05, `expected Forearm_L Y ~ 20, got ${forearm.position.y}`);
   rig.dispose();
 });
+
+test('all 9 looping clips in hujur-hero.glb close seamlessly at loop boundary (rot <= 0.5 deg, trans <= 1.0 mm)', () => {
+  const buf = readFileSync(new URL('../public/assets/models/hujur-hero.glb', import.meta.url));
+  const jsonLen = buf.readUInt32LE(12);
+  const gltf = JSON.parse(buf.subarray(20, 20 + jsonLen).toString('utf8'));
+  const bin = buf.subarray(20 + jsonLen + 8);
+  const readAcc = (idx) => {
+    const a = gltf.accessors[idx];
+    const bv = gltf.bufferViews[a.bufferView];
+    const off = (bv.byteOffset ?? 0) + (a.byteOffset ?? 0);
+    const comp = a.type === 'VEC3' ? 3 : a.type === 'VEC4' ? 4 : 1;
+    const out = new Float32Array(a.count * comp);
+    for (let i = 0; i < out.length; i++) out[i] = bin.readFloatLE(off + i * 4);
+    return { count: a.count, comp, data: out };
+  };
+  const quatDeg = (d, i0, i1) => {
+    const dot = Math.abs(
+      d[i0] * d[i1] + d[i0 + 1] * d[i1 + 1] + d[i0 + 2] * d[i1 + 2] + d[i0 + 3] * d[i1 + 3]
+    );
+    return (2 * Math.acos(Math.min(1, dot)) * 180) / Math.PI;
+  };
+  const loopClips = ['Idle', 'Walk', 'Run', 'HammerIdle', 'HammerWalk', 'HammerRun', 'BreakerHold', 'SprayPaint', 'Seated'];
+  for (const name of loopClips) {
+    const anim = (gltf.animations ?? []).find((a) => a.name === name);
+    assert.ok(anim, `missing clip ${name}`);
+    let maxDeg = 0;
+    let maxMm = 0;
+    for (const ch of anim.channels) {
+      const vals = readAcc(anim.samplers[ch.sampler].output);
+      if (vals.count < 2) continue;
+      if (ch.target.path === 'rotation') {
+        maxDeg = Math.max(maxDeg, quatDeg(vals.data, 0, (vals.count - 1) * 4));
+      } else if (ch.target.path === 'translation') {
+        const i1 = (vals.count - 1) * 3;
+        const mm = Math.hypot(
+          vals.data[i1] - vals.data[0],
+          vals.data[i1 + 1] - vals.data[1],
+          vals.data[i1 + 2] - vals.data[2]
+        ) * 1000;
+        maxMm = Math.max(maxMm, mm);
+      }
+    }
+    assert.ok(maxDeg <= 0.5, `${name} loop rotation seam ${maxDeg.toFixed(3)} deg > 0.5 deg`);
+    assert.ok(maxMm <= 1.0, `${name} loop translation seam ${maxMm.toFixed(3)} mm > 1.0 mm`);
+  }
+});
+
+test('twoHandIK minFlexDeg prevents full elbow hyperextension on out-of-reach targets', () => {
+  const root = new THREE.Group();
+  const upper = new THREE.Bone();
+  upper.position.set(0, 1.38, 0);
+  const lower = new THREE.Bone();
+  lower.position.set(0, -0.29, 0);
+  const end = new THREE.Bone();
+  end.position.set(0, -0.21, 0);
+  upper.add(lower);
+  lower.add(end);
+  root.add(upper);
+  root.updateMatrixWorld(true);
+
+  const farTarget = new THREE.Vector3(0, 0.50, 0);
+  const res = solveTwoBoneIK(upper, lower, end, farTarget, new THREE.Vector3(0, 1.1, -0.3), 1.0, { minFlexDeg: 10 });
+  assert.equal(res.reached, false);
+  const pu = new THREE.Vector3(); upper.getWorldPosition(pu);
+  const pl = new THREE.Vector3(); lower.getWorldPosition(pl);
+  const pe = new THREE.Vector3(); end.getWorldPosition(pe);
+  const bendDeg = THREE.MathUtils.radToDeg(pl.clone().sub(pu).normalize().angleTo(pe.clone().sub(pl).normalize()));
+  assert.ok(bendDeg >= 9.5, `expected elbow flexion >= 9.5 deg, got ${bendDeg.toFixed(2)}`);
+});
+
+test('Run and HammerRun timeScale scales up to 2.25 at sprintSpeed 7.0 m/s', () => {
+  const scene = new THREE.Group();
+  const mk = (name) => new THREE.AnimationClip(name, 0.667, [
+    new THREE.NumberKeyframeTrack('Root.position[y]', [0, 0.667], [0, 0]),
+  ]);
+  const rig = buildSkinnedHujurHeroRig({ scene, animations: [mk('Idle'), mk('Run'), mk('HammerRun')] });
+  rig.update(0.05, { speed: 7.0 });
+  assert.equal(rig.activeClipName, 'Run');
+  assert.ok(Math.abs(rig.actions.get('Run').getEffectiveTimeScale() - 7.0 / 3.12) < 0.01);
+  rig.setToolState('hammer', false);
+  rig.update(0.05, { speed: 7.0 });
+  assert.equal(rig.activeClipName, 'HammerRun');
+  assert.ok(Math.abs(rig.actions.get('HammerRun').getEffectiveTimeScale() - 7.0 / 3.12) < 0.01);
+  rig.dispose();
+});
