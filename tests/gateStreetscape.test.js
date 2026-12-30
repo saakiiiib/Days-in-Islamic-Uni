@@ -9,6 +9,7 @@ import {
   GATE_WHITE_STALL,
   sampleHighwayCenterLz,
 } from '../src/world/gateStreetscape.js';
+import { buildMainGate } from '../src/world/mainGate.js';
 
 test('gateStreetscape builds <= 5 batched meshes including shops, stall, and signs', () => {
   const streetscape = createGateStreetscape({ textureSize: 256 });
@@ -48,4 +49,13 @@ test('northern wall connector bridges Wall_R_Pier_6 to boundary without gap', ()
   assert.ok(Math.abs(GATE_WALL_CONNECTOR.x1 - 35.0) < 0.1);
   assert.ok(Math.abs(GATE_ISLAND_CENTER.lx - -2.19) < 0.05);
   assert.ok(Math.abs(GATE_ISLAND_CENTER.lz - 21.23) < 0.05);
+});
+
+test('mainGate adds matching colliders for relocated island and white-roofed stall', () => {
+  const gate = buildMainGate();
+  const islandObs = gate.obstacles.find((o) => o.id === 'forecourt-krishnachura-island');
+  const stallObs = gate.obstacles.find((o) => o.id === 'forecourt-white-stall');
+  assert.ok(islandObs, 'missing forecourt-krishnachura-island obstacle');
+  assert.ok(stallObs, 'missing forecourt-white-stall obstacle');
+  gate.dispose();
 });

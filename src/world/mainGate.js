@@ -2247,6 +2247,11 @@ export function buildMainGate(options = {}) {
   // Highway boundary limit barrier collider & obstacle matching concrete Jersey base + guardrail height
   addBoxCollider('highway-boundary-barrier', 'highway-barrier', barrierCenterX, 0.73, barrierZ, barrierWidth, 1.46, 0.68, true);
 
+  // Satellite-aligned forecourt Krishnachura island (-2.19, 21.23) & white-roofed stall (5.35, 18.1) colliders
+  // Sized conservatively so pedestrian node 688 [2.04, 20.07], spawn [0, 13.5], and open arch [4.2..8.4] stay clear.
+  addBoxCollider('forecourt-krishnachura-island', 'gate-island', -2.19, 0.45, 21.23, 5.8, 0.90, 5.8, true);
+  addBoxCollider('forecourt-white-stall', 'gate-stall', 5.35, 1.35, 18.10, 2.3, 2.70, 6.4, true);
+
   group.updateMatrixWorld(true);
   collisionGroup.updateMatrixWorld(true);
 
