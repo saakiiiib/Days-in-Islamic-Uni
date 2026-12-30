@@ -5,20 +5,29 @@ import {
   GATE_HIGHWAY_WIDTH,
   GATE_WALL_CONNECTOR,
   GATE_ISLAND_CENTER,
+  GATE_OPPOSITE_OSM_BUILDINGS,
+  GATE_WHITE_STALL,
   sampleHighwayCenterLz,
 } from '../src/world/gateStreetscape.js';
 
-test('gateStreetscape builds <= 5 batched meshes and disposes cleanly', () => {
+test('gateStreetscape builds <= 5 batched meshes including shops, stall, and signs', () => {
   const streetscape = createGateStreetscape({ textureSize: 256 });
   assert.ok(streetscape.drawCalls <= 5);
   let meshCount = 0;
+  let solidTris = 0;
   streetscape.group.traverse((o) => {
     if (o.isMesh) {
       meshCount++;
       assert.equal(o.castShadow, false);
+      if (o.name === 'gate-streetscape-solid') {
+        solidTris = o.geometry.getAttribute('position').count / 3;
+      }
     }
   });
   assert.equal(meshCount, 5);
+  assert.ok(solidTris > 1500, `expected opposite shops/stalls/vehicles in solid batch, got ${solidTris} tris`);
+  assert.equal(GATE_OPPOSITE_OSM_BUILDINGS.length, 7);
+  assert.ok(Math.abs(GATE_WHITE_STALL.cx - 5.35) < 0.1 && Math.abs(GATE_WHITE_STALL.cz - 18.1) < 0.1);
   streetscape.dispose();
   assert.equal(streetscape.group.children.length, 0);
 });

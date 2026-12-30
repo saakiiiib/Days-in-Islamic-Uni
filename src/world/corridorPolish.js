@@ -1010,13 +1010,7 @@ export function createCorridorPolish({
     useUnitPlaneScale: true,
   });
   if (weatherBatch) { decalsGroup.add(weatherBatch); trackBatch(weatherBatch); }
-
-  const borderBatch = makeInstancedBatch('corridor-decals-borders', unitPlaneGeo(), borderMat, decalPlan.borders, {
-    castShadow: false,
-    receiveShadow: true,
-    useUnitPlaneScale: true,
-  });
-  if (borderBatch) { decalsGroup.add(borderBatch); trackBatch(borderBatch); }
+  // corridor-decals-borders removed in Phase 3b (synthetic parallel strips replaced by satellite-matched streetscape).
 
   const drawCallOverhead = ownedInstanced.length;
 
