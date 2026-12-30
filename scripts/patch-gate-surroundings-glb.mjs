@@ -200,6 +200,7 @@ for (const name of [
   'Highway_Shoulder_Far',
   'Front_BrickTreeRing_L',
   'Front_BrickTreeSoil_L',
+  'Front_KrishnachuraPetals',
 ]) {
   removeNodeFromScene(name);
 }
@@ -209,27 +210,39 @@ translateNode('Floor_AlponaMandala', -3.0, 0, -8.6);
 console.log('  moved Floor_AlponaMandala -> (-0.8, -19.8)');
 
 // 3. Move Front_Krishnachura* & Tree_HeroKrishnachura* from (9.8, 11.6) to OSM 1317423293 (-2.19, 21.23)
-//    Enlarge curb ring & canopy from ~4.5 m to 7.5 m diameter (scaleXZ = 1.66)
+//    Enlarge curb ring from ~4.5 m to 7.5 m diameter (scaleXZ = 1.66) and raise the canopy
+//    above spawn/Kalima camera sightlines (y=2.9..4.0 m) like the 2021 aerial photo.
 const heroDx = -2.19 - 9.8;
 const heroDz = 21.23 - 11.6;
 for (const name of [
   'Front_KrishnachuraCurbOuter',
   'Front_KrishnachuraCoping',
   'Front_KrishnachuraSoilGrass',
-  'Front_KrishnachuraPetals',
 ]) {
   translateNode(name, heroDx, 0, heroDz);
-  scaleMeshVertsXZ(name, name === 'Front_KrishnachuraPetals' ? 1.55 : 1.66);
+  scaleMeshVertsXZ(name, 1.66);
 }
+translateNode('COL_krishnachura_island', heroDx, 0, heroDz);
 let heroTrunkMoved = 0;
 for (const n of gltf.nodes) {
   if ((n.name ?? '').startsWith('Tree_HeroKrishnachura_')) {
     const t = n.translation ?? [0, 0, 0];
-    n.translation = [t[0] + heroDx, t[1], t[2] + heroDz];
+    if (n.name === 'Tree_HeroKrishnachura_BaseWhite') {
+      n.translation = [t[0] + heroDx, t[1], t[2] + heroDz];
+    } else if (n.name === 'Tree_HeroKrishnachura_TrunkUp') {
+      // Extend trunk cleanly up to meet the raised limbs at y ~ 4.45 m
+      n.translation = [t[0] + heroDx, t[1] + 0.72, t[2] + heroDz];
+      const s = n.scale ?? [1, 1, 1];
+      n.scale = [s[0], s[1] * 1.85, s[2]];
+    } else if (/^Tree_HeroKrishnachura_Limb_/.test(n.name)) {
+      n.translation = [t[0] + heroDx, t[1] + 1.48, t[2] + heroDz];
+    } else {
+      n.translation = [t[0] + heroDx, t[1], t[2] + heroDz];
+    }
     heroTrunkMoved++;
   }
 }
-console.log(`  moved Front_Krishnachura island + ${heroTrunkMoved} trunk/limb nodes -> (-2.19, 21.23), scaleXZ=1.66`);
+console.log(`  moved Front_Krishnachura island + ${heroTrunkMoved} raised trunk/limb nodes -> (-2.19, 21.23), scaleXZ=1.66`);
 
 // Move forecourt hedge cluster (x ~ 9..13, z ~ 8..13) in Env_HedgesAndBushes_0..2 to follow the island
 for (const nm of ['Env_HedgesAndBushes_0', 'Env_HedgesAndBushes_1', 'Env_HedgesAndBushes_2']) {
@@ -267,10 +280,10 @@ for (const n of gltf.nodes) {
   }
 }
 
-// 5. Move Highway_Pole_0..3 (+ crossarms & insulators) from lz=19.6 to roadside shoulder lz=32.5 (dz=+12.9)
+// 5. Move Highway_Pole_0..3 (+ crossarms PoleCrossarm1/2 & insulators) from lz=19.6 to roadside shoulder lz=32.5 (dz=+12.9)
 let poleNodes = 0;
 for (const n of gltf.nodes) {
-  if (/^Highway_(Pole|PoleCrossarm|Insulator)_/.test(n.name ?? '')) {
+  if (/^Highway_(Pole|PoleCrossarm\d*|Insulator)_/.test(n.name ?? '')) {
     const t = n.translation ?? [0, 0, 0];
     n.translation = [t[0], t[1], t[2] + 12.9];
     poleNodes++;
@@ -299,13 +312,13 @@ for (const [treeName, mv] of Object.entries(hwMoves)) {
 
 // Move canopy triangles rigidly in Env_TreeCanopyBatch_0 and Env_TreeCanopyBatch_1
 const canopyRules = {
-  Tree_HeroKrishnachura: { dx: heroDx, dz: heroDz, scaleXZ: 1.50 },
+  Tree_HeroKrishnachura: { dx: heroDx, dy: 1.78, dz: heroDz, scaleXZ: 1.18 },
   Tree_L_Front1: { dx: lFrontDx, dz: lFrontDz },
   ...hwMoves,
 };
 moveCanopyTriangles('Env_TreeCanopyBatch_0', origTrunks, canopyRules);
 moveCanopyTriangles('Env_TreeCanopyBatch_1', origTrunks, {
-  Tree_HeroKrishnachura: { dx: heroDx, dz: heroDz, scaleXZ: 1.50 },
+  Tree_HeroKrishnachura: { dx: heroDx, dy: 1.78, dz: heroDz, scaleXZ: 1.18 },
 });
 
 // 7. Rotate northern Wall_R_* (~36 deg outward around pivot (9.55, 0) toward (19.5, 13.0))
