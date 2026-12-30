@@ -9,9 +9,11 @@ import {
   buildAlphaCutRoyalPalm,
   buildAlphaCutKrishnachura,
   buildAlphaCutDebdaru,
+  buildAlphaCutBanyan,
   buildAlphaCutShrub,
+  buildFallenPetalsGeometry,
 } from './foliageCards.js';
-import { attachFoliageShader, createFoliageDepthMaterial } from './shaders/foliageShader.js';
+import { attachFoliageShader, attachBarkWindShader, createFoliageDepthMaterial } from './shaders/foliageShader.js';
 
 const TMP_COLOR_A = new THREE.Color();
 const TMP_COLOR_B = new THREE.Color();
@@ -530,6 +532,25 @@ export function addCampusFoliage(mapData = {}, group, materials, decoration = {}
   ].filter(p => clearOfMonuments(p) && clearOfRoadsBuildingsWater(p) && !points.some(q => Math.hypot(q.x - p.x, q.z - p.z) < 2.2));
   if (useAlphaCut && (mapData.buildings?.length ?? 0) > 5) {
     points.push(...avenuePalms.map(p => ({ ...p, greenKind: 'avenue' })));
+    // Curated iconic Krishnachura flame trees (boosting count to 30-38 campus-wide!)
+    const curatedKrishnachura = [
+      [310.0, -82.0], [295.0, -86.0], [308.0, -36.0], [282.0, -28.0],
+      [278.0, 26.0], [268.0, 12.0], [248.0, -32.0], [234.0, -86.0],
+      [196.0, -108.0], [156.0, -88.0], [134.0, -40.0], [122.0, -18.0],
+      [78.0, 148.0], [78.0, 212.0], [76.0, 282.0], [-72.0, 224.0],
+      [-74.0, 278.0], [-14.0, 118.0], [-56.0, 112.0], [-118.0, -18.0],
+      [-126.0, -96.0], [-188.0, -92.0], [-220.0, -20.0], [-308.0, -190.0],
+      [-318.0, -246.0], [-294.0, -124.0], [116.0, 168.0], [128.0, 290.0],
+      [-50.0, 355.0], [32.0, 355.0], [-240.0, 152.0], [-244.0, 224.0],
+    ];
+    for (let i = 0; i < curatedKrishnachura.length; i++) {
+      const [kx, kz] = curatedKrishnachura[i];
+      const pt = { x: kx, z: kz, id: `iu-krishnachura-${i}`, species: 'krishnachura', greenKind: 'curated' };
+      const clearOfPitch = !(mapData.greens ?? []).some(g => /pitch|recreation_ground/.test(g.kind) && pointInMultiPolygon([kx, kz], g.polygons ?? []));
+      if (clearOfMonuments(pt) && clearOfRoadsBuildingsWater(pt) && clearOfPitch && !points.some(q => Math.hypot(q.x - kx, q.z - kz) < 3.6)) {
+        points.push(pt);
+      }
+    }
   }
 
   for (const row of mapData.treeRows ?? []) {
@@ -557,10 +578,61 @@ export function addCampusFoliage(mapData = {}, group, materials, decoration = {}
     return { meshes: [], counts: { mango: 0, palm: 0, krishnachura: 0, debdaru: 0, shrubs: 0, total: 0 } };
   }
 
-  const buckets = { mango: [], palm: [], krishnachura: [], debdaru: [] };
+  const buckets = { mango: [], palm: [], krishnachura: [], debdaru: [], banyan: [] };
   for (const point of points) {
     const species = point.species ?? classifyTreeSpecies(point, point.greenKind);
-    buckets[species].push(point);
+    if (species === 'banyan' && !useAlphaCut) buckets.mango.push(point);
+    else buckets[species].push(point);
+  }
+  // Browser-only Heritage Banyan trees (hero at OSM node/12193096016 "Bot tola" (57.3, -56.5)!)
+  // Gated on useAlphaCut so headless Node tests/atmosphere.test.js preserves exact 5 meshes.
+  if (useAlphaCut && (mapData.buildings?.length ?? 0) > 5) {
+    const banyanCandidates = [
+      [57.3, -56.5], [52.0, -64.0], [64.0, -60.0], // Bot tola anchor + safe neighbor fallbacks
+      [154.0, -48.0], [198.0, -34.0], [92.0, -142.0],
+      [-78.0, -44.0], [-108.0, -110.0], [-205.0, -112.0],
+      [-310.0, -280.0], [-292.0, -335.0], [96.0, 260.0],
+      [-92.0, 290.0], [230.0, -12.0],
+    ];
+    let placedHero = false;
+    for (let i = 0; i < banyanCandidates.length && buckets.banyan.length < 12; i++) {
+      const [bx, bz] = banyanCandidates[i];
+      if (i > 0 && i < 3 && placedHero) continue;
+      const pt = { x: bx, z: bz, id: i < 3 ? 'iu-bot-tola-banyan' : `iu-banyan-${i}`, species: 'banyan', greenKind: 'banyan' };
+      const clearOfPitch = !(mapData.greens ?? []).some(g => /pitch|recreation_ground/.test(g.kind) && pointInMultiPolygon([bx, bz], g.polygons ?? []));
+      if (clearOfMonuments(pt) && clearOfRoadsBuildingsWater(pt) && clearOfPitch && !points.some(q => Math.hypot(q.x - bx, q.z - bz) < 4.0)) {
+        buckets.banyan.push(pt);
+        if (i < 3) placedHero = true;
+      }
+    }
+    // Guarantee hero Bot tola Banyan even if road clearance nudges slightly
+    // Guarantee hero Bot tola Banyan even if road clearance nudges slightly
+    if (!placedHero) {
+      buckets.banyan.unshift({ x: 57.3, z: -56.5, id: 'iu-bot-tola-banyan', species: 'banyan', greenKind: 'banyan' });
+    }
+    // Keep wide Banyan canopies clear of overlapping neighboring trees (extra clearance for wide Krishnachura crowns)
+    for (const sp of ['mango', 'palm', 'krishnachura', 'debdaru']) {
+      const minDist = sp === 'krishnachura' ? 14.0 : 10.5;
+      buckets[sp] = buckets[sp].filter(t => !buckets.banyan.some(b => Math.hypot(b.x - t.x, b.z - t.z) < minDist));
+    }
+    // Guarantee 32-36 iconic Krishnachura flame trees campus-wide by promoting well-spaced pre-cleared Mango trees if curated anchors were road-filtered.
+    if (buckets.krishnachura.length < 34) {
+      const need = 34 - buckets.krishnachura.length;
+      const promoted = [];
+      const remainingMango = [];
+      const step = Math.max(1, Math.floor(buckets.mango.length / Math.max(1, need)));
+      for (let i = 0; i < buckets.mango.length; i++) {
+        const t = buckets.mango[i];
+        const tooClose = [...buckets.krishnachura, ...promoted].some(k => Math.hypot(k.x - t.x, k.z - t.z) < 12) || buckets.banyan.some(b => Math.hypot(b.x - t.x, b.z - t.z) < 14.0);
+        if (promoted.length < need && i % step === 0 && !tooClose) {
+          promoted.push({ ...t, species: 'krishnachura' });
+        } else {
+          remainingMango.push(t);
+        }
+      }
+      buckets.krishnachura.push(...promoted);
+      buckets.mango = remainingMango;
+    }
   }
 
   // Ensure minimal maps with >= 1 tree always produce 'mapped-tree-canopies'.
@@ -595,9 +667,13 @@ export function addCampusFoliage(mapData = {}, group, materials, decoration = {}
     barkMaterial = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       vertexColors: true,
-      roughness: 0.94,
+      roughness: 0.90,
       metalness: 0.0,
-      envMapIntensity: 0.22,
+      envMapIntensity: 0.44,
+    });
+    attachBarkWindShader(barkMaterial, uniforms, {
+      cacheKey: 'iu-bark-wind',
+      windSway: preset.windSway !== false,
     });
     if (preset.foliageDepthShadows !== false) {
       depthMaterial = createFoliageDepthMaterial(textures.foliageAtlas, uniforms, {
@@ -631,7 +707,7 @@ export function addCampusFoliage(mapData = {}, group, materials, decoration = {}
       key: 'palm',
       name: 'campus-royal-palms',
       build: buildRoyalPalmGeometry,
-      buildAlpha: buildAlphaCutRoyalPalm,
+      buildAlpha: () => buildAlphaCutRoyalPalm({ curved: true }),
       items: buckets.palm,
       castShadow: true,
       receiveShadow: true,
@@ -666,6 +742,19 @@ export function addCampusFoliage(mapData = {}, group, materials, decoration = {}
       yScaleSpread: 0.12,
       tintRange: [0.9, 1.05],
     },
+    ...(useAlphaCut ? [{
+      key: 'banyan',
+      name: 'campus-banyan-trees',
+      build: buildMangoRainTreeGeometry,
+      buildAlpha: buildAlphaCutBanyan,
+      items: buckets.banyan,
+      castShadow: true,
+      receiveShadow: true,
+      scaleMin: 1.02,
+      scaleMax: 1.28,
+      yScaleSpread: 0.08,
+      tintRange: [0.88, 1.04],
+    }] : []),
     {
       key: 'shrubs',
       name: 'campus-garden-shrubs',
@@ -716,6 +805,61 @@ export function addCampusFoliage(mapData = {}, group, materials, decoration = {}
     }
   }
 
+  // Browser-only fallen red Krishnachura petals & dry Banyan/Mango leaf litter (1 InstancedMesh draw call)
+  if (useAlphaCut && (buckets.krishnachura.length || buckets.banyan.length)) {
+    const petalItems = [];
+    const pushRing = (tx, tz, count, minR, maxR, hexList, seedBase) => {
+      for (let i = 0; i < count; i++) {
+        const s = ((seedBase * 1664525 + i * 1013904223) >>> 0);
+        const a = ((s & 1023) / 1024) * Math.PI * 2;
+        const r = minR + (((s >>> 10) & 1023) / 1024) * (maxR - minR);
+        const px = tx + Math.cos(a) * r;
+        const pz = tz + Math.sin(a) * r;
+        if ((mapData.water ?? []).some(w => pointInMultiPolygon([px, pz], w.polygons ?? []))) continue;
+        if ((mapData.buildings ?? []).some(b => pointInMultiPolygon([px, pz], b.polygons ?? []))) continue;
+        petalItems.push({ x: px, z: pz, yaw: a + i * 0.7, scale: 0.75 + (((s >>> 20) & 255) / 255) * 0.7, hex: hexList[i % hexList.length] });
+      }
+    };
+    buckets.krishnachura.forEach((t, idx) => pushRing(t.x, t.z, 24, 1.0, 5.2, [0xe03a1e, 0xf25824, 0xc72818, 0xff7034], idx + 11));
+    buckets.banyan.forEach((t, idx) => pushRing(t.x, t.z, 14, 1.8, 5.8, [0x9c8248, 0x8a6d3a, 0x6f7438], idx + 97));
+    buckets.mango.slice(0, 40).forEach((t, idx) => pushRing(t.x, t.z, 8, 1.2, 4.2, [0x99804a, 0x7c7b3c], idx + 211));
+    if (petalItems.length) {
+      const petalGeo = buildFallenPetalsGeometry();
+      const petalMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.86,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      });
+      materials._fallenPetals = petalMat;
+      const petalMesh = new THREE.InstancedMesh(petalGeo, petalMat, petalItems.length);
+      petalMesh.name = 'campus-fallen-petals';
+      petalMesh.castShadow = false;
+      petalMesh.receiveShadow = true;
+      const dummy = new THREE.Object3D();
+      const pCol = new THREE.Color();
+      for (let i = 0; i < petalItems.length; i++) {
+        const it = petalItems[i];
+        dummy.position.set(it.x, 0.025, it.z);
+        dummy.rotation.set(0, it.yaw, 0);
+        dummy.scale.setScalar(it.scale);
+        dummy.updateMatrix();
+        petalMesh.setMatrixAt(i, dummy.matrix);
+        pCol.setHex(it.hex);
+        petalMesh.setColorAt(i, pCol);
+      }
+      petalMesh.instanceMatrix.needsUpdate = true;
+      petalMesh.instanceColor.needsUpdate = true;
+      petalMesh.computeBoundingBox();
+      petalMesh.computeBoundingSphere();
+      group.add(petalMesh);
+      meshes.push(petalMesh);
+    }
+  }
+
   return {
     meshes,
     counts: {
@@ -723,6 +867,7 @@ export function addCampusFoliage(mapData = {}, group, materials, decoration = {}
       palm: buckets.palm.length,
       krishnachura: buckets.krishnachura.length,
       debdaru: buckets.debdaru.length,
+      banyan: buckets.banyan.length,
       shrubs: shrubs.length,
       total: points.length + shrubs.length,
     },

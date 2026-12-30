@@ -203,8 +203,8 @@ const PALETTE = Object.freeze({
   hazardYellow: 0xe6b422,
   steelTruss: 0xd0d7de,
   steelRail: 0xe6edf3,
-  barkKrishnachura: 0x453122,
-  barkKrishnachuraDark: 0x332317,
+  barkKrishnachura: 0x664e3b,
+  barkKrishnachuraDark: 0x4f3b2c,
   palmTrunkLight: 0xa19e95,
   palmTrunkRing: 0x77746c,
   palmCrownshaft: 0x3b7d34,
@@ -2077,15 +2077,15 @@ export function buildMainGate(options = {}) {
   // obstructing any archway or the rooftop golden Kalima (maxY <= 10.68)!
   // ==========================================================================
   addHeroKrishnachura(batcher, {
-    x: -17.4, z: -2.0, scale: 1.06, leanX: 0.45, leanZ: 0.30, seed: 1101,
+    x: -19.2, z: -3.2, scale: 1.04, leanX: 0.25, leanZ: 0.18, seed: 1101,
   });
   addHeroKrishnachura(batcher, {
-    x: 17.2, z: 1.5, scale: 1.12, leanX: -0.60, leanZ: 0.20, seed: 2202,
+    x: 19.8, z: 2.2, scale: 1.04, leanX: -0.12, leanZ: 0.18, seed: 2202,
   });
 
   const palmSpecs = [
-    { x: -15.2, z: -2.6, trunkHeight: 7.9, leanX: -0.28, leanZ: 0.14, seed: 301 },
-    { x: 15.2,  z: -2.6, trunkHeight: 8.1, leanX: 0.26,  leanZ: 0.12, seed: 302 },
+    { x: -15.6, z: -3.5, trunkHeight: 7.9, leanX: -0.24, leanZ: 0.14, seed: 301 },
+    { x: 15.6,  z: -3.5, trunkHeight: 8.1, leanX: 0.24,  leanZ: 0.12, seed: 302 },
     { x: -11.4, z: 8.4,  trunkHeight: 8.0, leanX: -0.32, leanZ: -0.18, seed: 303 },
     { x: -16.8, z: 16.0, trunkHeight: 7.8, leanX: 0.22,  leanZ: -0.20, seed: 304 },
     { x: 11.4,  z: 8.4,  trunkHeight: 8.2, leanX: 0.30,  leanZ: -0.16, seed: 305 },

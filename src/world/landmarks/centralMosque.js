@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { pointInPolygon, pointToSegmentDistance } from '../../map/geometry.js';
 import { wallEdges, tintGeometry } from '../facades.js';
 import { batchStaticGlb } from '../batchStaticGlb.js';
+import { attachVolumetricFogAndHooks } from '../shaders/parallaxRelief.js';
 
 export const CENTRAL_MOSQUE_ID = '1317423259';
 export const CENTRAL_MOSQUE_MODEL_RELATIVE_PATH = 'assets/models/blender/iu-central-mosque/iu_central_mosque_game.glb';
@@ -704,6 +705,8 @@ export function buildCentralMosque(building, options = {}) {
     url,
     baseURL,
     gltfLoader,
+    overhaulUniforms = null,
+    interiorParallax = false,
     onLoad,
     onError,
   } = {}) => {
@@ -732,10 +735,28 @@ export function buildCentralMosque(building, options = {}) {
         sceneRoot.position.set(transform.position.x, transform.position.y, transform.position.z);
         sceneRoot.scale.setScalar(transform.scale);
         sceneRoot.rotation.set(0, transform.rotationY, 0);
+        const hookedMats = new Set();
         sceneRoot.traverse(obj => {
           if (obj.isMesh) {
             obj.castShadow = true;
             obj.receiveShadow = true;
+            if (overhaulUniforms) {
+              for (const mat of [obj.material].flat().filter(Boolean)) {
+                if (hookedMats.has(mat) || !mat.isMeshStandardMaterial) continue;
+                hookedMats.add(mat);
+                const matLabel = `${obj.name} ${mat.name}`;
+                const hsl = {};
+                mat.color?.getHSL?.(hsl);
+                const isGlass = /glass|window|glaz/i.test(matLabel) || (mat.roughness < 0.30 && (hsl.l ?? 1) < 0.25 && !mat.map);
+                attachVolumetricFogAndHooks(mat, overhaulUniforms, {
+                  cacheKey: isGlass ? 'iu-mosque-glass' : 'iu-solid-weathered',
+                  groundAO: true,
+                  weathering: !isGlass,
+                  interiorParallax: Boolean(isGlass && interiorParallax),
+                  useWorldWindowGrid: Boolean(isGlass && interiorParallax),
+                });
+              }
+            }
           }
         });
         externalRoot = sceneRoot;

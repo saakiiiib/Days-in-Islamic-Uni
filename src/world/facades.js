@@ -53,8 +53,8 @@ export function chooseEntries(building, roads = [], entrances = []) {
 }
 
 export function facadeGeometry(polygon, height, palette, entries = []) {
-  const windowVertices = [], detailVertices = [], detailColors = [];
-  const floors = Math.max(1, Math.floor(height / 3.2));
+  const windowVertices = [], windowUVs = [], windowSeeds = [], detailVertices = [], detailColors = [];
+  const floors = Math.max(1, Math.floor((height + 1e-4) / 3.2));
   const detail = (edge, left, right, bottom, top, color, offset = .045) => {
     left = Math.max(0, left); right = Math.min(edge.length, right);
     if (right <= left || top <= bottom) return;
@@ -63,7 +63,21 @@ export function facadeGeometry(polygon, height, palette, entries = []) {
     const c = new Color(color);
     for (let i = before; i < detailVertices.length; i += 3) detailColors.push(c.r, c.g, c.b);
   };
-  for (const edge of wallEdges(polygon)) {
+  const pushWindowPane = (edge, left, right, bottom, top, seedA, seedB) => {
+    const a = edge.at(left, bottom, .037), b = edge.at(right, bottom, .037);
+    const c = edge.at(right, top, .037), d = edge.at(left, top, .037);
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+    const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    if ((uy * vz - uz * vy) * edge.nx + (ux * vy - uy * vx) * edge.nz >= 0) {
+      pushQuad(windowVertices, a, b, c, d);
+      windowUVs.push(0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1);
+    } else {
+      pushQuad(windowVertices, d, c, b, a);
+      windowUVs.push(0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 0);
+    }
+    for (let i = 0; i < 6; i++) windowSeeds.push(seedA, seedB);
+  };
+  for (const [edgeIdx, edge] of wallEdges(polygon).entries()) {
     const { length } = edge;
     const doors = entries.filter(e => e.edge.ringIndex === edge.ringIndex && e.edge.a[0] === edge.a[0] && e.edge.a[1] === edge.a[1]);
     // Foundation and modest structural accents: no added collision volumes.
@@ -79,7 +93,7 @@ export function facadeGeometry(polygon, height, palette, entries = []) {
         const center = (w + .5) * spacing, half = Math.min(.62, spacing * .25);
         if (!floor && doors.some(d => Math.abs(d.distance - center) < half + .85)) continue;
         detail(edge, center - half - .08, center + half + .08, y0 - .07, y1 + .07, 0x394c4e, .025);
-        facingQuad(windowVertices, edge.at(center - half, y0, .037), edge.at(center + half, y0, .037), edge.at(center + half, y1, .037), edge.at(center - half, y1, .037), edge.nx, edge.nz);
+        pushWindowPane(edge, center - half, center + half, y0, y1, Math.round(edge.a[0] * 0.5) + edgeIdx * 13 + w * 3, Math.round(edge.a[1] * 0.5) + floor * 17);
         // Restrained frames, central mullion and sill shadow make the glazing
         // readable at student height, without per-window objects or colliders.
         for (const x of [center - half, center - .022, center + half - .045]) detail(edge, x, x + .045, y0, y1, 0xa8aba0, .05);
@@ -104,5 +118,8 @@ export function facadeGeometry(polygon, height, palette, entries = []) {
   }
   const details = geometryFromTriangles(detailVertices);
   details.setAttribute('color', new Float32BufferAttribute(detailColors, 3));
-  return { windows: geometryFromTriangles(windowVertices), details };
+  const windows = geometryFromTriangles(windowVertices);
+  windows.setAttribute('uv', new Float32BufferAttribute(windowUVs, 2));
+  windows.setAttribute('aWinSeed', new Float32BufferAttribute(windowSeeds, 2));
+  return { windows, details };
 }

@@ -7,6 +7,9 @@ import { buildAuditorium, AUDITORIUM_ID } from './landmarks/auditorium.js';
 import { buildMonumentsPlaza } from './landmarks/monumentsPlaza.js';
 import { isAcademicLandmark, buildAcademicLandmark } from './landmarks/academicLandmarks.js';
 import { isResidentialHallLandmark, buildResidentialHall, buildShahAzizurPondGhat } from './landmarks/residentialHalls.js';
+import { buildMirMosharrafLandmark, MIR_MOSHARRAF_ID } from './landmarks/mirMosharraf.js';
+import { buildIUArchKit } from './iuArchKit.js';
+import { buildSportsFields } from './sportsFields.js';
 import { buildingArchitectureGeometry } from './buildingKit.js';
 import { addCampusFoliage } from './foliage.js';
 import { enhanceWaterMaterial } from './waterShader.js';
@@ -123,12 +126,13 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
     attachVolumetricFogAndHooks(materials.paths, overhaulUniforms, { cacheKey: 'iu-paths', parallaxSteps: qualityPreset.parallaxSteps, wetPlaza: true });
     attachVolumetricFogAndHooks(materials.pavement, overhaulUniforms, { cacheKey: 'iu-pavement', parallaxSteps: qualityPreset.parallaxSteps, wetPlaza: true });
     attachVolumetricFogAndHooks(materials.edges, overhaulUniforms, { cacheKey: 'iu-edges', wetPlaza: true });
-    attachVolumetricFogAndHooks(materials.building, overhaulUniforms, { cacheKey: 'iu-building' });
-    attachVolumetricFogAndHooks(materials.brick, overhaulUniforms, { cacheKey: 'iu-brick', parallaxSteps: qualityPreset.parallaxSteps });
-    attachVolumetricFogAndHooks(materials.decor, overhaulUniforms, { cacheKey: 'iu-decor' });
-    attachVolumetricFogAndHooks(materials.bridge, overhaulUniforms, { cacheKey: 'iu-bridge' });
+    attachVolumetricFogAndHooks(materials.building, overhaulUniforms, { cacheKey: 'iu-building', groundAO: true, weathering: true });
+    attachVolumetricFogAndHooks(materials.brick, overhaulUniforms, { cacheKey: 'iu-brick', parallaxSteps: qualityPreset.parallaxSteps, groundAO: true, weathering: true });
+    attachVolumetricFogAndHooks(materials.decor, overhaulUniforms, { cacheKey: 'iu-decor', groundAO: true, weathering: true });
+    attachVolumetricFogAndHooks(materials.bridge, overhaulUniforms, { cacheKey: 'iu-bridge', groundAO: true, weathering: true });
     attachVolumetricFogAndHooks(materials.windows, overhaulUniforms, {
       cacheKey: 'iu-windows',
+      interiorParallax: Boolean(qualityPreset.interiorParallax),
       windowEmissiveMap: overhaulTextures.windowEmissive,
     });
     if (overhaulTextures.checkeredBrick?.map) {
@@ -181,8 +185,9 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
     for (const polygon of green.polygons) {
       const [x, z] = polygonCenter(polygon);
       const geo = horizontalUVs(surfaceGeometry(polygon, 0.012), key === 'pitch' ? 6 : 4);
-      batches.add(tintGeometry(geo, LAND_COLORS[key]), materials.ground, x, z, { kind: 'ground' });
-      if (key === 'pitch') {
+      const landTint = (key === 'pitch' && overhaulTextures.active) ? LAND_COLORS.ground : LAND_COLORS[key];
+      batches.add(tintGeometry(geo, landTint), materials.ground, x, z, { kind: 'ground' });
+      if (key === 'pitch' && !overhaulTextures.active) {
         const line = new THREE.LineSegments(lineSegmentsGeometry(polygon, 0.025), materials.pitchLine);
         line.name = 'mapped-pitch-boundary'; group.add(line);
       }
@@ -269,19 +274,69 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
       batches.add(architecture.trim, materials.decor, x, z, { collision: false, kind: 'building-trim' });
     }
     if (isAuditorium) {
-      const model = buildAuditorium(building, { entrances: entries.length ? entries : undefined, baseHeight: building.height });
+      const model = buildAuditorium(building, {
+        entrances: entries.length ? entries : undefined,
+        baseHeight: building.height,
+        redBrickMaps: overhaulTextures.active ? overhaulTextures.redBrick : null,
+      });
+      if (overhaulTextures.active) {
+        model.group.traverse((o) => {
+          if (o.isMesh && o.material?.isMeshStandardMaterial) {
+            attachVolumetricFogAndHooks(o.material, overhaulUniforms, { cacheKey: 'iu-solid-weathered', groundAO: true, weathering: true });
+          }
+        });
+      }
       landmarkModels.push(model); group.add(model.group);
     }
     if (isCentralLibrary) {
       const model = buildCentralLibrary(building, { entrances: entries.length ? entries : undefined, baseHeight: building.height });
+      if (overhaulTextures.active) {
+        model.group.traverse((o) => {
+          if (o.isMesh && o.material?.isMeshStandardMaterial) {
+            attachVolumetricFogAndHooks(o.material, overhaulUniforms, {
+              cacheKey: 'iu-landmark-glass',
+              groundAO: true,
+              weathering: true,
+              interiorParallax: Boolean(qualityPreset.interiorParallax),
+              useWindowMaskAttr: true,
+            });
+          }
+        });
+      }
       landmarkModels.push(model); group.add(model.group);
     }
     if (isAcademic) {
       const model = buildAcademicLandmark(building, { entrances: entries.length ? entries : undefined, baseHeight: building.height });
+      if (overhaulTextures.active) {
+        model.group.traverse((o) => {
+          if (o.isMesh && o.material?.isMeshStandardMaterial && o.material.vertexColors) {
+            attachVolumetricFogAndHooks(o.material, overhaulUniforms, {
+              cacheKey: 'iu-landmark-glass',
+              groundAO: true,
+              weathering: true,
+              interiorParallax: Boolean(qualityPreset.interiorParallax),
+              useWindowMaskAttr: true,
+            });
+          }
+        });
+      }
       landmarkModels.push(model); group.add(model.group);
     }
     if (isHall) {
       const model = buildResidentialHall(building, { entrances: entries.length ? entries : undefined, palette, baseHeight: building.height });
+      if (overhaulTextures.active) {
+        model.group.traverse((o) => {
+          if (o.isMesh && o.material?.isMeshStandardMaterial) {
+            attachVolumetricFogAndHooks(o.material, overhaulUniforms, {
+              cacheKey: 'iu-landmark-glass',
+              groundAO: true,
+              weathering: true,
+              interiorParallax: Boolean(qualityPreset.interiorParallax),
+              useWindowMaskAttr: true,
+            });
+          }
+        });
+      }
       landmarkModels.push(model); group.add(model.group);
     }
   }
@@ -338,8 +393,12 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
         mMat.copy(obj.matrixWorld);
         geo.applyMatrix4(mMat);
         for (const attr of Object.keys(geo.attributes)) {
-          if (attr !== 'position' && attr !== 'normal' && attr !== 'color') geo.deleteAttribute(attr);
+          if (!['position', 'normal', 'color', 'uv', 'aWinSeed', 'aGlass'].includes(attr)) geo.deleteAttribute(attr);
         }
+        const vCount = geo.getAttribute('position').count;
+        if (!geo.getAttribute('uv')) geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(vCount * 2), 2));
+        if (!geo.getAttribute('aWinSeed')) geo.setAttribute('aWinSeed', new THREE.BufferAttribute(new Float32Array(vCount * 2), 2));
+        if (!geo.getAttribute('aGlass')) geo.setAttribute('aGlass', new THREE.BufferAttribute(new Float32Array(vCount), 1));
         if (!geo.getAttribute('normal')) geo.computeVertexNormals();
         parts.push(geo);
         hiddenOriginals.push(obj);
@@ -351,6 +410,15 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
       if (merged) {
         merged.computeBoundingSphere();
         const sharedLandmarkMat = standard(0xffffff, { vertexColors: true, roughness: 0.78, metalness: 0.08, envMapIntensity: 0.35, side: THREE.DoubleSide });
+        if (overhaulTextures.active) {
+          attachVolumetricFogAndHooks(sharedLandmarkMat, overhaulUniforms, {
+            cacheKey: 'iu-landmark-glass',
+            groundAO: true,
+            weathering: true,
+            interiorParallax: Boolean(qualityPreset.interiorParallax),
+            useWindowMaskAttr: true,
+          });
+        }
         materials._batchedLandmarks = sharedLandmarkMat;
         const batchMesh = new THREE.Mesh(merged, sharedLandmarkMat);
         batchMesh.name = 'campus-untextured-landmarks-batch';
@@ -373,6 +441,19 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
     ? buildLivingCampus(mapData, { textures: overhaulTextures, uniforms: overhaulUniforms, preset: qualityPreset })
     : null;
   if (livingCampus) group.add(livingCampus.group);
+  const iuArchKit = overhaulTextures.active
+    ? buildIUArchKit(mapData, { uniforms: overhaulUniforms, preset: qualityPreset })
+    : null;
+  if (iuArchKit) group.add(iuArchKit.group);
+  const mirMosharrafBuilding = (mapData.buildings ?? []).find(b => b.osmType === 'way' && String(b.id) === MIR_MOSHARRAF_ID);
+  const mirMosharraf = (overhaulTextures.active && mirMosharrafBuilding)
+    ? buildMirMosharrafLandmark(mirMosharrafBuilding, { uniforms: overhaulUniforms, preset: qualityPreset })
+    : null;
+  if (mirMosharraf) group.add(mirMosharraf.group);
+  const sportsFields = overhaulTextures.active
+    ? buildSportsFields(mapData, { textures: overhaulTextures, uniforms: overhaulUniforms })
+    : null;
+  if (sportsFields) group.add(sportsFields.group);
   const scenery = buildScenery(mapData, { vegetation, preparedProps: preparedData?.scenery });
   group.add(scenery.group);
   if (scenery.lightGroup) group.add(scenery.lightGroup);
@@ -395,7 +476,7 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
   const world = {
     group, collisionGroup, materials, scenery, bridgeMeshes: batches.bridgeMeshes, buildingMeshes: batches.buildingMeshes,
     landmarkModels, academicFacadeProfiles, waterDetails, mainGate, monumentsPlaza, pondGhat,
-    livingCampus,
+    livingCampus, iuArchKit, mirMosharraf, sportsFields,
     overhaul: {
       uniforms: overhaulUniforms,
       textures: overhaulTextures,
@@ -405,7 +486,10 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
       waterBoxes,
       get quality() { return currentQuality; },
       applyTimeOfDay(config = {}, overrides = {}) {
-        syncOverhaulUniformsFromLighting(overhaulUniforms, config, overrides);
+        syncOverhaulUniformsFromLighting(overhaulUniforms, config, {
+          ...overrides,
+          aerialPerspective: currentQuality.aerialPerspective !== false,
+        });
         livingCampus?.applyTimeOfDay?.(config, overrides.campusLights !== false);
       },
       setQuality(nextPreset) {
@@ -432,6 +516,13 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
         if (pondGhat?.group && ghatPos) {
           pondGhat.group.visible = Math.hypot(viewerPos.x - ghatPos[0], viewerPos.z - ghatPos[1]) < 240;
         }
+        if (sportsFields?.group && sportsFields.fieldCenters?.length) {
+          sportsFields.group.visible = sportsFields.fieldCenters.some(([fx, fz]) => Math.hypot(viewerPos.x - fx, viewerPos.z - fz) < 420);
+        }
+        if (mirMosharraf?.group && mirMosharraf.diagnostics?.center) {
+          const [mx, mz] = mirMosharraf.diagnostics.center;
+          mirMosharraf.group.visible = Math.hypot(viewerPos.x - mx, viewerPos.z - mz) < 380;
+        }
         for (const model of landmarkModels) {
           if (model === monumentsPlaza || model === pondGhat || !model?.group) continue;
           const b = model.diagnostics?.bounds ?? model.diagnostics?.footprint;
@@ -457,6 +548,9 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
       waterEnhancer.dispose();
       waterReflector?.dispose();
       livingCampus?.dispose();
+      iuArchKit?.dispose();
+      mirMosharraf?.dispose();
+      sportsFields?.dispose();
       overhaulTextures.dispose();
       landmarkModels.forEach(model => model.dispose());
       waterDetails.dispose();

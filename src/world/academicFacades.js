@@ -39,9 +39,14 @@ export function academicFacadeGeometry(building, palette = {}, entries = []) {
       ring[0][0] !== ring.at(-1)[0] || ring[0][1] !== ring.at(-1)[1]))) {
     throw new TypeError('Academic facades require finite closed footprint rings');
   }
-  const windows = [], details = [], windowNormals = [], detailNormals = [], detailColors = [], bays = [], walls = [], entryClearances = [];
+  const windows = [], windowUVs = [], windowSeeds = [], details = [], windowNormals = [], detailNormals = [], detailColors = [], bays = [], walls = [], entryClearances = [];
   let triangleCount = 0, budgetClipped = false;
-  const pale = new Color(0xdcd8c6), bandColor = new Color(palette.accent ?? 0xc3c2ac);
+  const isArtsFaculty = key === 'relation/18079381';
+  const isFastScience = key === 'relation/18079379';
+  const pale = new Color(isFastScience ? 0xf2eee3 : 0xdcd8c6);
+  const bandColor = new Color(isFastScience ? 0xe0be5c : isArtsFaculty ? 0xcab98b : (palette.accent ?? 0xc3c2ac));
+  const brickStairAccent = new Color(0x8a3d31);
+  let activeWindowBox = { minD: 0, spanD: 1, minY: 0, spanY: 1, seedA: 0, seedB: 0 };
   const triangle = (target, edge, a, b, c, color) => {
     // All input points are (distance along wall, height), never courtyard spans.
     if (Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) < 1e-9) return;
@@ -50,12 +55,23 @@ export function academicFacadeGeometry(building, palette = {}, entries = []) {
     const pa = edge.at(...a, offset), pb = edge.at(...b, offset), pc = edge.at(...c, offset);
     const ux = pb[0] - pa[0], uy = pb[1] - pa[1], uz = pb[2] - pa[2];
     const vx = pc[0] - pa[0], vy = pc[1] - pa[1], vz = pc[2] - pa[2];
-    if ((uy * vz - uz * vy) * edge.nx + (ux * vy - uy * vx) * edge.nz < 0) target.push(...pa, ...pc, ...pb);
+    const flip = (uy * vz - uz * vy) * edge.nx + (ux * vy - uy * vx) * edge.nz < 0;
+    if (flip) target.push(...pa, ...pc, ...pb);
     else target.push(...pa, ...pb, ...pc);
     // Preserve the exact wall normal rather than amplifying Float32 position
     // rounding in narrow bands on oblique, campus-coordinate wall planes.
     const normals = target === windows ? windowNormals : detailNormals;
     for (let i = 0; i < 3; i++) normals.push(edge.nx, 0, edge.nz);
+    if (target === windows) {
+      const verts = flip ? [a, c, b] : [a, b, c];
+      for (const pt of verts) {
+        windowUVs.push(
+          Math.max(0, Math.min(1, (pt[0] - activeWindowBox.minD) / activeWindowBox.spanD)),
+          Math.max(0, Math.min(1, (pt[1] - activeWindowBox.minY) / activeWindowBox.spanY)),
+        );
+        windowSeeds.push(activeWindowBox.seedA, activeWindowBox.seedB);
+      }
+    }
     if (target === details) for (let i = 0; i < 3; i++) detailColors.push(color.tint.r, color.tint.g, color.tint.b);
     triangleCount++;
   };
@@ -91,18 +107,39 @@ export function academicFacadeGeometry(building, palette = {}, entries = []) {
       const top = height - .4, spring = top - radius;
       const intersectsEntry = doors.some(door => Math.abs(center - door.distance) < radius + ENTRY_HALF_WIDTH);
       const bottom = intersectsEntry ? ENTRY_TOP + .06 : .65;
-      if (bottom < spring) {
-        const outline = [[center - radius, bottom], [center + radius, bottom], [center + radius, spring]];
-        for (let segment = 1; segment <= ARCH_SEGMENTS; segment++) {
-          const angle = segment / ARCH_SEGMENTS * Math.PI;
-          outline.push([center + Math.cos(angle) * radius, spring + Math.sin(angle) * radius]);
+      const floorH = height / divisions;
+      for (let fl = 0; fl < divisions; fl++) {
+        const isTopFloor = fl === divisions - 1;
+        const winBot = fl === 0 ? bottom : fl * floorH + .78;
+        const winTop = isTopFloor ? top : (fl + 1) * floorH - .12;
+        if (winBot >= winTop - .25) continue;
+        activeWindowBox = {
+          minD: center - radius,
+          spanD: Math.max(0.2, radius * 2),
+          minY: winBot,
+          spanY: Math.max(0.2, winTop - winBot),
+          seedA: Math.round(edgeIndex * 11 + bay * 3 + Math.round(edge.a[0] * 0.5)),
+          seedB: Math.round(polygonIndex * 7 + edge.ringIndex * 17 + fl * 23 + Math.round(edge.a[1] * 0.5)),
+        };
+        if (isTopFloor && winBot < spring) {
+          const outline = [[center - radius, winBot], [center + radius, winBot], [center + radius, spring]];
+          for (let segment = 1; segment <= ARCH_SEGMENTS; segment++) {
+            const angle = segment / ARCH_SEGMENTS * Math.PI;
+            outline.push([center + Math.cos(angle) * radius, spring + Math.sin(angle) * radius]);
+          }
+          for (let i = 0; i < outline.length; i++) triangle(windows, edge, [center, winBot], outline[i], outline[(i + 1) % outline.length]);
+        } else {
+          const wl = center - radius, wr = center + radius;
+          triangle(windows, edge, [wl, winBot], [wr, winBot], [wr, winTop]);
+          triangle(windows, edge, [wl, winBot], [wr, winTop], [wl, winTop]);
         }
-        for (let i = 0; i < outline.length; i++) triangle(windows, edge, [center, bottom], outline[i], outline[(i + 1) % outline.length]);
       }
       // Slender pale piers and a curved rim create a tall arcade rhythm. Only
       // the existing source wall plane carries these details, including holes.
-      quad(edge, doors, center - radius - thickness, center - radius, .3, spring);
-      quad(edge, doors, center + radius, center + radius + thickness, .3, spring);
+      const stairBrickAccent = isArtsFaculty && !edge.ringIndex && (bay === 0 || bay === count - 1) && edge.length > 16;
+      const pierTint = stairBrickAccent ? brickStairAccent : pale;
+      quad(edge, doors, center - radius - thickness, center - radius, .3, spring, pierTint);
+      quad(edge, doors, center + radius, center + radius + thickness, .3, spring, pierTint);
       for (let segment = 0; segment < ARCH_SEGMENTS; segment++) {
         const a = segment / ARCH_SEGMENTS * Math.PI, b = (segment + 1) / ARCH_SEGMENTS * Math.PI;
         const point = (angle, r) => [center + Math.cos(angle) * r, spring + Math.sin(angle) * r];
@@ -115,7 +152,8 @@ export function academicFacadeGeometry(building, palette = {}, entries = []) {
     }
     for (let division = 1; division < divisions; division++) {
       const y = height * division / divisions;
-      quad(edge, doors, 0, edge.length, y - .055, y + .055, bandColor, OFFSET.band);
+      quad(edge, doors, 0, edge.length, y - .12, y + .78, pale, OFFSET.band);
+      quad(edge, doors, 0, edge.length, y + .68, y + .78, bandColor, OFFSET.frame);
     }
     quad(edge, doors, 0, edge.length, height - .2, height - .09, pale, OFFSET.frame);
     for (const door of doors) {
@@ -128,6 +166,8 @@ export function academicFacadeGeometry(building, palette = {}, entries = []) {
   }
   const windowGeometry = geometryFromTriangles(windows), detailGeometry = geometryFromTriangles(details);
   windowGeometry.setAttribute('normal', new Float32BufferAttribute(windowNormals, 3));
+  windowGeometry.setAttribute('uv', new Float32BufferAttribute(windowUVs, 2));
+  windowGeometry.setAttribute('aWinSeed', new Float32BufferAttribute(windowSeeds, 2));
   detailGeometry.setAttribute('normal', new Float32BufferAttribute(detailNormals, 3));
   detailGeometry.setAttribute('color', new Float32BufferAttribute(detailColors, 3));
   for (const geometry of [windowGeometry, detailGeometry]) {

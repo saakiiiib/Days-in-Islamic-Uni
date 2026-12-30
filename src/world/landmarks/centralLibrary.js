@@ -579,10 +579,10 @@ export function buildCentralLibrary(building, options = {}) {
       // Golden-ochre cladding skin over source body
       const ochrePanel = makeSlab(-len / 2, len / 2, .44, height - .08, 0, .042, PALETTE.ochreMain, { bottom: false, top: false });
       onEdge(ochrePanel, edge, mid, 0, .01);
-      // Crisp white concrete floor slab spandrel bands between storeys
+      // Crisp white concrete floor slab spandrel bands between storeys (wide signature banding per central-library-01.jpg)
       for (let f = 1; f < floors; f++) {
         const fy = f * floorH;
-        const band = makeSlab(-len / 2, len / 2, fy - .11, fy + .11, 0, .13, PALETTE.concreteLight);
+        const band = makeSlab(-len / 2, len / 2, fy - .24, fy + .24, 0, .14, PALETTE.concreteLight);
         onEdge(band, edge, mid, 0, .01);
       }
     }
@@ -625,6 +625,42 @@ export function buildCentralLibrary(building, options = {}) {
   const geometry = mergeGeometries(parts, false);
   parts.forEach(p => p.dispose());
   if (!geometry) throw new Error('Could not merge Central Library geometry');
+  // Tag steel-grille dark glazing panes with aGlass + wall-aligned [0..1] UVs for interior parallax (0 extra draw calls)
+  {
+    const posAttr = geometry.getAttribute('position');
+    const colAttr = geometry.getAttribute('color');
+    const nrmAttr = geometry.getAttribute('normal');
+    const glassColor = new THREE.Color(PALETTE.steelGlass);
+    const aGlass = new Float32Array(posAttr.count);
+    const uvs = new Float32Array(posAttr.count * 2);
+    const seeds = new Float32Array(posAttr.count * 2);
+    for (let i = 0; i < posAttr.count; i += 3) {
+      const dr = colAttr.getX(i) - glassColor.r;
+      const dg = colAttr.getY(i) - glassColor.g;
+      const db = colAttr.getZ(i) - glassColor.b;
+      const isGlass = (dr * dr + dg * dg + db * db) < 0.0008 && Math.abs(nrmAttr.getY(i)) < 0.35;
+      const nx = nrmAttr.getX(i), nz = nrmAttr.getZ(i);
+      const u0 = (posAttr.getX(i) * nz - posAttr.getZ(i) * nx) * 0.42;
+      const u1 = (posAttr.getX(i + 1) * nz - posAttr.getZ(i + 1) * nx) * 0.42;
+      const u2 = (posAttr.getX(i + 2) * nz - posAttr.getZ(i + 2) * nx) * 0.42;
+      const v0 = posAttr.getY(i) * 0.38;
+      const v1 = posAttr.getY(i + 1) * 0.38;
+      const v2 = posAttr.getY(i + 2) * 0.38;
+      const cellU = Math.floor((u0 + u1 + u2) / 3);
+      const cellV = Math.floor((v0 + v1 + v2) / 3);
+      const us = [u0, u1, u2], vs = [v0, v1, v2];
+      for (let k = 0; k < 3; k++) {
+        aGlass[i + k] = isGlass ? 1.0 : 0.0;
+        uvs[(i + k) * 2] = Math.max(0, Math.min(1, us[k] - cellU));
+        uvs[(i + k) * 2 + 1] = Math.max(0, Math.min(1, vs[k] - cellV));
+        seeds[(i + k) * 2] = cellU;
+        seeds[(i + k) * 2 + 1] = cellV;
+      }
+    }
+    geometry.setAttribute('aGlass', new THREE.BufferAttribute(aGlass, 1));
+    geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    geometry.setAttribute('aWinSeed', new THREE.BufferAttribute(seeds, 2));
+  }
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
 

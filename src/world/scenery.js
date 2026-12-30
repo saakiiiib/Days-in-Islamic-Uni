@@ -624,9 +624,10 @@ export function buildScenery(map, options = {}) {
   }
 
   function applyNightState() {
-    if (bulbMaterial) bulbMaterial.emissiveIntensity = nightBoost * 3.0;
-    if (poolMaterial) poolMaterial.opacity = nightBoost * 0.72;
-    if (poolMesh) poolMesh.visible = poolMesh.userData.nearVisible && nightBoost > 0.01;
+    const duskRamp = nightBoost > 0.45 ? Math.min(1, (nightBoost - 0.45) / 0.55) : 0;
+    if (bulbMaterial) bulbMaterial.emissiveIntensity = duskRamp * 3.0;
+    if (poolMaterial) poolMaterial.opacity = duskRamp * 0.72;
+    if (poolMesh) poolMesh.visible = poolMesh.userData.nearVisible && duskRamp > 0.01;
     const lightIntensity = nightBoost * 62.0;
     for (let i = 0; i < pointLights.length; i++) {
       pointLights[i].intensity = i < activeLightCount ? lightIntensity : 0;
@@ -702,7 +703,7 @@ export function buildScenery(map, options = {}) {
             : (mesh.userData.nearVisible ? 205 : 180);
         mesh.userData.nearVisible = distance < threshold;
         mesh.visible = mesh.userData.isLampPool
-          ? (mesh.userData.nearVisible && nightBoost > 0.01)
+          ? (mesh.userData.nearVisible && nightBoost > 0.45)
           : mesh.userData.nearVisible;
       }
       if (lampTips.length) {

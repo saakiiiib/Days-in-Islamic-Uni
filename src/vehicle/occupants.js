@@ -5,21 +5,31 @@ const SHIRTS = [0xe5d7ac, 0x4b858b, 0xa95f55, 0x709364, 0xd6a85a, 0x687caa, 0x88
 const SKINS = [0x9c633d, 0xb97b50, 0x835337, 0xc08c63];
 const DRIVER_ROOT = new THREE.Vector3(0, .67, -.43);
 // Passenger sits sideways on front-left deck edge facing -X with knees bent cleanly outside the rail.
+// Procedural fallback rig has hipY ~0.77; skinned hujur-hero.glb Seated clip has Hips.y=0.55, Thigh.y=0.515, Shin.z=+0.385.
 const PASSENGER_ROOT = new THREE.Vector3(-0.46, 0.20, 0.30);
+const SKINNED_PASSENGER_ROOT = new THREE.Vector3(-0.44, 0.405, 0.38);
 const PASSENGER_YAW = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
 
-export function passengerWorldPosition(van, target = new THREE.Vector3()) {
+export function passengerWorldPosition(van, target = new THREE.Vector3(), { isSkinnedHero = false } = {}) {
   // Physics can advance between rendered frames; keep the seat transform current.
   if (van.position) van.group.position.copy(van.position);
   if (Number.isFinite(van.yaw)) van.group.rotation.set(0, van.yaw, 0);
   const body = van.model?.body ?? van.group; body.updateWorldMatrix(true, false);
-  return body.localToWorld(target.copy(PASSENGER_ROOT));
+  return body.localToWorld(target.copy(isSkinnedHero ? SKINNED_PASSENGER_ROOT : PASSENGER_ROOT));
 }
 
 /** Pose the existing character rig as a seated driver or sideways passenger without mutating shared geometry. */
 export function poseSeatedStudent(rig, { driver = false, steering = 0 } = {}) {
   rig.pose = null;
   rig.setSeated?.(!driver);
+
+  if (!driver && rig.isSkinnedHero && rig.skinnedHero) {
+    if (rig.visual) {
+      rig.visual.position.set(0, 0, 0);
+      rig.visual.rotation.set(0, Math.PI, 0);
+    }
+    return;
+  }
 
   if (!driver && rig.isCampusRig) {
     rig.body.position.set(0, 0, 0);
@@ -161,14 +171,15 @@ export class VanOccupants {
     }
 
     if (session?.driving && session.van) {
+      const isSkinned = Boolean(this.player.rig?.isSkinnedHero && this.player.rig?.skinnedHero);
       if (session.van.isShuttle && session.van.seatWorldTransform) {
         session.van.seatWorldTransform('Seat_Front_L', this._seatPos, this._seatQuat);
-        this.player.group.position.set(this._seatPos.x, this._seatPos.y - 0.62, this._seatPos.z);
+        this.player.group.position.set(this._seatPos.x, this._seatPos.y - (isSkinned ? 0.44 : 0.62), this._seatPos.z);
         this.player.group.quaternion.copy(this._seatQuat);
       } else {
         const body = session.van.model?.body ?? session.van.group;
         body.updateWorldMatrix(true, false);
-        passengerWorldPosition(session.van, this.player.group.position);
+        passengerWorldPosition(session.van, this.player.group.position, { isSkinnedHero: isSkinned });
         body.getWorldQuaternion(this.player.group.quaternion);
         if (!session.van.isBus) {
           this.player.group.quaternion.multiply(PASSENGER_YAW);
@@ -176,6 +187,11 @@ export class VanOccupants {
       }
       this.player.group.visible = true;
       poseSeatedStudent(this.player.rig);
+      if (isSkinned) {
+        // Advance the AnimationMixer while driving so Seated clip blends to 1.0 and stays animated!
+        const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.1) : 0.01667;
+        this.player.rig.skinnedHero.update(safeDt, { speed: 0, seated: true });
+      }
       this.wasDriving = true;
     } else if (this.wasDriving) {
       this.player.rig.setSeated?.(false);
