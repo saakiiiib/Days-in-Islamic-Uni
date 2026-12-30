@@ -487,7 +487,7 @@ export function addCampusFoliage(mapData = {}, group, materials, decoration = {}
   const greenKinds = buildGreenKindLookup(mapData);
   const clearOfMonuments = p =>
     MONUMENT_PLACEMENTS.every(m => Math.hypot(p.x - m.x, p.z - m.z) >= m.clearRadius)
-    && Math.hypot(p.x - 325.78, p.z - (-69.04)) >= 4.8;
+    && Math.hypot(p.x - 325.78, p.z - (-68.97)) >= 5.2;
   const points = [...(mapData.trees ?? [])]
     .map(p => ({ x: p.x, z: p.z, id: p.id, greenKind: 'mapped' }))
     .filter(clearOfMonuments);
