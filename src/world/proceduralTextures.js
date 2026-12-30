@@ -860,42 +860,83 @@ export function createSportsFieldAtlas(width = 2048, height = 1024, anisotropy =
   };
 
   // --- REGION 1: Cricket Field, IU (128.5m wide x 203.1m long) -> [0..0.5, 0..1] ---
+  // Keep canvas transparent outside the mowed oval so campus lawn matches seamlessly
+  // in midday, dusk, night, and monsoon with zero rectangular patch seam.
   const cw = width * 0.5;
-  drawNaturalTurf(0, 0, cw, height, 16, '#6a8a4e', '#648448');
-  const cGrad = ctx.createRadialGradient(cw * 0.5, height * 0.5, cw * 0.30, cw * 0.5, height * 0.5, cw * 0.60);
-  cGrad.addColorStop(0, 'rgba(156, 138, 92, 0.0)');
-  cGrad.addColorStop(0.75, 'rgba(138, 122, 80, 0.14)');
-  cGrad.addColorStop(1, 'rgba(128, 110, 72, 0.28)');
-  ctx.fillStyle = cGrad;
-  ctx.fillRect(0, 0, cw, height);
-
   const cScaleX = cw / 128.5;
   const cScaleZ = height / 203.1;
   const ccx = cw * 0.5;
   const ccy = height * 0.5;
-  // Realistic ~14cm chalk boundary oval & 30-yard dashed circle
-  ctx.strokeStyle = 'rgba(248, 248, 242, 0.96)';
-  ctx.lineWidth = Math.max(2.0, cScaleX * 0.22);
-  ctx.beginPath();
-  ctx.ellipse(ccx, ccy, 50 * cScaleX, 78 * cScaleZ, 0, 0, Math.PI * 2);
-  ctx.stroke();
   ctx.save();
-  ctx.setLineDash([8, 8]);
-  ctx.lineWidth = Math.max(1.7, cScaleX * 0.18);
   ctx.beginPath();
-  ctx.ellipse(ccx, ccy, 27.4 * cScaleX, 27.4 * cScaleZ, 0, 0, Math.PI * 2);
-  ctx.stroke();
+  ctx.ellipse(ccx, ccy, 56 * cScaleX, 85 * cScaleZ, 0, 0, Math.PI * 2);
+  ctx.clip();
+  // Subtle semi-transparent mowed stripes blend naturally over the textured campus grass
+  const stripeCountC = 16;
+  for (let i = 0; i < stripeCountC; i++) {
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(130, 168, 88, 0.22)' : 'rgba(68, 102, 46, 0.20)';
+    ctx.fillRect(0, (height * i) / stripeCountC, cw, height / stripeCountC + 1);
+  }
+  for (let i = 0; i < 240; i++) {
+    const px = rng() * cw;
+    const py = rng() * height;
+    const r = 8 + rng() * 26;
+    ctx.fillStyle = rng() < 0.55
+      ? `rgba(56, 82, 38, ${(0.04 + rng() * 0.06).toFixed(3)})`
+      : `rgba(148, 138, 86, ${(0.03 + rng() * 0.05).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.ellipse(px, py, r * 0.9, r * 0.65, rng() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.restore();
-  // Central 22-yard (20.12m x 3.05m) rolled clay cricket pitch strip + creases
-  const stripW = 3.2 * cScaleX;
-  const stripH = 22.4 * cScaleZ;
-  ctx.fillStyle = '#b49c74';
+  // Soft radial fade at outer oval apron so no hard mowed edge shows
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, cw, height);
+  ctx.clip();
+  ctx.globalCompositeOperation = 'destination-out';
+  const ovalFade = ctx.createRadialGradient(ccx, ccy, 50 * cScaleX, ccx, ccy, 58 * cScaleX);
+  ovalFade.addColorStop(0, 'rgba(0,0,0,0)');
+  ovalFade.addColorStop(1, 'rgba(0,0,0,1)');
+  ctx.save();
+  ctx.translate(ccx, ccy);
+  ctx.scale(1, (85 * cScaleZ) / Math.max(1e-3, 56 * cScaleX));
+  ctx.translate(-ccx, -ccy);
+  ctx.fillStyle = ovalFade;
+  ctx.fillRect(0, ccy - 120 * cScaleX, cw, 240 * cScaleX);
+  ctx.restore();
+  ctx.restore();
+
+  // High-contrast, modestly widened chalk markings readable from 10 m, 30 m, 60 m, 100 m & overview
+  // Subtle dark-grass backing under chalk keeps lines crisp without shimmering.
+  const drawCricketOval = (rx, ry, lineW, alpha, dash = null) => {
+    ctx.save();
+    if (dash) ctx.setLineDash(dash);
+    ctx.strokeStyle = `rgba(38, 56, 28, ${(alpha * 0.35).toFixed(2)})`;
+    ctx.lineWidth = lineW + 2.2;
+    ctx.beginPath();
+    ctx.ellipse(ccx, ccy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = `rgba(252, 252, 246, ${alpha.toFixed(2)})`;
+    ctx.lineWidth = lineW;
+    ctx.beginPath();
+    ctx.ellipse(ccx, ccy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  };
+  drawCricketOval(50 * cScaleX, 78 * cScaleZ, Math.max(4.4, cScaleX * 0.56), 0.98);
+  drawCricketOval(27.4 * cScaleX, 27.4 * cScaleZ, Math.max(3.6, cScaleX * 0.44), 0.95, [13, 10]);
+
+  // Central 22-yard (20.12m x 3.2m) rolled clay cricket pitch strip + crisp creases
+  const stripW = 3.3 * cScaleX;
+  const stripH = 22.8 * cScaleZ;
+  ctx.fillStyle = '#c0a372';
   ctx.fillRect(ccx - stripW * 0.5, ccy - stripH * 0.5, stripW, stripH);
-  ctx.strokeStyle = 'rgba(138, 116, 80, 0.65)';
-  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = 'rgba(130, 108, 72, 0.75)';
+  ctx.lineWidth = 1.6;
   ctx.strokeRect(ccx - stripW * 0.5, ccy - stripH * 0.5, stripW, stripH);
-  ctx.strokeStyle = 'rgba(250, 250, 244, 0.96)';
-  ctx.lineWidth = Math.max(1.6, cScaleX * 0.16);
+  ctx.strokeStyle = 'rgba(254, 254, 248, 0.98)';
+  ctx.lineWidth = Math.max(3.0, cScaleX * 0.36);
   for (const sgn of [-1, 1]) {
     const bowlY = ccy + sgn * 10.06 * cScaleZ;
     const popY = ccy + sgn * 8.84 * cScaleZ;
@@ -906,12 +947,10 @@ export function createSportsFieldAtlas(width = 2048, height = 1024, anisotropy =
     ctx.moveTo(ccx + 1.32 * cScaleX, bowlY); ctx.lineTo(ccx + 1.32 * cScaleX, popY + sgn * 1.2 * cScaleZ);
     ctx.stroke();
   }
-  featherRegionEdges(0, 0, cw, height, 0.095);
 
   // --- REGION 2: Football Playground, IU (78.4m wide x 162.1m long) -> [0.5..0.85, 0..1] ---
   const fx0 = width * 0.5;
   const fw = width * 0.35;
-  drawNaturalTurf(fx0, 0, fw, height, 14, '#69894d', '#638347');
   const fScaleX = fw / 78.4;
   const fScaleZ = height / 162.1;
   const fcx = fx0 + fw * 0.5;
@@ -920,6 +959,13 @@ export function createSportsFieldAtlas(width = 2048, height = 1024, anisotropy =
   const pH = 102 * fScaleZ;
   const pL = fcx - pW * 0.5;
   const pT = fcy - pH * 0.5;
+  // Semi-transparent mowed stripes only inside pitch + runoff so lawn blends seamlessly
+  const fPadX = 3.5 * fScaleX;
+  const fPadZ = 5.0 * fScaleZ;
+  for (let i = 0; i < 14; i++) {
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(130, 168, 88, 0.22)' : 'rgba(68, 102, 46, 0.20)';
+    ctx.fillRect(pL - fPadX, pT - fPadZ + ((pH + fPadZ * 2) * i) / 14, pW + fPadX * 2, (pH + fPadZ * 2) / 14 + 1);
+  }
   // Worn earth patches in goalmouths and center circle
   for (const [gx, gy, rad] of [[fcx, pT + 2.5 * fScaleZ, 9.5], [fcx, pT + pH - 2.5 * fScaleZ, 9.5], [fcx, fcy, 6.0]]) {
     const mg = ctx.createRadialGradient(gx, gy, 1, gx, gy, rad * fScaleX);
@@ -928,9 +974,9 @@ export function createSportsFieldAtlas(width = 2048, height = 1024, anisotropy =
     ctx.fillStyle = mg;
     ctx.fillRect(gx - rad * fScaleX, gy - rad * fScaleZ, rad * 2 * fScaleX, rad * 2 * fScaleZ);
   }
-  // Realistic ~12-15cm chalk pitch lines (not thick neon tape!)
-  ctx.strokeStyle = 'rgba(248, 248, 242, 0.96)';
-  ctx.lineWidth = Math.max(1.8, fScaleX * 0.22);
+  // Crisp chalk pitch lines readable from distance
+  ctx.strokeStyle = 'rgba(252, 252, 246, 0.98)';
+  ctx.lineWidth = Math.max(3.2, fScaleX * 0.40);
   ctx.strokeRect(pL, pT, pW, pH);
   ctx.beginPath();
   ctx.moveTo(pL, fcy); ctx.lineTo(pL + pW, fcy);
@@ -967,7 +1013,6 @@ export function createSportsFieldAtlas(width = 2048, height = 1024, anisotropy =
   // --- REGION 3: Badminton Court (22.7m wide x 38.0m long) -> [0.85..1.0, 0..1] ---
   const bx0 = width * 0.85;
   const bw = width * 0.15;
-  drawNaturalTurf(bx0, 0, bw, height, 8, '#69894d', '#638347');
   const bScaleX = bw / 22.7;
   const bScaleZ = height / 38.0;
   const bcx = bx0 + bw * 0.5;
@@ -1027,7 +1072,11 @@ export function createOverhaulTextureBundle(preset = { textureSize: 512, alpanaS
   const accentFloraAtlas = createAccentFloraAtlas(size >= 512 ? 256 : 128, anisotropy);
   const windowEmissive = createWindowEmissiveTexture(256);
   const blobShadow = createSoftBlobShadowTexture(128);
-  const sportsFieldAtlas = createSportsFieldAtlas(size >= 1024 ? 2048 : 1024, size >= 1024 ? 1024 : 512, anisotropy);
+  const sportsFieldAtlas = createSportsFieldAtlas(
+    size >= 1024 ? 2048 : 1024,
+    size >= 1024 ? 1024 : 512,
+    size >= 1024 ? Math.max(anisotropy, 16) : Math.max(anisotropy, 4),
+  );
   const goalNet = createGoalNetTexture(128, anisotropy);
 
   const all = [
