@@ -2096,11 +2096,13 @@ export function buildMainGate(options = {}) {
   }
 
   // ==========================================================================
-  // 10. REALISTIC HIGHWAY BOUNDARY BARRIER & BOLLARD ASSEMBLY ALONG N704 (z = 35.5)
+  // 10. REALISTIC HIGHWAY BOUNDARY BARRIER & BOLLARD ASSEMBLY BEYOND N704 (z = 45.2)
+  // Moved outside the widened 10.5 m highway corridor (lz 33.8..44.6) so vehicles
+  // can drive both directions along Kushtia-Jhenaidah Highway without hitting it.
   // ==========================================================================
   const barrierWidth = 38.0;
   const barrierCenterX = -6.0;
-  const barrierZ = 35.5;
+  const barrierZ = 45.2;
 
   // Tapered concrete New-Jersey traffic barrier base
   const jerseyGeo = createChamferedPrism(0.68, 0.26, 0.78, barrierWidth);

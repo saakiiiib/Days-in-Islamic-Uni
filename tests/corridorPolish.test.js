@@ -134,7 +134,8 @@ test('Step 7 real GLBs: valid glTF 2.0, WebP + quantization, FLOAT32 positions, 
     {
       name: 'main-gate-surroundings.glb',
       rel: '../public/assets/models/main-gate-surroundings.glb',
-      requiredNodes: ['COL_ground_floor', 'COL_boundary_wall_L', 'Floor_HighwayN704', 'Floor_AsphaltRoadPlaza', 'Highway_Shoulder_Near'],
+      requiredNodes: ['COL_ground_floor', 'COL_boundary_wall_L', 'Floor_AsphaltRoadPlaza', 'Floor_AlponaMandala'],
+      removedSceneNodes: ['Floor_CampusGrassBase', 'Floor_HighwayN704', 'Highway_Shoulder_Near', 'Highway_Shoulder_Far', 'Front_BrickTreeRing_L', 'Front_BrickTreeSoil_L'],
       maxBytes: RAW_SIZES['main-gate-surroundings.glb'] * 0.45,
     },
     {
@@ -195,6 +196,12 @@ test('Step 7 real GLBs: valid glTF 2.0, WebP + quantization, FLOAT32 positions, 
     const nodeNames = new Set((gltf.nodes ?? []).map((n) => n.name));
     for (const reqNode of spec.requiredNodes) {
       assert.ok(nodeNames.has(reqNode), `${spec.name}: missing required node ${reqNode}`);
+    }
+    if (spec.removedSceneNodes?.length) {
+      const sceneNodeNames = new Set((gltf.scenes?.[0]?.nodes ?? []).map((ni) => gltf.nodes[ni]?.name));
+      for (const rem of spec.removedSceneNodes) {
+        assert.equal(sceneNodeNames.has(rem), false, `${spec.name}: removed node ${rem} must not be attached to scene`);
+      }
     }
   }
 

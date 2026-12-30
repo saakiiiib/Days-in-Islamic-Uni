@@ -449,7 +449,7 @@ function prototype(kind) {
 }
 
 const MAIN_GATE_EXCLUSION_RADIUS = 22;
-const MAIN_GATE_ISLAND_CLEARANCE = { x: 325.78, z: -69.04, radius: 5.5 };
+const MAIN_GATE_ISLAND_CLEARANCE = { x: 325.78, z: -68.97, radius: 5.5 };
 
 function outsideCeremonialPlazas(prop) {
   if (prop.kind === 'fence') return true;

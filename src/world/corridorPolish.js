@@ -519,8 +519,8 @@ export function isCorridorPointClear(x, z, mapData = null, queries = null, padM 
     const corridorHalfW = 14.5 + padM;
     if (Math.abs(lx - 4.0) < corridorHalfW) return false;
   }
-  // Explicit exclusion over the Alpona Mandala plaza circle inside the gate
-  if (Math.hypot(lx - 2.2, lz + 11.2) < 7.5 + padM) return false;
+  // Explicit exclusion over the relocated Alpona Mandala plaza circle inside the gate (-0.8, -19.8)
+  if (Math.hypot(lx + 0.8, lz + 19.8) < 7.5 + padM) return false;
 
   // Preserve mural demolition footprint, tool table, and Beco excavator start zone
   if (Math.hypot(x - MURAL_CENTER.x, z - MURAL_CENTER.z) < 11.5) return false;
@@ -634,16 +634,15 @@ export function planCorridorGreenery(
 export function planCorridorDecals(preset = CORRIDOR_PERF_PRESETS.desktop) {
   const rng = createRng(912345);
   const crosswalks = [];
-  const halfCross = Math.max(2, Math.floor(preset.decalCrosswalkCount / 2));
-  // Crosswalk stripes centered across the Main Gate approach road (clear of planter island)
-  const stripeSpacing = 1.05;
-  for (let i = 0; i < halfCross; i++) {
-    const lx = 2.6 + i * stripeSpacing;
-    if (lx > 8.6) break;
-    const [wx, wz] = gateLocalToWorld(lx, 11.4);
-    crosswalks.push({ x: wx, y: 0.056, z: wz, yaw: MAIN_GATE_CONFIG.yaw, sx: 0.42, sz: 2.35 });
-    const [wx2, wz2] = gateLocalToWorld(lx, -10.8);
-    crosswalks.push({ x: wx2, y: 0.056, z: wz2, yaw: MAIN_GATE_CONFIG.yaw, sx: 0.42, sz: 2.2 });
+  // Satellite-aligned highway zebra crossing on the campus-side lane north of Main Gate (~29, 36).
+  // Misplaced forecourt crosswalk (lz=+11.4) removed per MEASUREMENTS.md item #9.
+  const stripeCount = Math.min(7, Math.max(4, preset.decalCrosswalkCount));
+  const stripeSpacing = 0.85;
+  for (let i = 0; i < stripeCount; i++) {
+    const lz = 34.4 + i * stripeSpacing;
+    if (lz > 43.4) break;
+    const [wx, wz] = gateLocalToWorld(29.0, lz);
+    crosswalks.push({ x: wx, y: 0.062, z: wz, yaw: MAIN_GATE_CONFIG.yaw + Math.PI / 2, sx: 0.44, sz: 3.4 });
   }
   const finalCrosswalks = crosswalks.slice(0, preset.decalCrosswalkCount);
 
