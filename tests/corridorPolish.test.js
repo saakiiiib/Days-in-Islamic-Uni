@@ -256,7 +256,7 @@ test('applyGlbPolishRules hides COL_*/mural decks, shifts Diana_Island1_Lawn, ga
     assert.equal(mesh.receiveShadow, true);
     assert.equal(mesh.material.polygonOffset, true);
   }
-  assert.equal(surr.scene.getObjectByName('Env_HedgesAndBushes_01').castShadow, true);
+  assert.equal(surr.scene.getObjectByName('Env_HedgesAndBushes_01').castShadow, false);
 
   const dianaStats = applyGlbPolishRules('diana-chattar', diana.scene, CORRIDOR_PERF_PRESETS.desktop);
   assert.equal(dianaStats.hiddenCount, 4);
@@ -274,7 +274,7 @@ test('applyGlbPolishRules hides COL_*/mural decks, shifts Diana_Island1_Lawn, ga
   assert.equal(diana.scene.getObjectByName('Diana_Central_DirtWalkway').castShadow, false);
   assert.equal(diana.scene.getObjectByName('Diana_Admin_DropoffBay').castShadow, false);
   assert.equal(diana.scene.getObjectByName('Diana_Outer_Bench').castShadow, false);
-  assert.equal(diana.scene.getObjectByName('Diana_Bollards_Body').castShadow, true);
+  assert.equal(diana.scene.getObjectByName('Diana_Bollards_Body').castShadow, false);
 
   // Phone preset disables decorative/small-prop shadow casting
   const phoneDiana = makeMockDianaGltf();
@@ -431,7 +431,7 @@ test('Desktop vs phone presets strictly enforce lower budgets, clearances, and d
   const planterMesh = polish.greeneryGroup.getObjectByName('corridor-plaza-planters');
   assert.equal(shrubMesh.castShadow, false);
   assert.equal(hedgeMesh.castShadow, false);
-  assert.equal(planterMesh.castShadow, false);
+  assert.equal(planterMesh, undefined, 'boxy plaza planters must stay clear of Diana Chattar apron');
   assert.equal(shrubMesh.matrixAutoUpdate, false);
 
   const decals = planCorridorDecals(phonePreset);

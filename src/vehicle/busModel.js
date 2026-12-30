@@ -1027,6 +1027,7 @@ export function createDoubleDeckerBusModel() {
   batchStaticGlb(body, {
     mergeUntexturedSolid: true,
     solidMode: 'coarse',
+    singleSolid: true,
     disposeReplaced: false,
     skipMesh: (m) => m.name === 'bus-red-shell' || m.name === 'bus-cream-livery',
     prefix: 'bus-body-solid',

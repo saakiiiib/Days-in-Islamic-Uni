@@ -663,6 +663,7 @@ async function initialize() {
       mapData,
       queries: simulation.queries,
       touch: device.touch,
+      perfPreset: currentQualityId === 'low' ? 'phone' : 'desktop',
       baseURL: import.meta.env.BASE_URL,
       onSprayableChange: (op, meshes) => {
         if (op === 'add') muralMission?.registerSprayableMeshes?.(meshes);
