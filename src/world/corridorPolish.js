@@ -6,6 +6,7 @@ import { MAIN_GATE_CONFIG } from './mainGate.js';
 import { MURAL_CENTER, MURAL_FRONT, MURAL_YAW, MURAL_PORTRAIT_W, MURAL_PORTRAIT_BASE_Y, EXCAVATOR_START_POS, TOOL_TABLE_POS } from '../bongo/muralMission.js';
 import { batchStaticGlb } from './batchStaticGlb.js';
 import { createGateKalima2026, GATE_KALIMA_2026 } from './gateKalima2026.js';
+import { createGateStreetscape } from './gateStreetscape.js';
 
 export const MAIN_GATE_GLB_RELATIVE_PATH = 'assets/models/main-gate.glb';
 export const MAIN_GATE_SURROUNDINGS_GLB_RELATIVE_PATH = 'assets/models/main-gate-surroundings.glb';
@@ -1350,6 +1351,7 @@ export function createCorridorPolish({
   }
 
   let kalima2026 = null;
+  let gateStreetscape = null;
   function attachKalima2026(gateRoot) {
     if (kalima2026 || !gateRoot) return;
     kalima2026 = createGateKalima2026({
@@ -1357,6 +1359,10 @@ export function createCorridorPolish({
     });
     // Parented to the placed gate root so it follows the gate position and yaw.
     gateRoot.add(kalima2026.group);
+    if (!gateStreetscape && mainGateSurroundingsRoot) {
+      gateStreetscape = createGateStreetscape({ textureSize: preset.textureSize });
+      mainGateSurroundingsRoot.add(gateStreetscape.group);
+    }
   }
 
   function applyTimeOfDay(config = {}) {
@@ -1429,6 +1435,7 @@ export function createCorridorPolish({
     nightGlowMaterials.length = 0;
     signBacklightMaterials.length = 0;
 
+    if (gateStreetscape) { gateStreetscape.dispose(); gateStreetscape = null; }
     if (mainGateRoot) { disposeObjectTree(mainGateRoot); mainGateRoot = null; }
     if (mainGateSurroundingsRoot) { disposeObjectTree(mainGateSurroundingsRoot); mainGateSurroundingsRoot = null; }
     if (dianaRoot) { disposeObjectTree(dianaRoot); dianaRoot = null; }

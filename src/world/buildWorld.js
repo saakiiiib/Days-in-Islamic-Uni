@@ -16,13 +16,14 @@ import { enhanceWaterMaterial } from './waterShader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildingGeometry, surfaceGeometry, geometryMaterialPart, polygonCenter, lineSegmentsGeometry } from './geometry.js';
 import { makeBridgeGeometries } from './bridge.js';
-import { buildRoadAppearance, ROAD_LEVELS } from './roads.js';
+import { buildRoadAppearance, ROAD_LEVELS, subtract } from './roads.js';
+import { GATE_FORECOURT_CUTOUT_LOCAL } from './gateStreetscape.js';
 import { buildingPalette, LAND_COLORS } from './appearance.js';
 import { facadeGeometry, tintGeometry, chooseEntries } from './facades.js';
 import { planReferenceVegetation } from './referenceVegetation.js';
 import { horizontalUVs, facadeUVs, ensureBatchUVs, disposeWorldTextures } from './assets.js';
 import { buildScenery } from './scenery.js';
-import { buildMainGate } from './mainGate.js';
+import { buildMainGate, MAIN_GATE_CONFIG } from './mainGate.js';
 import { buildWaterDetails } from './waterDetail.js';
 import { createOverhaulUniforms, syncOverhaulUniformsFromLighting } from './overhaulUniforms.js';
 import { getQualityPreset } from './qualityPresets.js';
@@ -201,8 +202,29 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
   }
   onProgress('Joining roads and opening walking connections');
   const roadAppearance = preparedData?.roads ?? buildRoadAppearance(mapData);
+  // Visually suppress obsolete base Y-fork curbs/edges inside the satellite-aligned Main Gate forecourt
+  // and widened N704 highway corridor (source map.roads, collision, and navigation stay untouched).
+  const gateCos = Math.cos(MAIN_GATE_CONFIG.yaw), gateSin = Math.sin(MAIN_GATE_CONFIG.yaw);
+  const gateToWorld = ([lx, lz]) => [
+    MAIN_GATE_CONFIG.position.x + lx * gateCos + lz * gateSin,
+    MAIN_GATE_CONFIG.position.z - lx * gateSin + lz * gateCos,
+  ];
+  const closeRing = (pts) => {
+    const r = pts.map(gateToWorld);
+    r.push(r[0]);
+    return [[r]];
+  };
+  const forecourtCutout = closeRing(GATE_FORECOURT_CUTOUT_LOCAL);
+  const highwayMarkingCutout = closeRing([[-158, 28], [158, 28], [158, 52], [-158, 52]]);
+  const visualRoads = {
+    asphalt: roadAppearance.asphalt,
+    paths: roadAppearance.paths,
+    edges: subtract(roadAppearance.edges, forecourtCutout),
+    curbs: subtract(roadAppearance.curbs, forecourtCutout),
+    markings: subtract(roadAppearance.markings, highwayMarkingCutout),
+  };
   for (const [key, level, color] of [['asphalt', ROAD_LEVELS.asphalt, 0x343e43], ['paths', ROAD_LEVELS.path, 0xd2c29c], ['edges', ROAD_LEVELS.edge, 0xbac2ad], ['markings', ROAD_LEVELS.marking, 0xeae4b6]]) {
-    for (const polygon of roadAppearance[key]) {
+    for (const polygon of visualRoads[key]) {
       const [x, z] = polygonCenter(polygon);
       const material = key === 'asphalt' ? materials.asphalt : key === 'paths' ? materials.paths : key === 'edges' ? materials.edges : materials.pavement;
       const geometry = horizontalUVs(surfaceGeometry(polygon, level), key === 'asphalt' ? 4 : 2.4);
@@ -210,7 +232,7 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
       batches.add(tintGeometry(geometry, key === 'asphalt' || key === 'paths' ? 0xffffff : color), material, x, z, { kind: 'road' });
     }
   }
-  for (const polygon of roadAppearance.curbs) {
+  for (const polygon of visualRoads.curbs) {
     const [x, z] = polygonCenter(polygon), geometry = buildingGeometry(polygon, ROAD_LEVELS.curbTop - ROAD_LEVELS.curbBase);
     geometry.translate(0, ROAD_LEVELS.curbBase, 0);
     batches.add(tintGeometry(geometry, 0xc2c5b8), materials.edges, x, z, { kind: 'road' });
