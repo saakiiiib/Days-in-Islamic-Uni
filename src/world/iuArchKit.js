@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { pointInPolygon, pointToSegmentDistance } from '../map/geometry.js';
 import { wallEdges, chooseEntries, tintGeometry } from './facades.js';
-import { hashId } from './appearance.js';
+import { hashId, buildingPalette } from './appearance.js';
 import { CENTRAL_MOSQUE_ID } from './landmarks/centralMosque.js';
 import { CENTRAL_LIBRARY_ID } from './landmarks/centralLibrary.js';
 import { AUDITORIUM_ID } from './landmarks/auditorium.js';
@@ -304,14 +304,17 @@ export function buildIUArchKit(mapData = {}, { uniforms = null, preset = {} } = 
     // 3. AC outdoor condensers & brise-soleil louvers — strictly aligned to regular facades.js window bays!
     // Never paste generic kit props onto bespoke landmarks (Auditorium, Library, Halls, Academic Landmarks, Mir Mosharraf).
     const isBespokeLandmark = isCentralMosque || isTallArcade
-      || (building.osmType === 'way' && (id === CENTRAL_LIBRARY_ID || id === AUDITORIUM_ID || id === MIR_MOSHARRAF_ID))
+      || (building.osmType === 'way' && (id === CENTRAL_LIBRARY_ID || id === MIR_MOSHARRAF_ID))
+      || (building.osmType === 'relation' && id === AUDITORIUM_ID)
       || isAcademicLandmark(building) || isResidentialHallLandmark(building);
     if (!isBespokeLandmark && floors >= 2 && !SKIP_SIGN_RE.test(tag)) {
       const polygon = building.polygons[0];
+      const palette = buildingPalette(building);
+      const bay = palette.kind === 'academic' ? 3.4 : palette.kind === 'residential' ? 2.9 : 3.2;
       const edges = wallEdges(polygon).filter((e) => !e.ringIndex && e.length >= 6.8);
       for (let ei = 0; ei < edges.length; ei++) {
         const e = edges[ei];
-        const count = Math.floor(e.length / 3.4);
+        const count = Math.max(1, Math.floor((e.length - 1) / bay));
         if (count < 2) continue;
         const spacing = e.length / count;
         const half = Math.min(0.62, spacing * 0.25);
@@ -321,8 +324,8 @@ export function buildIUArchKit(mapData = {}, { uniforms = null, preset = {} } = 
           if (edgeDoors.some(dr => Math.abs(dr.distance - center) < half + 1.4)) continue;
           const roll = ((seed + ei * 17 + w * 31) >>> 0) % 100;
           const f = 1 + ((seed + w + ei) % Math.max(1, floors - 1));
-          const y0 = f * 3.2 + 0.92;
-          const y1 = Math.min(height - 0.55, y0 + 1.46);
+          const y0 = f * 3.2 + 1.05;
+          const y1 = Math.min(height - 0.55, y0 + 1.35);
           if (y1 - y0 < 0.9) continue;
           if (roll < Math.round(28 * density) && acTransforms.length < 240) {
             // Tucked neatly beneath the window sill, centered on the bay

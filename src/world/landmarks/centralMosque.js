@@ -724,6 +724,19 @@ export function buildCentralMosque(building, options = {}) {
           return { status: 'disposed', url: resolvedUrl };
         }
         const transform = computeCentralMosqueModelTransform(building, sceneRoot, entries);
+        // Brighten near-black GLB material dome_dark_greengrey ([0.025, 0.04, 0.035])
+        // on the two front minaret domes to match the pale grey-marble domes.
+        sceneRoot.traverse(obj => {
+          if (!obj.isMesh) return;
+          for (const mat of [obj.material].flat().filter(Boolean)) {
+            if (mat?.isMeshStandardMaterial && /dome_dark_greengrey/i.test(mat.name || '')) {
+              mat.color?.setHex?.(0x9fb0ac);
+              mat.roughness = 0.56;
+              mat.metalness = 0.06;
+              mat.needsUpdate = true;
+            }
+          }
+        });
         const batchRes = batchStaticGlb(sceneRoot, {
           pruneHidden: false,
           mergeUntexturedSolid: true,

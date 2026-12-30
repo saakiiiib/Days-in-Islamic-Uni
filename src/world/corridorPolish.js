@@ -1426,6 +1426,8 @@ export function createCorridorPolish({
       mat.needsUpdate = true;
     }
     materialBackups.clear();
+    dianaMicroMeshes.length = 0;
+    staticMuralMicroMeshes.length = 0;
     nightGlowMaterials.length = 0;
     signBacklightMaterials.length = 0;
 

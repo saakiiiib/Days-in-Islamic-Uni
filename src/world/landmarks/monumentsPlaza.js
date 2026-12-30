@@ -107,7 +107,7 @@ function resolveMonumentPlacements(mapData) {
 }
 
 const APRON_BASE_Y = 0.014;
-const APRON_TOP_Y = 0.045;
+const APRON_TOP_Y = 0.056;
 
 const MUKTA_PALETTE = Object.freeze({
   brickLow: 0x7b4234,

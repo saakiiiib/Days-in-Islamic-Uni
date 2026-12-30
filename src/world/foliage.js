@@ -551,6 +551,29 @@ export function addCampusFoliage(mapData = {}, group, materials, decoration = {}
         points.push(pt);
       }
     }
+    // Satellite-matched dense boundary tree belts flanking the Main Gate walls & behind opposite shops
+    // (reuses existing instanced mango/debdaru/palm batches -> zero extra draw calls).
+    const gCos = Math.cos(1.8850), gSin = Math.sin(1.8850);
+    const g2w = (lx, lz) => [304.91 + lx * gCos + lz * gSin, -64.49 - lx * gSin + lz * gCos];
+    const beltSpecs = [];
+    for (let lx = 38; lx <= 112; lx += 9.5) {
+      beltSpecs.push([lx, -2.5, 'mango'], [lx + 4.2, 8.5, 'debdaru'], [lx + 2.0, -13.0, lx % 19 === 0 ? 'palm' : 'mango']);
+    }
+    for (let lx = -112; lx <= -30; lx += 9.5) {
+      beltSpecs.push([lx, -2.5, 'mango'], [lx + 4.2, 8.5, 'debdaru'], [lx + 2.0, -13.0, Math.abs(lx) % 19 === 0 ? 'palm' : 'mango']);
+    }
+    for (let lx = -110; lx <= 110; lx += 13.0) {
+      beltSpecs.push([lx, 68.0 + ((Math.abs(lx) * 7) % 9), lx % 26 === 0 ? 'palm' : 'mango']);
+    }
+    for (let i = 0; i < beltSpecs.length; i++) {
+      const [lx, lz, species] = beltSpecs[i];
+      const [bx, bz] = g2w(lx, lz);
+      const pt = { x: bx, z: bz, id: `iu-gate-belt-${i}`, species, greenKind: 'boundary-belt' };
+      const clearOfPitch = !(mapData.greens ?? []).some(g => /pitch|recreation_ground/.test(g.kind) && pointInMultiPolygon([bx, bz], g.polygons ?? []));
+      if (clearOfMonuments(pt) && clearOfRoadsBuildingsWater(pt) && clearOfPitch && !points.some(q => Math.hypot(q.x - bx, q.z - bz) < 4.5)) {
+        points.push(pt);
+      }
+    }
   }
 
   for (const row of mapData.treeRows ?? []) {
