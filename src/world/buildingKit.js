@@ -20,8 +20,8 @@ const SKIP_TAG_RE = /^(shed|garage|grarage|hut|kiosk|toilets|roof)$/;
 const COLORS = Object.freeze({
   concreteLight: new THREE.Color(0xe3ded1),
   concreteMid: new THREE.Color(0xd2ccbd),
-  concreteSoffit: new THREE.Color(0xa6a091),
-  plinth: new THREE.Color(0x89867b),
+  concreteSoffit: new THREE.Color(0x888274),
+  plinth: new THREE.Color(0x7c796e),
   plinthLip: new THREE.Color(0xa6a294),
   railingSteel: new THREE.Color(0x465154),
   mumtyWall: new THREE.Color(0xdcd6c6),
@@ -247,7 +247,7 @@ export function buildingArchitectureGeometry(building, palette = {}, entries = [
   if (isSkippedBuilding(building)) return null;
 
   const height = building.height;
-  const floors = Math.max(1, Math.floor(height / 3.2));
+  const floors = Math.max(1, Math.floor((height + 1e-4) / 3.2));
   const kind = palette?.kind ?? 'unclassified';
   const isTallArcade = building.osmType ? TALL_ARCADE_KEYS.has(`${building.osmType}/${building.id}`) : false;
   const hasVerandaStyle = !isTallArcade && (kind === 'residential' || (kind === 'academic' && height >= 9));
@@ -280,7 +280,7 @@ export function buildingArchitectureGeometry(building, palette = {}, entries = [
       // Seated cleanly inside the roof edge (-0.24..0) along BOTH outer and courtyard rings!
       if (length >= .5) {
         builder.edgeBox(edge, 0, length, height, height + .72, -.24, 0, parapetColor, { back: true, bottom: false, top: false });
-        builder.edgeBox(edge, 0, length, height + .72, height + .81, -.27, .05, COLORS.concreteLight, { back: true });
+        builder.edgeBox(edge, 0, length, height + .72, height + .81, -.27, .05, COLORS.concreteLight, { back: true, bottomColor: COLORS.concreteSoffit });
       }
 
       // 3. PROJECTING ENTRY PORTICO CANOPY (0.85m deep overhead slab above y = 2.65m + side brackets)

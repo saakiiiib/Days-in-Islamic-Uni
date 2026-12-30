@@ -19,6 +19,9 @@ export function createOverhaulUniforms() {
     uFogBaseY: { value: 0.0 },
     uFogHeightFalloff: { value: 0.042 },
     uMieStrength: { value: 0.32 },
+    uAerialColor: { value: new THREE.Color(0x9ab0cb) },
+    uAerialStrength: { value: 0.34 },
+    uShaftIntensity: { value: 1.0 },
     uWetness: { value: 0.0 },
     uWindStrength: { value: 0.35 },
     uSssIntensity: { value: 0.55 },
@@ -58,6 +61,35 @@ export function syncOverhaulUniformsFromLighting(uniforms, config = {}, override
   uniforms.uFogDensity.value = baseDensity * fogScale;
   uniforms.uFogHeightFalloff.value = isMonsoon ? 0.022 : tod === 'sunrise' ? 0.055 : 0.038;
   uniforms.uMieStrength.value = isMonsoon ? 0.08 : tod === 'golden' ? 0.42 : tod === 'sunrise' ? 0.38 : tod === 'bluehour' || tod === 'dusk' ? 0.28 : tod === 'night' ? 0.04 : 0.14;
+
+  const aerialHex = isMonsoon
+    ? 0x677b86
+    : tod === 'night'
+      ? 0x11203b
+      : tod === 'bluehour'
+        ? 0x2c4673
+        : tod === 'dusk'
+          ? 0x7384a6
+          : tod === 'sunrise'
+            ? 0xa49bb8
+            : tod === 'golden'
+              ? 0x9ab2cf
+              : 0x9cc0e2;
+  uniforms.uAerialColor.value.setHex(aerialHex);
+  const aerialBase = isMonsoon
+    ? 0.56
+    : config.skyPreset === 'hazy'
+      ? 0.48
+      : tod === 'night'
+        ? 0.24
+        : tod === 'golden'
+          ? 0.32
+          : tod === 'morning' || tod === 'midday'
+            ? 0.38
+            : 0.30;
+  const aerialAllowed = overrides.aerialPerspective === false ? 0.0 : 1.0;
+  uniforms.uAerialStrength.value = Math.max(0, Math.min(0.85, aerialBase * fogScale * aerialAllowed));
+  uniforms.uShaftIntensity.value = isMonsoon ? 0.0 : tod === 'golden' ? 1.0 : tod === 'sunrise' ? 0.88 : tod === 'morning' ? 0.62 : 0.0;
 
   const wetness = Number.isFinite(overrides.wetness) ? overrides.wetness : (isMonsoon ? 0.88 : (config.wetness ?? 0.0));
   uniforms.uWetness.value = Math.max(0, Math.min(1, wetness));

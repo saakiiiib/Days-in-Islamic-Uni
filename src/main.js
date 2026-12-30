@@ -58,7 +58,7 @@ let graphicsPanel;
 let currentQualityId = 'high';
 let currentQualityPreset = getQualityPreset('high');
 let currentShadowMode = 'soft';
-let graphicsOverrides = { timeOfDay: null, weather: 'clear', wind: 0.35, fogScale: 1.0, campusLights: true, autoCycle: false };
+let graphicsOverrides = { timeOfDay: null, weather: 'clear', wind: 0.35, fogScale: 1.0, campusLights: true, sunShafts: null, autoCycle: false };
 let autoCycleElapsed = 0;
 const AUTO_CYCLE_ORDER = ['sunrise', 'morning', 'midday', 'golden', 'bluehour', 'night'];
 let lastDrawCalls = 0;
@@ -358,8 +358,14 @@ function applyLighting() {
   const rawBoost = config.emissiveBoost ?? 0;
   const emissiveBoost = graphicsOverrides.campusLights !== false ? rawBoost : 0;
   if (world?.materials?.windows) {
-    world.materials.windows.emissive?.setHex(0xffc978);
-    world.materials.windows.emissiveIntensity = config.timeOfDay === 'night' ? emissiveBoost * 0.62 : emissiveBoost * 0.34;
+    if (currentQualityPreset.interiorParallax) {
+      // Interior parallax shader owns per-window warm/cool/dark emissive masking.
+      world.materials.windows.emissive?.setHex(0x000000);
+      world.materials.windows.emissiveIntensity = 0;
+    } else {
+      world.materials.windows.emissive?.setHex(0xffc978);
+      world.materials.windows.emissiveIntensity = config.timeOfDay === 'night' ? emissiveBoost * 0.62 : emissiveBoost * 0.34;
+    }
   }
   world?.scenery?.setNightLighting?.(emissiveBoost);
   boostVehicleEmissives(emissiveBoost, config.timeOfDay);
@@ -603,7 +609,8 @@ async function initialize() {
     renderer = new THREE.WebGLRenderer({ canvas, antialias: device.antialias, powerPreference: 'high-performance' });
     // Refine auto-detected quality once WebGL renderer string is available (Recommended Default 8A).
     const explicitQ = new URLSearchParams(window.location.search).get('quality');
-    if (!explicitQ && !localStorage?.getItem?.('iu-graphics-quality') && !device.touch && isSoftwareWebGLRenderer(renderer)) {
+    const softwareGL = isSoftwareWebGLRenderer(renderer);
+    if (!explicitQ && !localStorage?.getItem?.('iu-graphics-quality') && !device.touch && softwareGL) {
       currentQualityId = 'medium';
       currentQualityPreset = getQualityPreset('medium');
       world?.overhaul?.setQuality?.(currentQualityPreset);
@@ -614,7 +621,7 @@ async function initialize() {
     renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
     scene = new THREE.Scene(); scene.background = new THREE.Color(lightingConfig.skyColor);
     gameplayFog = new THREE.Fog(lightingConfig.fog.color, lightingConfig.fog.near, lightingConfig.fog.far); scene.fog = gameplayFog;
-    weatherEffects = createWeatherEffects({ rainCount: currentQualityPreset.rainCount, sunShafts: currentQualityPreset.sunShafts });
+    weatherEffects = createWeatherEffects({ rainCount: currentQualityPreset.rainCount, sunShafts: currentQualityPreset.sunShafts, softwareRenderer: softwareGL });
     if (currentQualityPreset.characterWrapEnabled && simulation?.crowd?.renderer?.material && world?.overhaul?.uniforms) {
       attachCharacterWrapShader(simulation.crowd.renderer.material, world.overhaul.uniforms, { cacheKey: 'iu-crowd-wrap', wrap: 0.24, rimStrength: 0.14 });
     }
@@ -734,6 +741,7 @@ async function initialize() {
         wind: 0.35,
         fogScale: 1.0,
         campusLights: true,
+        sunShafts: Boolean(currentQualityPreset.sunShafts) && !isSoftwareWebGLRenderer(renderer),
         shadowMode: currentShadowMode,
         quality: currentQualityId,
       },
@@ -744,6 +752,10 @@ async function initialize() {
         graphicsOverrides.fogScale = next.fogScale;
         graphicsOverrides.campusLights = next.campusLights;
         graphicsOverrides.autoCycle = next.autoCycle;
+        if (changedKey === 'sunShafts') {
+          graphicsOverrides.sunShafts = next.sunShafts;
+          weatherEffects?.setUserEnabled?.(next.sunShafts);
+        }
         if ($('lighting-time') && $('lighting-time').value !== next.timeOfDay) {
           $('lighting-time').value = next.timeOfDay;
         }
@@ -814,6 +826,8 @@ async function initialize() {
       canvas.dataset.mosqueSource = 'loading';
       centralMosqueModel.loadExternalModel({
         baseURL: import.meta.env.BASE_URL,
+        overhaulUniforms: world?.overhaul?.textures?.active ? world.overhaul.uniforms : null,
+        interiorParallax: Boolean(currentQualityPreset.interiorParallax),
         onLoad: ({ transform }) => {
           canvas.dataset.mosqueSource = 'glb-v2';
           canvas.dataset.mosqueRotationY = transform.rotationY.toFixed(4);
@@ -879,7 +893,7 @@ async function initialize() {
       canvas.dataset.visibleVans = visibility.stats.vanVisible ?? 0;
       canvas.dataset.movingVans = visibility.stats.vanMoving ?? 0;
       canvas.dataset.drawCalls = String(lastDrawCalls || renderer.info.render.calls);
-      canvas.dataset.triangles = String(renderer.info.render.triangles);
+      canvas.dataset.triangles = String(postProcessing?.lastSceneTriangles || renderer.info.render.triangles);
       canvas.dataset.bloomActive = String(Boolean(postProcessing?.active));
       canvas.dataset.waterReflectActive = String(Boolean(world?.overhaul?.waterReflector?.activeThisFrame));
       canvas.dataset.waterReflectCalls = String(world?.overhaul?.waterReflector?.lastReflectCalls ?? 0);

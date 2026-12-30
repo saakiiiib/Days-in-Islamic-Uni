@@ -27,20 +27,20 @@ const PALETTES = Object.freeze({
     brass: 0xe2b963,
   }),
   culturalArts: Object.freeze({
-    wallMain: 0xdfd0b8,
-    terracotta: 0xb86c52,
-    terracottaDeep: 0x93503a,
-    ivory: 0xebe4d5,
-    ivoryCap: 0xf3eee3,
-    soffit: 0x8f7964,
-    plinth: 0x88725f,
+    wallMain: 0xe9e6df,
+    terracotta: 0x5c7c96,
+    terracottaDeep: 0x3e586e,
+    ivory: 0xf4f2ec,
+    ivoryCap: 0x5d7e99,
+    soffit: 0x8e969b,
+    plinth: 0x7b7f7e,
     glass: 0x232e33,
-    woodMullion: 0x6c4a34,
+    woodMullion: 0x3b444a,
   }),
   ibnSina: Object.freeze({
     wallMain: 0xe4e2d8,
-    accent: 0x46686e,
-    accentDeep: 0x314b50,
+    accent: 0x9e4838,
+    accentDeep: 0x753126,
     ribLight: 0xf2efe8,
     soffit: 0x9ca3a0,
     plinth: 0x7c8381,
@@ -434,11 +434,43 @@ class MeshBuilder {
     geometry.dispose();
   }
 
-  toBufferGeometry() {
+  toBufferGeometry(glassHexes = []) {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     geometry.setAttribute('normal', new THREE.Float32BufferAttribute(this.norm, 3));
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
+    const count = this.pos.length / 3;
+    const glassTargets = glassHexes.map((h) => getColor(h));
+    const aGlass = new Float32Array(count);
+    const uvs = new Float32Array(count * 2);
+    const seeds = new Float32Array(count * 2);
+    for (let i = 0; i < count; i += 3) {
+      const ny = this.norm[i * 3 + 1];
+      const cr = this.col[i * 3], cg = this.col[i * 3 + 1], cb = this.col[i * 3 + 2];
+      const isGlass = Math.abs(ny) < 0.35 && glassTargets.some((g) =>
+        (cr - g.r) ** 2 + (cg - g.g) ** 2 + (cb - g.b) ** 2 < 0.0008
+      );
+      const nx = this.norm[i * 3], nz = this.norm[i * 3 + 2];
+      const u0 = (this.pos[i * 3] * nz - this.pos[i * 3 + 2] * nx) * 0.40;
+      const u1 = (this.pos[(i + 1) * 3] * nz - this.pos[(i + 1) * 3 + 2] * nx) * 0.40;
+      const u2 = (this.pos[(i + 2) * 3] * nz - this.pos[(i + 2) * 3 + 2] * nx) * 0.40;
+      const v0 = this.pos[i * 3 + 1] * 0.38;
+      const v1 = this.pos[(i + 1) * 3 + 1] * 0.38;
+      const v2 = this.pos[(i + 2) * 3 + 1] * 0.38;
+      const cu = Math.floor((u0 + u1 + u2) / 3);
+      const cv = Math.floor((v0 + v1 + v2) / 3);
+      const us = [u0, u1, u2], vs = [v0, v1, v2];
+      for (let k = 0; k < 3; k++) {
+        aGlass[i + k] = isGlass ? 1.0 : 0.0;
+        uvs[(i + k) * 2] = Math.max(0, Math.min(1, us[k] - cu));
+        uvs[(i + k) * 2 + 1] = Math.max(0, Math.min(1, vs[k] - cv));
+        seeds[(i + k) * 2] = cu;
+        seeds[(i + k) * 2 + 1] = cv;
+      }
+    }
+    geometry.setAttribute('aGlass', new THREE.Float32BufferAttribute(aGlass, 1));
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geometry.setAttribute('aWinSeed', new THREE.Float32BufferAttribute(seeds, 2));
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
     return geometry;
@@ -1793,7 +1825,8 @@ export function buildAcademicLandmark(building, { entrances, baseHeight, flagpol
     built = buildModernTowerArchitecture(builder, building, polygon, allEdges, resolvedEntries, height, spec);
   }
 
-  const geometry = builder.toBufferGeometry();
+  const glassList = [spec.palette.glass, spec.palette.stairGlass].filter((v) => v != null);
+  const geometry = builder.toBufferGeometry(glassList);
   const material = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     vertexColors: true,

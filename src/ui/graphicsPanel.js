@@ -42,10 +42,11 @@ export function mountGraphicsPanel({
     wind: initial.wind ?? 0.35,
     fogScale: initial.fogScale ?? 1.0,
     campusLights: initial.campusLights !== false,
+    sunShafts: initial.sunShafts !== false,
     shadowMode: initial.shadowMode ?? 'soft',
     quality: initial.quality ?? 'high',
     autoCycle: false,
-    collapsed: Boolean(touch),
+    collapsed: initial.collapsed ?? true,
   };
 
   const root = document.createElement('aside');
@@ -156,6 +157,17 @@ export function mountGraphicsPanel({
   });
   lightsWrap.append(lightsCb, document.createTextNode(' Campus lights at night'));
 
+  const raysWrap = document.createElement('label');
+  raysWrap.className = 'gp-check';
+  const raysCb = document.createElement('input');
+  raysCb.type = 'checkbox';
+  raysCb.checked = state.sunShafts;
+  raysCb.addEventListener('change', () => {
+    state.sunShafts = raysCb.checked;
+    onChange({ ...state }, 'sunShafts');
+  });
+  raysWrap.append(raysCb, document.createTextNode(' Volumetric sun god-rays'));
+
   const shadowGroup = makePillGroup('shadowMode', SHADOW_OPTIONS);
   const qualityGroup = makePillGroup('quality', QUALITY_OPTIONS);
 
@@ -180,9 +192,10 @@ export function mountGraphicsPanel({
     makeRow('Time', timeGroup),
     autoWrap,
     makeRow('Weather', weatherGroup),
-    makeRow('Fog', fogCtrl.wrap),
+    makeRow('Haze / Fog', fogCtrl.wrap),
     makeRow('Wind', windCtrl.wrap),
     lightsWrap,
+    raysWrap,
     makeRow('Shadows', shadowGroup),
     makeRow('Quality', qualityGroup),
     resetBtn,
@@ -200,6 +213,7 @@ export function mountGraphicsPanel({
     }
     autoCb.checked = state.autoCycle;
     lightsCb.checked = state.campusLights;
+    raysCb.checked = state.sunShafts;
     fogCtrl.input.value = String(state.fogScale);
     fogCtrl.val.textContent = fogCtrl.format(state.fogScale);
     windCtrl.input.value = String(state.wind);

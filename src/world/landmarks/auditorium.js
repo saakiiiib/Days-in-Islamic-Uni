@@ -9,18 +9,18 @@ export const AUDITORIUM_ID = '7650711';
 const PHOTO_URL = 'https://commons.wikimedia.org/wiki/File:Architectures_of_Islamic_University,_Bangladesh._Birshreshtha_Hamidur_Rahman_Auditorium.jpg';
 
 const PALETTE = Object.freeze({
-  cream: 0xe6d5bf,
-  creamLight: 0xf0e3d0,
-  creamReveal: 0xc5b09a,
-  terracotta: 0xa96d5e,
-  terracottaDeep: 0x8e594c,
-  soffitShadow: 0x7a4c41,
+  cream: 0xebe0cd,
+  creamLight: 0xf4efe4,
+  creamReveal: 0xcab7a1,
+  terracotta: 0xa25444,
+  terracottaDeep: 0x803e32,
+  soffitShadow: 0x6b352b,
   plinth: 0xc7b49f,
-  roofDeck: 0xc7b9a9,
-  parapet: 0xd6c3ae,
-  spandrel: 0x975e50,
-  nicheDark: 0x453937,
-  louverBack: 0x333a3d,
+  roofDeck: 0xcfc4b5,
+  parapet: 0xddcdba,
+  spandrel: 0x8d4a3d,
+  nicheDark: 0x3b2f2d,
+  louverBack: 0x2d3538,
   louverSlat: 0x5c6366,
 });
 
@@ -404,8 +404,34 @@ export function buildAuditorium(building, options = {}) {
 
   const geometry = mergeGeometries(parts, false); parts.forEach(p => p.dispose());
   if (!geometry) throw new Error('Could not merge auditorium augmentation');
+  // Assign wall-aligned metric UVs for red-brick normal/roughness relief when attached
+  {
+    const posAttr = geometry.getAttribute('position');
+    const nrmAttr = geometry.getAttribute('normal');
+    const uvs = new Float32Array(posAttr.count * 2);
+    for (let i = 0; i < posAttr.count; i++) {
+      const x = posAttr.getX(i), y = posAttr.getY(i), z = posAttr.getZ(i);
+      const nx = nrmAttr.getX(i), ny = nrmAttr.getY(i), nz = nrmAttr.getZ(i);
+      if (Math.abs(ny) > 0.7) {
+        uvs[i * 2] = x * 0.25;
+        uvs[i * 2 + 1] = z * 0.25;
+      } else {
+        uvs[i * 2] = (Math.abs(nx) > Math.abs(nz) ? z : x) * 0.28;
+        uvs[i * 2 + 1] = y * 0.28;
+      }
+    }
+    geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  }
   geometry.computeBoundingBox(); geometry.computeBoundingSphere();
-  const material = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: .78, side: THREE.DoubleSide });
+  const brickMaps = options.redBrickMaps ?? null;
+  const material = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    vertexColors: true,
+    roughness: brickMaps?.ormMap ? 0.96 : .78,
+    normalMap: brickMaps?.normalMap ?? null,
+    normalScale: new THREE.Vector2(0.32, 0.32),
+    side: THREE.DoubleSide,
+  });
   const mesh = new THREE.Mesh(geometry, material); mesh.name = 'auditorium-layered-roof-and-arches'; mesh.castShadow = mesh.receiveShadow = true;
   const group = new THREE.Group(); group.name = 'birshreshtha-hamidur-rahman-auditorium'; group.add(mesh);
   const diagnostics = {

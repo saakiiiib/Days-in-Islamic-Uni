@@ -452,11 +452,41 @@ class MeshBuilder {
     if (src !== geometry) src.dispose();
   }
 
-  toGeometry() {
+  toGeometry(glassColor = null) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.norm, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
+    const count = this.pos.length / 3;
+    const aGlass = new Float32Array(count);
+    const uvs = new Float32Array(count * 2);
+    const seeds = new Float32Array(count * 2);
+    for (let i = 0; i < count; i += 3) {
+      const ny = this.norm[i * 3 + 1];
+      const cr = this.col[i * 3], cg = this.col[i * 3 + 1], cb = this.col[i * 3 + 2];
+      const isGlass = Boolean(glassColor) && Math.abs(ny) < 0.35 &&
+        ((cr - glassColor.r) ** 2 + (cg - glassColor.g) ** 2 + (cb - glassColor.b) ** 2 < 0.0008);
+      const nx = this.norm[i * 3], nz = this.norm[i * 3 + 2];
+      const u0 = (this.pos[i * 3] * nz - this.pos[i * 3 + 2] * nx) * 0.40;
+      const u1 = (this.pos[(i + 1) * 3] * nz - this.pos[(i + 1) * 3 + 2] * nx) * 0.40;
+      const u2 = (this.pos[(i + 2) * 3] * nz - this.pos[(i + 2) * 3 + 2] * nx) * 0.40;
+      const v0 = this.pos[i * 3 + 1] * 0.38;
+      const v1 = this.pos[(i + 1) * 3 + 1] * 0.38;
+      const v2 = this.pos[(i + 2) * 3 + 1] * 0.38;
+      const cu = Math.floor((u0 + u1 + u2) / 3);
+      const cv = Math.floor((v0 + v1 + v2) / 3);
+      const us = [u0, u1, u2], vs = [v0, v1, v2];
+      for (let k = 0; k < 3; k++) {
+        aGlass[i + k] = isGlass ? 1.0 : 0.0;
+        uvs[(i + k) * 2] = Math.max(0, Math.min(1, us[k] - cu));
+        uvs[(i + k) * 2 + 1] = Math.max(0, Math.min(1, vs[k] - cv));
+        seeds[(i + k) * 2] = cu;
+        seeds[(i + k) * 2 + 1] = cv;
+      }
+    }
+    g.setAttribute('aGlass', new THREE.Float32BufferAttribute(aGlass, 1));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    g.setAttribute('aWinSeed', new THREE.Float32BufferAttribute(seeds, 2));
     g.computeBoundingBox();
     g.computeBoundingSphere();
     return g;
@@ -1179,14 +1209,18 @@ function buildShahAzizurHall(builder, polygon, allEdges, outerEdges, entries, he
   };
 }
 
-/** 2. way/967967197 — Shahid Ziaur Rahman Hall (#e0ddcc ivory-cream + repeated rounded courtyard arches + cream archway) */
+/** 2. way/967967197 — Shahid Ziaur Rahman Hall (ground photo hall-ziaur-rahman-01.jpg: pale blue-grey #b5c8d5 fins + curved semicircular white balconies!) */
 function buildShahidZiaurHall(builder, polygon, allEdges, outerEdges, entries, height, colors) {
   const floors = Math.max(2, Math.round(height / 3.2));
   const floorH = height / floors;
   const { apertureByEdge, detailByEdge, entrySpecs } = buildBlockedMap(outerEdges, entries, 1.65, 0.6);
+  const ziaFin = colorObj(0xb5c8d5);
+  const ziaFinShade = colorObj(0x9cb1bf);
+  const ziaBalcony = colorObj(0xeef3f6);
+  const ziaColors = { ...colors, wall: ziaFin, wallShade: ziaFinShade, pier: ziaBalcony, pierShade: ziaFin };
 
   const primary = entrySpecs[0];
-  addHallEntranceGateway(builder, primary.edge, primary.distance, colors, {
+  addHallEntranceGateway(builder, primary.edge, primary.distance, ziaColors, {
     clearHalf: 1.90,
     outward: 2.15,
     depth: 0.74,
@@ -1196,9 +1230,9 @@ function buildShahidZiaurHall(builder, polygon, allEdges, outerEdges, entries, h
     style: 'arched',
   });
   for (const es of entrySpecs) {
-    addWallEntryCanopy(builder, es.edge, es.distance, es.clearHalf, Math.min(height - 1.2, 3.30), 0.96, colors, {
-      jambColor: colors.pier,
-      accentColor: colors.gateAccent,
+    addWallEntryCanopy(builder, es.edge, es.distance, es.clearHalf, Math.min(height - 1.2, 3.30), 0.96, ziaColors, {
+      jambColor: ziaBalcony,
+      accentColor: ziaFinShade,
     });
   }
 
@@ -1209,30 +1243,30 @@ function buildShahidZiaurHall(builder, polygon, allEdges, outerEdges, entries, h
     const detailBlocked = detailByEdge.get(ei) ?? [];
 
     for (const [a, b] of splitIntervals(0, edge.length, apertureBlocked)) {
-      builder.edgeBox(edge, a, b, 0, 0.48, 0.02, 0.14, colors.plinth, { topColor: colors.pierShade, bottom: false });
+      builder.edgeBox(edge, a, b, 0, 0.48, 0.02, 0.14, colors.plinth, { topColor: ziaFinShade, bottom: false });
     }
 
     // Continuous horizontal shaded corridor balcony bands across every upper floor
     for (let f = 1; f < floors; f++) {
       const fy = f * floorH;
-      addBalconySpan(builder, edge, 0.12, edge.length - 0.12, fy, colors, {
+      addBalconySpan(builder, edge, 0.12, edge.length - 0.12, fy, ziaColors, {
         depth: 0.54,
         slabThick: 0.17,
         railHeight: 0.95,
         kneeWallHeight: 0.42,
         postSpacing: 5.2,
-        slabColor: colors.wall,
+        slabColor: ziaFin,
       });
     }
 
-    // Repeated dark recessed rounded-top corridor arches framed in warm ivory-cream
+    // Repeated dark recessed rounded-top corridor arches framed in pale blue-grey fins + curved semicircular white balcony fronts
     const bays = Math.max(1, Math.floor(edge.length / 5.0));
     const step = edge.length / bays;
     for (let i = 0; i <= bays; i++) {
       const d = i === 0 ? 0.24 : i === bays ? edge.length - 0.24 : i * step;
       if (detailBlocked.some(([lo, hi]) => d >= lo && d <= hi)) continue;
-      builder.edgeBox(edge, d - 0.16, d + 0.16, 0.46, height, 0.03, 0.20, colors.pier, {
-        sideColor: colors.pierShade, bottom: false, top: false,
+      builder.edgeBox(edge, d - 0.18, d + 0.18, 0.46, height, 0.03, 0.26, ziaFin, {
+        sideColor: ziaFinShade, bottom: false, top: false,
       });
     }
     for (let b = 0; b < bays; b++) {
@@ -1245,22 +1279,43 @@ function buildShahidZiaurHall(builder, polygon, allEdges, outerEdges, entries, h
         const y0 = fy + (f === 0 ? 0.88 : 0.98);
         const y1 = Math.min(height - 0.42, fy + floorH - 0.34);
         if (y1 - y0 < 0.72) continue;
-        addRoundedArchBay(builder, edge, dc, hw, y0, y1, colors, {
+        addRoundedArchBay(builder, edge, dc, hw, y0, y1, ziaColors, {
           frameThick: 0.13, frameDepth: 0.13, oBase: 0.035, segments: 3, withGlass: true, withMullion: false,
-          frameColor: colors.pier,
+          frameColor: ziaFin,
         });
+        // Iconic curved semicircular projecting balcony front on upper floors (4 lean chords -> stays << 45k verts!)
+        if (f >= 1 && f < floors) {
+          const rBal = Math.min(1.12, hw * 0.92);
+          const balY0 = fy + 0.04;
+          const balY1 = fy + 0.96;
+          const segs = 4;
+          for (let s = 0; s < segs; s++) {
+            const a0 = Math.PI * (s / segs);
+            const a1 = Math.PI * ((s + 1) / segs);
+            const x0 = dc + Math.cos(a0) * rBal, o0 = 0.40 + Math.sin(a0) * (rBal * 0.58);
+            const x1 = dc + Math.cos(a1) * rBal, o1 = 0.40 + Math.sin(a1) * (rBal * 0.58);
+            const nxM = edge.ux * Math.cos((a0 + a1) * 0.5) + edge.nx * Math.sin((a0 + a1) * 0.5);
+            const nzM = edge.uz * Math.cos((a0 + a1) * 0.5) + edge.nz * Math.sin((a0 + a1) * 0.5);
+            builder.quad(
+              edge.at(x0, balY0, o0), edge.at(x1, balY0, o1),
+              edge.at(x1, balY1, o1), edge.at(x0, balY1, o0),
+              [nxM, 0, nzM], ziaBalcony,
+            );
+          }
+        }
       }
     }
   }
 
-  addRoofParapet(builder, allEdges, height, 0.64, colors);
-  const roof = addRooftopStairheadsAndTanks(builder, polygon, primary.edge, height, colors, {
-    coreCount: 3, coreColor: colors.pier, accentColor: colors.wallShade, coreHeight: 2.55, withTanks: true,
+  addRoofParapet(builder, allEdges, height, 0.64, ziaColors);
+  const roof = addRooftopStairheadsAndTanks(builder, polygon, primary.edge, height, ziaColors, {
+    coreCount: 3, coreColor: ziaBalcony, accentColor: ziaFinShade, coreHeight: 2.55, withTanks: true,
   });
   return {
-    features: ['ivory-cream-wings', 'rounded-corridor-arches', 'continuous-shaded-balcony-bands', 'cream-stone-entrance-archway', 'rooftop-staircase-cores'],
+    features: ['pale-blue-grey-fins', 'curved-semicircular-balconies', 'rounded-corridor-arches', 'cream-stone-entrance-archway', 'rooftop-staircase-cores'],
     bayCount: bayCountTotal,
     gatewayCount: 1,
+    facadeTintOverride: '#b5c8d5',
     ...roof,
     maxTopY: Math.max(roof.maxTopY, height + 0.72),
   };
@@ -1338,7 +1393,7 @@ function buildJuly36Hall(builder, polygon, allEdges, outerEdges, entries, height
       topColor: colors.coping, bottomColor: colors.soffit, back: true,
     });
     // Salmon horizontal frieze strip across pediment entablature
-    builder.edgeBox(edge, distance - pedHalfW, distance + pedHalfW, canopyY + 0.06, canopyY + 0.20, canopyDepth, canopyDepth + 0.035, colors.salmon);
+    builder.edgeBox(edge, distance - pedHalfW, distance + pedHalfW, canopyY + 0.06, canopyY + 0.20, canopyDepth, canopyDepth + 0.035, colorObj(0x6e2428));
 
     // Sculpted TRIANGULAR PEDIMENT GABLE (front tympanum, two sloped raking roofs, ridge cap!)
     const gableBaseY = canopyY + 0.28;
@@ -2187,7 +2242,7 @@ export function buildResidentialHall(building, { entrances, palette, baseHeight 
       throw new TypeError(`Unsupported residential hall way/${id}`);
   }
 
-  const geometry = builder.toGeometry();
+  const geometry = builder.toGeometry(colors.glass);
   const material = new THREE.MeshStandardMaterial(MATERIAL_CONFIG);
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = `${meta.key}-architecture`;
