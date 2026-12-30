@@ -10,7 +10,7 @@ import * as THREE from 'three';
  */
 export function createWaterPlanarReflector({
   waterY = 0.021,
-  maxDistance = 260,
+  maxDistance = 100,
   waterBoxes = [],
   scale = 0.5,
   interval = 1,

@@ -13,7 +13,10 @@ export const DIANA_CHATTAR_GLB_RELATIVE_PATH = 'assets/models/diana-chattar.glb'
 export const MURAL_STRUCTURE_GLB_RELATIVE_PATH = 'assets/models/mural-structure.glb';
 export const MURAL_PORTRAIT_RELATIVE_PATH = 'assets/mural_cropped.jpg';
 export const STATIC_MURAL_SHELL_NAME = 'static-mural-shell';
-const GATE_DECORATIVE_SHADOW_SKIP = /Hedge|Pine|TreeBark|FloodlightHousing|FloodlightEmissive|WroughtIron|IronGold|Rail|Spear/i;
+const GATE_DECORATIVE_SHADOW_SKIP = /Hedge|Pine|TreeBark|FloodlightHousing|FloodlightEmissive|Center_LunetteGlass|Mural_LightBarEmissive|WroughtIron|IronGold|Rail|Spear/i;
+const SURROUNDINGS_SHADOW_SKIP = /Env_HedgesAndBushes|Env_Sidewalk|Front_Sidewalk|Back_Sidewalk/i;
+const DIANA_SHADOW_SKIP = /Diana_Road_Markings|Diana_Bollards_LanternGlow|Diana_Bollards_Body/i;
+const DIANA_GREEN_IDS = new Set(['1317423287', '1317423288']);
 
 export const DIANA_CHATTAR_HIDE_PATTERN = /^(COL_|Diana_Mural_WhitePlinthDeck|Diana_Mural_TerracottaApron)/i;
 export const MAIN_GATE_SURROUNDINGS_GROUND_PATTERN = /^Floor_|^Highway_Shoulder|SoilGrass|Petals$/i;
@@ -258,10 +261,17 @@ export function applyGlbPolishRules(kind, sceneRoot, preset = CORRIDOR_PERF_PRES
       }
     }
 
-    if (castShadow && kind === 'main-gate' && GATE_DECORATIVE_SHADOW_SKIP.test(obj.name)) {
+    const shadowTag = `${obj.name || ''} ${(!Array.isArray(obj.material) && obj.material?.name) || ''}`;
+    if (castShadow && kind === 'main-gate' && GATE_DECORATIVE_SHADOW_SKIP.test(shadowTag)) {
       castShadow = false;
     }
-    if (castShadow && !preset.decorativeCastShadow && DECORATIVE_SHADOW_SKIP_PATTERN.test(obj.name)) {
+    if (castShadow && kind === 'main-gate-surroundings' && SURROUNDINGS_SHADOW_SKIP.test(shadowTag)) {
+      castShadow = false;
+    }
+    if (castShadow && kind === 'diana-chattar' && DIANA_SHADOW_SKIP.test(shadowTag)) {
+      castShadow = false;
+    }
+    if (castShadow && !preset.decorativeCastShadow && DECORATIVE_SHADOW_SKIP_PATTERN.test(shadowTag)) {
       castShadow = false;
     }
 
@@ -298,6 +308,12 @@ export function applyGlbPolishRules(kind, sceneRoot, preset = CORRIDOR_PERF_PRES
         mat.polygonOffsetFactor = -1;
         mat.polygonOffsetUnits = -2;
         mat.depthWrite = true;
+        mat.needsUpdate = true;
+      }
+      if (kind === 'main-gate-surroundings' && mat.isMeshStandardMaterial && !mat.map && mat.normalMap && /^Env_(TreeBark|WallTrim|PalmTrunk)$/i.test(mat.name || '')) {
+        // Merge bark/trim/trunk solid buckets cleanly (normal maps are sub-pixel past 10m).
+        mat.normalMap.dispose?.();
+        mat.normalMap = null;
         mat.needsUpdate = true;
       }
       if (kind === 'main-gate' && mat.isMeshStandardMaterial && MAIN_GATE_PLASTER_MATERIAL_PATTERN.test(mat.name || '')) {
@@ -510,6 +526,13 @@ export function isCorridorPointClear(x, z, mapData = null, queries = null, padM 
   if (Math.hypot(x - MURAL_CENTER.x, z - MURAL_CENTER.z) < 11.5) return false;
   if (Math.hypot(x - EXCAVATOR_START_POS.x, z - EXCAVATOR_START_POS.z) < 7.0) return false;
   if (Math.hypot(x - TOOL_TABLE_POS.x, z - TOOL_TABLE_POS.z) < 3.8) return false;
+  // Keep boxy procedural corridor hedges/planters/shrubs completely off both Diana Chattar polygons & plaza aprons.
+  if (x >= 242 && x <= 286 && z >= -78 && z <= -38) return false;
+  for (const green of mapData?.greens ?? []) {
+    if (DIANA_GREEN_IDS.has(String(green?.id ?? '')) && pointInMultiPolygon([x, z], green.polygons ?? [])) {
+      return false;
+    }
+  }
 
   return pointClearOfMapFeatures(x, z, mapData, queries, padM);
 }
@@ -1013,6 +1036,8 @@ export function createCorridorPolish({
   let staticMuralPromise = null;
   let staticMuralRoot = null;
   let staticMuralTex = null;
+  const dianaMicroMeshes = [];
+  const staticMuralMicroMeshes = [];
   const nightGlowMaterials = [];
   const signBacklightMaterials = [];
 
@@ -1172,10 +1197,17 @@ export function createCorridorPolish({
           pruneHidden: true,
           mergeUntexturedSolid: true,
           solidMode: 'coarse',
+          singleSolid: true,
           sprayableMeshes: stats.sprayableMeshes,
           prefix: 'diana-chattar-batch',
         });
         dianaRoot = wrapPlacement('diana-chattar-glb', gltf.scene, CORRIDOR_GLB_PLACEMENTS.dianaChattar);
+        dianaMicroMeshes.length = 0;
+        dianaRoot.traverse((o) => {
+          if (o.isMesh && /^(Diana_Bollards_Body|Diana_Bollards_LanternGlow|Diana_Road_Markings|Diana_Admin_DropoffBay|Diana_StreetLamps_Glow)$/i.test(o.name || '')) {
+            dianaMicroMeshes.push(o);
+          }
+        });
         glbDianaGroup.add(dianaRoot);
 
         collectNightGlowMaterials(dianaRoot);
@@ -1250,7 +1282,7 @@ export function createCorridorPolish({
             obj.receiveShadow = false;
             return;
           }
-          obj.castShadow = true;
+          obj.castShadow = !/LightBarEmissive|Emissive/i.test(obj.name);
           obj.receiveShadow = true;
           const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
           for (const m of mats) {
@@ -1263,6 +1295,7 @@ export function createCorridorPolish({
           pruneHidden: true,
           mergeUntexturedSolid: true,
           solidMode: 'coarse',
+          singleSolid: true,
           prefix: 'static-mural-batch',
         });
 
@@ -1298,6 +1331,12 @@ export function createCorridorPolish({
         shell.add(portraitMesh);
 
         staticMuralRoot = shell;
+        staticMuralMicroMeshes.length = 0;
+        shell.traverse((o) => {
+          if (o.isMesh && /LightBarEmissive|Stele_FrontPlaque/i.test(o.name || '')) {
+            staticMuralMicroMeshes.push(o);
+          }
+        });
         staticMuralGroup.add(shell);
         staticMuralStatus = 'loaded';
         onStatusChange?.('static-mural', 'loaded', {});
@@ -1345,6 +1384,23 @@ export function createCorridorPolish({
       const canRetry = dianaStatus !== 'failed' || elapsedTime - dianaFailedAt >= retryCooldownSec;
       if (canRetry) void loadDianaChattar();
     }
+    // Distance-cull heavy GLB packs & corridor props across far parts of campus (with hysteresis).
+    const distToGate = Math.hypot(playerPos.x - MAIN_GATE_CONFIG.position.x, playerPos.z - MAIN_GATE_CONFIG.position.z);
+    if (glbMainGateGroup.visible && distToGate > 260) glbMainGateGroup.visible = false;
+    else if (!glbMainGateGroup.visible && distToGate < 230) glbMainGateGroup.visible = true;
+    if (glbDianaGroup.visible && distToDiana > 175) glbDianaGroup.visible = false;
+    else if (!glbDianaGroup.visible && distToDiana < 155) glbDianaGroup.visible = true;
+    const showDianaMicro = glbDianaGroup.visible && distToDiana < 48;
+    for (const dm of dianaMicroMeshes) dm.visible = showDianaMicro;
+    if (staticMuralGroup.visible && distToDiana > 185) staticMuralGroup.visible = false;
+    else if (!staticMuralGroup.visible && distToDiana < 160) staticMuralGroup.visible = true;
+    const showMuralMicro = staticMuralGroup.visible && distToDiana < 42;
+    for (const sm of staticMuralMicroMeshes) sm.visible = showMuralMicro;
+    const corridorDist = Math.min(distToGate, distToDiana);
+    if (greeneryGroup.visible && corridorDist > 210) greeneryGroup.visible = false;
+    else if (!greeneryGroup.visible && corridorDist < 185) greeneryGroup.visible = true;
+    if (decalsGroup.visible && corridorDist > 210) decalsGroup.visible = false;
+    else if (!decalsGroup.visible && corridorDist < 185) decalsGroup.visible = true;
   }
 
   function dispose() {

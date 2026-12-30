@@ -138,17 +138,57 @@ export class CampusSimulation {
   }
   updateDistanceCulling(viewerPos = this.session.entity?.position) {
     if (!viewerPos || !Number.isFinite(viewerPos.x) || !Number.isFinite(viewerPos.z)) return;
-    const cull = (entity, showDist, hideDist) => {
+    const countMeshes = (grp) => {
+      let n = 0;
+      grp?.traverse((o) => { if (o.isMesh) n++; });
+      return n;
+    };
+    const setVehicleShadows = (entity, bodyShadow, wheelShadow = bodyShadow) => {
       if (!entity?.group) return;
-      if (this.session.driving && this.session.van === entity) { entity.group.visible = true; return; }
+      const key = `${bodyShadow ? 1 : 0}:${wheelShadow ? 1 : 0}:${countMeshes(entity.group)}`;
+      if (entity._shadowStateKey === key) return;
+      entity._shadowStateKey = key;
+      entity.group.traverse((obj) => {
+        if (!obj.isMesh) return;
+        if (obj.userData._baseCastShadow === undefined) obj.userData._baseCastShadow = Boolean(obj.castShadow);
+        if (!obj.userData._baseCastShadow) return;
+        const isWheel = Boolean(obj.userData.isVanWheel || /wheel|tire|rim/i.test(obj.name || obj.parent?.name || ''));
+        obj.castShadow = isWheel ? wheelShadow : bodyShadow;
+      });
+    };
+    const setDetailLod = (entity, showDetails, pattern) => {
+      if (!entity?.group) return;
+      const stateKey = `${showDetails ? 1 : 0}:${countMeshes(entity.group)}`;
+      if (entity._detailLodState === stateKey) return;
+      entity._detailLodState = stateKey;
+      entity.group.traverse((obj) => {
+        if (!obj.isMesh) return;
+        const mName = (!Array.isArray(obj.material) && obj.material?.name) || '';
+        if (pattern.test(obj.name || '') || pattern.test(mName)) obj.visible = showDetails;
+      });
+    };
+    const SHUTTLE_LOD_DETAIL_RE = /SteeringWheel|Cockpit_DashCluster|Interior_DomeLights|Decal_FrontLogo|Decal_RearPlate|Mat_DashScreen|Mat_DomeLight|Mat_LogoFront|Mat_LicensePlate|Mat_AmberLight|Mat_HeadlightBulb|Mat_RedTaillight/i;
+    const BUS_LOD_DETAIL_RE = /^(bus-interior-cabin|bus-amber-signals|bus-taillights|bus-destination-board|bus-license-plates)$/i;
+    const cull = (entity, showDist, hideDist, shadowDist = 60, wheelShadowDist = 35, detailDist = 0, detailRe = null) => {
+      if (!entity?.group) return;
+      if (this.session.driving && this.session.van === entity) {
+        entity.group.visible = true;
+        setVehicleShadows(entity, true, true);
+        if (detailRe) setDetailLod(entity, true, detailRe);
+        return;
+      }
       const d = Math.hypot(entity.position.x - viewerPos.x, entity.position.z - viewerPos.z);
       if (entity.group.visible && d > hideDist) entity.group.visible = false;
       else if (!entity.group.visible && d < showDist) entity.group.visible = true;
+      if (entity.group.visible) {
+        setVehicleShadows(entity, d < shadowDist, d < wheelShadowDist);
+        if (detailRe) setDetailLod(entity, d < detailDist, detailRe);
+      }
     };
-    for (const van of this.vans) cull(van, 70, 84);
-    for (const shuttle of this.shuttles) cull(shuttle, 95, 110);
-    if (this.bus) cull(this.bus, 155, 170);
-    if (this.ambulance) cull(this.ambulance, 140, 155);
+    for (const van of this.vans) cull(van, 70, 84, 50, 30);
+    for (const shuttle of this.shuttles) cull(shuttle, 95, 110, 60, 34, 24, SHUTTLE_LOD_DETAIL_RE);
+    if (this.bus) cull(this.bus, 155, 170, 90, 48, 38, BUS_LOD_DETAIL_RE);
+    if (this.ambulance) cull(this.ambulance, 140, 155, 65, 36);
     this.sideCharacters?.update?.(0, viewerPos);
   }
   animate(dt) {

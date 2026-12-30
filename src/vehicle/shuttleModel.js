@@ -45,7 +45,7 @@ const DEFAULT_SEAT_TRANSFORMS = Object.freeze({
   Seat_Rear_R: { pos: [0.4, 0.84, 1.52], rot: [0, -1, 0, 0] },
 });
 
-const NO_CAST_SHADOW_RE = /^(Glass_Windshield|Decal_)/;
+const NO_CAST_SHADOW_RE = /^(Glass_Windshield|Decal_|Interior_DomeLights|Cockpit_DashCluster|SteeringWheel)|AmberLight|HeadlightBulb|RedTaillight|Mat_DomeLight|Mat_DashScreen/i;
 
 /** Resolve the shuttle GLB URL relative to Vite's BASE_URL (safe for GitHub Pages subpaths). */
 export function resolveShuttleModelUrl(baseURL) {
@@ -60,7 +60,8 @@ export function resolveShuttleModelUrl(baseURL) {
 export function applyShuttleShadowFlags(root) {
   root.traverse(obj => {
     if (!obj.isMesh) return;
-    const isTransparentOrDecal = NO_CAST_SHADOW_RE.test(obj.name);
+    const tag = `${obj.name || ''} ${obj.material?.name || ''}`;
+    const isTransparentOrDecal = NO_CAST_SHADOW_RE.test(tag);
     obj.castShadow = !isTransparentOrDecal;
     obj.receiveShadow = true;
   });
@@ -143,7 +144,7 @@ export function loadShuttleTemplate({ url, baseURL, gltfLoader } = {}) {
         }
         return false;
       };
-      batchStaticGlb(scene, { pruneHidden: false, skipMesh: isDynamicChild, mergeUntexturedSolid: true, solidMode: 'coarse', prefix: 'shuttle-static-batch' });
+      batchStaticGlb(scene, { pruneHidden: false, skipMesh: isDynamicChild, mergeUntexturedSolid: true, solidMode: 'coarse', singleSolid: true, prefix: 'shuttle-static-batch' });
       for (const dynName of ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR', 'SteeringWheel_Pivot']) {
         const node = scene.getObjectByName(dynName);
         if (!node) continue;

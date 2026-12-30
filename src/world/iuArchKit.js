@@ -415,11 +415,21 @@ export function buildIUArchKit(mapData = {}, { uniforms = null, preset = {} } = 
     return mesh;
   };
 
-  makeInstanced('iu-kit-ac-units', buildACUnitGeometry(), acTransforms, { castShadow: false });
-  makeInstanced('iu-kit-water-tanks', buildWaterTankGeometry(), tankTransforms, { castShadow: true, colorByExtra: true });
-  makeInstanced('iu-kit-brise-soleil', buildBriseSoleilGeometry(), briseTransforms, { castShadow: true });
-  makeInstanced('iu-kit-entry-stairs', buildEntryStairsGeometry(), stairTransforms, { castShadow: false });
-  makeInstanced('iu-kit-rooftop-details', buildRooftopClusterGeometry(), rooftopTransforms, { castShadow: true });
+  const acMesh = makeInstanced('iu-kit-ac-units', buildACUnitGeometry(), acTransforms, { castShadow: false });
+  makeInstanced('iu-kit-water-tanks', buildWaterTankGeometry(), tankTransforms, { castShadow: false, colorByExtra: true });
+  const briseMesh = makeInstanced('iu-kit-brise-soleil', buildBriseSoleilGeometry(), briseTransforms, { castShadow: false });
+  const stairMesh = makeInstanced('iu-kit-entry-stairs', buildEntryStairsGeometry(), stairTransforms, { castShadow: false });
+  makeInstanced('iu-kit-rooftop-details', buildRooftopClusterGeometry(), rooftopTransforms, { castShadow: false });
+
+  // Precompute wall-detail positions once for cheap distance gating (hides tiny AC/louvers/stairs when far from buildings).
+  const detailCenters = [];
+  const tmpPos = new THREE.Vector3();
+  for (const list of [acTransforms, briseTransforms, stairTransforms]) {
+    for (let i = 0; i < list.length; i += 2) {
+      tmpPos.setFromMatrixPosition(list[i].matrix);
+      detailCenters.push([tmpPos.x, tmpPos.z]);
+    }
+  }
 
   // 6. Single-draw-call Bangla + English Signboard Atlas
   let signAtlasTex = null;
@@ -477,9 +487,18 @@ export function buildIUArchKit(mapData = {}, { uniforms = null, preset = {} } = 
   }
 
   let disposed = false;
+  function update(viewerPos) {
+    if (disposed || !viewerPos || !Number.isFinite(viewerPos.x) || !Number.isFinite(viewerPos.z)) return;
+    if (!detailCenters.length) return;
+    const near = detailCenters.some(([cx, cz]) => Math.hypot(viewerPos.x - cx, viewerPos.z - cz) < 130);
+    if (acMesh) acMesh.visible = near;
+    if (briseMesh) briseMesh.visible = near;
+    if (stairMesh) stairMesh.visible = near;
+  }
   return {
     group,
     meshes,
+    update,
     diagnostics: {
       drawCalls: meshes.length,
       acUnits: acTransforms.length,

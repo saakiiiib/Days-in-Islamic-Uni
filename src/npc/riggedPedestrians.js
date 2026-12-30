@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { batchStaticGlb } from '../world/batchStaticGlb.js';
 import {
   CAMPUS_STUDENT_VARIANTS,
   createCampusStudentCharacter,
@@ -292,6 +293,35 @@ export class RiggedPedestrianLod {
   createProceduralInstance(agent) {
     const outfitIndex = pickOutfitIndex(agent.id, this.instances);
     const model = createCampusStudentCharacter(outfitIndex);
+    // Collapse dozens of untextured sub-parts inside each animating pivot so a nearby student costs ~8-12 draws instead of 71.
+    const batchGeos = [];
+    const batchMats = [];
+    const groups = [];
+    const skipSet = new Set();
+    const cRig = model.userData?.campusRig;
+    for (const key of ['standingParts', 'seatedParts']) {
+      if (Array.isArray(cRig?.[key])) for (const p of cRig[key]) skipSet.add(p);
+    }
+    model.traverse((n) => { if (n.isGroup || n === model) groups.push(n); });
+    for (const grp of groups) {
+      if (grp.children.filter((c) => c.isMesh && !skipSet.has(c)).length < 2) continue;
+      const before = new Set(grp.children);
+      batchStaticGlb(grp, {
+        mergeUntexturedSolid: true,
+        solidMode: 'coarse',
+        singleSolid: true,
+        disposeReplaced: false,
+        directChildrenOnly: true,
+        skipMesh: (obj) => skipSet.has(obj),
+        prefix: 'rigged-student-batch',
+      });
+      for (const ch of grp.children) {
+        if (!before.has(ch) && ch.isMesh) {
+          if (ch.geometry) batchGeos.push(ch.geometry);
+          if (ch.material) batchMats.push(ch.material);
+        }
+      }
+    }
     model.traverse(node => {
       if (!node.isMesh) return;
       node.castShadow = this.castShadow;
@@ -309,6 +339,8 @@ export class RiggedPedestrianLod {
       id: agent.id,
       procedural: true,
       outfitIndex,
+      batchGeos,
+      batchMats,
       root,
       scene: model,
       mixer: null,
@@ -437,6 +469,8 @@ export class RiggedPedestrianLod {
     this.activeIds.delete(agentId);
 
     if (instance.procedural) {
+      for (const g of instance.batchGeos ?? []) g.dispose?.();
+      for (const m of instance.batchMats ?? []) m.dispose?.();
       disposeCampusStudent(instance.scene);
     } else {
       for (const action of Object.values(instance.actions)) {

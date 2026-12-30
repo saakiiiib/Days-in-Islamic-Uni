@@ -58,11 +58,20 @@ function builder() {
   };
 }
 
+let sharedVanMaterial = null;
+function getSharedVanMaterial() {
+  if (!sharedVanMaterial) {
+    sharedVanMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.77, metalness: 0.14, side: THREE.DoubleSide });
+    sharedVanMaterial.name = 'electric-van-shared-vcol';
+  }
+  return sharedVanMaterial;
+}
+
 export function createElectricVanModel({ livery = {} } = {}) {
   const railBase = livery.primary ? C.folkRed : C.folkRed;
   const trim = livery.trim ?? C.folkYellow;
   const accent = livery.accent ?? C.folkGreen;
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.77, metalness: 0.14, side: THREE.DoubleSide });
+  const material = getSharedVanMaterial();
   const box = new THREE.BoxGeometry(1, 1, 1);
   const tube = new THREE.CylinderGeometry(1, 1, 1, 8);
   const wheelTire = new THREE.TorusGeometry(0.365, 0.035, 8, 28);
@@ -170,6 +179,7 @@ export function createElectricVanModel({ livery = {} } = {}) {
       rod(details, C.steel, [0, 0, 0], [0, Math.cos(angle) * 0.315, Math.sin(angle) * 0.315], 0.005);
     }
     wheel.add(details.mesh(`${name}TireRimAndSpokes`, material));
+    wheel.children[0].userData.isVanWheel = true;
     parent.add(wheel);
     return wheel;
   }
@@ -179,7 +189,7 @@ export function createElectricVanModel({ livery = {} } = {}) {
   const wheels = [frontWheel, ...rearWheels];
   const dispose = () => {
     group.traverse(object => { if (object.isMesh) object.geometry.dispose(); });
-    material.dispose();
+    // Shared material stays alive across all fleet vans.
   };
   for (const geometry of [box, tube, wheelTire, wheelRim, wheelHub]) geometry.dispose();
   return { group, body, steering, wheels, frontWheel, rearWheels, dispose };

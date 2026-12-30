@@ -2,19 +2,25 @@ import * as THREE from 'three';
 import { createHujurCharacter, createNiqabCharacter, animateCharacterWalk, moveCampusNPCTo, disposeCampusCharacter } from '../player/campusCharacters.js';
 import { batchStaticGlb } from './batchStaticGlb.js';
 
-const SIDE_CHAR_SHOW_DIST = 115;
-const SIDE_CHAR_HIDE_DIST = 128;
+const SIDE_CHAR_SHOW_DIST = 80;
+const SIDE_CHAR_HIDE_DIST = 92;
+const SIDE_CHAR_SHADOW_DIST = 45;
 
 function batchCharacterPivots(model) {
   const ownedGeos = [];
   const ownedMats = [];
   const groups = [];
+  const skipSet = new Set();
+  const rig = model.userData?.campusRig;
+  for (const key of ['standingParts', 'seatedParts']) {
+    if (Array.isArray(rig?.[key])) for (const p of rig[key]) skipSet.add(p);
+  }
   model.traverse((node) => {
     if (node.isGroup || node === model) groups.push(node);
   });
   for (const grp of groups) {
-    const hasDirectMeshes = grp.children.filter((c) => c.isMesh).length >= 2;
-    if (!hasDirectMeshes) continue;
+    const directMeshes = grp.children.filter((c) => c.isMesh && !skipSet.has(c));
+    if (directMeshes.length < 2) continue;
     const before = new Set(grp.children);
     batchStaticGlb(grp, {
       mergeUntexturedSolid: true,
@@ -22,6 +28,7 @@ function batchCharacterPivots(model) {
       singleSolid: true,
       disposeReplaced: false,
       directChildrenOnly: true,
+      skipMesh: (obj) => skipSet.has(obj),
       prefix: 'side-char-batch',
     });
     for (const child of grp.children) {
@@ -31,7 +38,23 @@ function batchCharacterPivots(model) {
       }
     }
   }
-  return { ownedGeos, ownedMats };
+  // Disable shadows on tiny facial/accessory sub-parts and record larger shadow casters for distance gating.
+  const shadowMeshes = [];
+  const tmpBox = new THREE.Box3();
+  const tmpSize = new THREE.Vector3();
+  model.updateMatrixWorld(true);
+  model.traverse((obj) => {
+    if (!obj.isMesh || !obj.castShadow) return;
+    tmpBox.setFromObject(obj);
+    tmpBox.getSize(tmpSize);
+    const maxDim = Math.max(tmpSize.x, tmpSize.y, tmpSize.z);
+    if (maxDim < 0.16) {
+      obj.castShadow = false;
+    } else {
+      shadowMeshes.push(obj);
+    }
+  });
+  return { ownedGeos, ownedMats, shadowMeshes };
 }
 
 /**
@@ -167,6 +190,11 @@ export class CampusSideCharacters {
         const d = Math.hypot(char.model.position.x - viewerPosition.x, char.model.position.z - viewerPosition.z);
         if (char.model.visible && d > SIDE_CHAR_HIDE_DIST) char.model.visible = false;
         else if (!char.model.visible && d < SIDE_CHAR_SHOW_DIST) char.model.visible = true;
+        const castNow = char.model.visible && d < SIDE_CHAR_SHADOW_DIST;
+        if (char._shadowActive !== castNow) {
+          char._shadowActive = castNow;
+          for (const sm of char.batched?.shadowMeshes ?? []) sm.castShadow = castNow;
+        }
       } else {
         char.model.visible = true;
       }

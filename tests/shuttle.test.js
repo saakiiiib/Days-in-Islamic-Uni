@@ -138,6 +138,8 @@ test('real electric_campus_shuttle.glb parses all rigged nodes, shadows, seats, 
     } else if (obj.name.startsWith('Decal_')) {
       decalCount++;
       assert.equal(obj.castShadow, false, `${obj.name} must not cast shadows`);
+    } else if (/^(Interior_DomeLights|Cockpit_DashCluster|SteeringWheel)|AmberLight|HeadlightBulb|RedTaillight/i.test(`${obj.name} ${obj.material?.name || ''}`)) {
+      assert.equal(obj.castShadow, false, `${obj.name} interior/emissive detail must not cast shadows`);
     } else {
       opaqueCount++;
       assert.equal(obj.castShadow, true, `${obj.name} should cast shadows`);
@@ -145,7 +147,7 @@ test('real electric_campus_shuttle.glb parses all rigged nodes, shadows, seats, 
   });
   assert.ok(glassCount >= 1, 'Expected Glass_Windshield mesh');
   assert.ok(decalCount >= 1, 'Expected Decal_* meshes');
-  assert.ok(opaqueCount >= 10, 'Expected opaque body meshes');
+  assert.ok(opaqueCount >= 5, 'Expected opaque body + 4 wheel shadow-casting meshes');
 
   // Clones share geometries and materials before damage tinting
   const meshesA = [];

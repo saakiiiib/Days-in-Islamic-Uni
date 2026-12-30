@@ -164,7 +164,7 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
   const waterReflector = overhaulTextures.active
     ? createWaterPlanarReflector({
         waterY: 0.021,
-        maxDistance: 260,
+        maxDistance: 100,
         waterBoxes,
         scale: qualityPreset.waterReflectScale,
         interval: qualityPreset.waterReflectInterval,
@@ -470,6 +470,24 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
   debugLines((mapData.buildings ?? []).flatMap(b => b.polygons.flatMap(p => p)), .17, materials.debugBuilding);
   group.add(footprintDebug);
   group.updateMatrixWorld(true); collisionGroup.updateMatrixWorld(true);
+  // Precompute Box3 center/radius once for distance culling of every landmark (none expose diagnostics.bounds).
+  const tmpCullBox = new THREE.Box3();
+  const tmpCullCenter = new THREE.Vector3();
+  const tmpCullSize = new THREE.Vector3();
+  const computeCullBounds = (obj) => {
+    if (!obj) return null;
+    tmpCullBox.setFromObject(obj);
+    if (tmpCullBox.isEmpty()) return null;
+    tmpCullBox.getCenter(tmpCullCenter);
+    tmpCullBox.getSize(tmpCullSize);
+    return { cx: tmpCullCenter.x, cz: tmpCullCenter.z, radius: Math.hypot(tmpCullSize.x, tmpCullSize.z) * 0.5 };
+  };
+  const landmarkCullEntries = landmarkModels
+    .filter((model) => model && model !== monumentsPlaza && model !== pondGhat && model.group)
+    .map((model) => ({ model, bounds: computeCullBounds(model.group) }));
+  const ghatCullBounds = computeCullBounds(pondGhat?.group)
+    ?? (pondGhat?.diagnostics?.anchor ? { cx: pondGhat.diagnostics.anchor[0], cz: pondGhat.diagnostics.anchor[1], radius: 12 } : null);
+  const mirCullBounds = computeCullBounds(mirMosharraf?.group);
   onProgress('Campus geometry ready');
   let elapsed = 0, disposed = false;
   let currentQuality = qualityPreset;
@@ -507,32 +525,39 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
       overhaulUniforms.uTime.value = elapsed;
       waterEnhancer.update(dt);
       livingCampus?.update?.(viewerPos, { playerPos, agents });
+      iuArchKit?.update?.(viewerPos);
       for (const model of landmarkModels) model.update?.(dt, viewerPos);
       if (viewerPos && Number.isFinite(viewerPos.x) && Number.isFinite(viewerPos.z)) {
         // Cull distant lakeside reed/lotus details (> 260 m from IU Lake) and far residential/pond props
         const lakeDist = Math.hypot(viewerPos.x + 337, viewerPos.z + 222);
         if (waterDetails?.group) waterDetails.group.visible = lakeDist < 260;
-        const ghatPos = pondGhat?.diagnostics?.center;
-        if (pondGhat?.group && ghatPos) {
-          pondGhat.group.visible = Math.hypot(viewerPos.x - ghatPos[0], viewerPos.z - ghatPos[1]) < 240;
+        if (pondGhat?.group && ghatCullBounds) {
+          const gd = Math.hypot(viewerPos.x - ghatCullBounds.cx, viewerPos.z - ghatCullBounds.cz);
+          if (pondGhat.group.visible && gd > 240) pondGhat.group.visible = false;
+          else if (!pondGhat.group.visible && gd < 210) pondGhat.group.visible = true;
         }
         if (sportsFields?.group && sportsFields.fieldCenters?.length) {
-          sportsFields.group.visible = sportsFields.fieldCenters.some(([fx, fz]) => Math.hypot(viewerPos.x - fx, viewerPos.z - fz) < 420);
+          sportsFields.group.visible = sportsFields.fieldCenters.some(([fx, fz]) => Math.hypot(viewerPos.x - fx, viewerPos.z - fz) < 170);
         }
-        if (mirMosharraf?.group && mirMosharraf.diagnostics?.center) {
-          const [mx, mz] = mirMosharraf.diagnostics.center;
-          mirMosharraf.group.visible = Math.hypot(viewerPos.x - mx, viewerPos.z - mz) < 380;
+        if (mirMosharraf?.group && mirCullBounds) {
+          const md = Math.hypot(viewerPos.x - mirCullBounds.cx, viewerPos.z - mirCullBounds.cz);
+          if (mirMosharraf.group.visible && md > 340) mirMosharraf.group.visible = false;
+          else if (!mirMosharraf.group.visible && md < 310) mirMosharraf.group.visible = true;
         }
-        for (const model of landmarkModels) {
-          if (model === monumentsPlaza || model === pondGhat || !model?.group) continue;
-          const b = model.diagnostics?.bounds ?? model.diagnostics?.footprint;
-          const cx = b?.centerX ?? b?.x ?? model.diagnostics?.center?.[0];
-          const cz = b?.centerZ ?? b?.z ?? model.diagnostics?.center?.[1];
-          if (Number.isFinite(cx) && Number.isFinite(cz)) {
-            const d = Math.hypot(viewerPos.x - cx, viewerPos.z - cz);
-            if (model.group.visible && d > 360) model.group.visible = false;
-            else if (!model.group.visible && d < 330) model.group.visible = true;
+        for (const entry of landmarkCullEntries) {
+          const { model } = entry;
+          // Refresh bounds lazily if an async GLB (e.g. centralMosque) replaced the procedural group.
+          const isMosqueSwap = model.group.children.some((c) => c.name === 'central-mosque-glb-v2');
+          if (!entry.bounds || (isMosqueSwap && !entry.mosqueBoundsRefreshed)) {
+            entry.bounds = computeCullBounds(model.group);
+            if (isMosqueSwap) entry.mosqueBoundsRefreshed = true;
           }
+          if (!entry.bounds) continue;
+          const d = Math.hypot(viewerPos.x - entry.bounds.cx, viewerPos.z - entry.bounds.cz);
+          const showDist = 310 + entry.bounds.radius;
+          const hideDist = 345 + entry.bounds.radius;
+          if (model.group.visible && d > hideDist) model.group.visible = false;
+          else if (!model.group.visible && d < showDist) model.group.visible = true;
         }
       }
       // Restrained tonal movement suggests a breeze on the water, with no

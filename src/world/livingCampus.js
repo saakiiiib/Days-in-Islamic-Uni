@@ -203,7 +203,7 @@ export function buildLivingCampus(mapData = {}, { textures = null, uniforms = nu
     const bikeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.42, metalness: 0.55 });
     bikeMesh = new THREE.InstancedMesh(bikeGeo, bikeMat, bikeAnchors.length);
     bikeMesh.name = 'campus-parked-bicycles';
-    bikeMesh.castShadow = true;
+    bikeMesh.castShadow = false; // Grounded via soft contact blob shadows in campus-contact-shadows.
     bikeMesh.receiveShadow = true;
     bikeAnchors.forEach((b, i) => {
       dummy.position.set(b.x, 0, b.z);
@@ -255,7 +255,7 @@ export function buildLivingCampus(mapData = {}, { textures = null, uniforms = nu
     sitHeadMesh = new THREE.InstancedMesh(headGeo, sitMat, sitPositions.length);
     sitBodyMesh.name = 'campus-sitting-students-body';
     sitHeadMesh.name = 'campus-sitting-students-head';
-    sitBodyMesh.castShadow = sitHeadMesh.castShadow = true;
+    sitBodyMesh.castShadow = sitHeadMesh.castShadow = false; // Grounded via soft contact blob shadows.
     sitBodyMesh.receiveShadow = sitHeadMesh.receiveShadow = true;
     sitPositions.forEach((s, i) => {
       dummy.position.set(s.x, 0, s.z);
@@ -471,12 +471,18 @@ export function buildLivingCampus(mapData = {}, { textures = null, uniforms = nu
   function update(viewerPos, { playerPos = null, agents = [] } = {}) {
     if (viewerPos) {
       if (grassMesh) {
-        grassMesh.visible = true;
-        // Toggle tufts cheaply if viewer has no tufts within ~95 m
         grassMesh.visible = grassSpots.some(p => Math.hypot(p.x - viewerPos.x, p.z - viewerPos.z) < 95);
       }
       if (marigoldMesh) {
         marigoldMesh.visible = marigoldSpots.some(p => Math.hypot(p.x - viewerPos.x, p.z - viewerPos.z) < 165);
+      }
+      if (bikeMesh) {
+        bikeMesh.visible = bikeAnchors.some(p => Math.hypot(p.x - viewerPos.x, p.z - viewerPos.z) < 160);
+      }
+      if (sitBodyMesh && sitHeadMesh) {
+        const showSit = sitPositions.some(p => Math.hypot(p.x - viewerPos.x, p.z - viewerPos.z) < 140);
+        sitBodyMesh.visible = showSit;
+        sitHeadMesh.visible = showSit;
       }
     }
     if (blobMesh) {
