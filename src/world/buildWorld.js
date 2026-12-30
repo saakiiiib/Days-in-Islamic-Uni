@@ -219,8 +219,8 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
   const visualRoads = {
     asphalt: roadAppearance.asphalt,
     paths: roadAppearance.paths,
-    edges: subtract(roadAppearance.edges, forecourtCutout),
-    curbs: subtract(roadAppearance.curbs, forecourtCutout),
+    edges: subtract(roadAppearance.edges, forecourtCutout, highwayMarkingCutout),
+    curbs: subtract(roadAppearance.curbs, forecourtCutout, highwayMarkingCutout),
     markings: subtract(roadAppearance.markings, highwayMarkingCutout),
   };
   for (const [key, level, color] of [['asphalt', ROAD_LEVELS.asphalt, 0x343e43], ['paths', ROAD_LEVELS.path, 0xd2c29c], ['edges', ROAD_LEVELS.edge, 0xbac2ad], ['markings', ROAD_LEVELS.marking, 0xeae4b6]]) {

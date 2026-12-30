@@ -5,17 +5,26 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
  * Satellite-measured Main Gate streetscape (gate-local coordinates:
  * origin (304.91, -64.49), yaw 1.8850, +lx NNW along boundary, +lz ENE toward highway).
  *
- * Phase 3a:
+ * Phase 3a + 3b:
  * - Continuous pale dusty/concrete forecourt plaza (eliminates artificial triangular
  *   median & split Y-forks visually while leaving map.roads nav/collision intact).
  * - Widened Kushtia-Jhenaidah Highway N704 (10.6 m wide, +/-300 m context with +/-150 m
  *   detailed asphalt, worn dusty shoulders, and faded dashed centerline along exact
  *   OSM way/276712534 polyline, including the -1.4 deg pass and -5.5 deg north bend).
- * - Northern wall connector closing the rotated Wall_R_Pier_6 (26.26, 12.14) to (35.0, 12.14).
+ * - Northern wall connector closing rotated Wall_R_Pier_6 (26.26, 12.14) -> (35.0, 12.14).
  * - Enlarged Krishnachura brick/concrete outer curb collar around OSM 1317423293 (-2.19, 21.23).
- * - Low flush plaza edge curbs & sagging catenary wires linking relocated poles (lz = 32.5).
+ * - Sagging catenary overhead wires linking relocated poles (lz = 32.5).
+ * - Opposite-side low-rise Bangladeshi shop row (lz ~47..60, lx -100..+100), reusing all
+ *   7 untrimmed OSM building polygons read-only (trimmedMap.buildings.length stays 57).
+ * - White-roofed elongated stall at (5.3, 18.1), 7.0 x 2.6 m (3.7,15.0 -> 7.0,21.2).
+ * - Southern vendor pad & tea/snack stalls (2021 aerial commons photo).
+ * - Illustrative roadside CNG auto-rickshaws, cycle-rickshaws, motorcycles & waiting bay
+ *   near (19.3, 31.8) & (33.5, 30.2), clear of widened highway & gate opening.
+ * - Flush roadside drains/grates/culverts, benches, bins, bollards, bicycle rack.
+ * - Shared 1024x512 Bengali/English signage atlas (northern wall billboard, OSM shop
+ *   "ই বি স্ন্যাক্ স", opposite shop fascias, directional board, stall sign).
  *
- * Cost (Phase 3a): 5 batched draw calls total (plaza, highway, shoulders, markings, solid).
+ * Total cost: EXACTLY 5 batched draw calls (plaza, highway, shoulders+markings, solid, signs).
  */
 
 export const GATE_HIGHWAY_WIDTH = 10.6;
@@ -60,6 +69,9 @@ export const GATE_FORECOURT_CUTOUT_LOCAL = Object.freeze([
 
 export const GATE_ISLAND_CENTER = Object.freeze({ lx: -2.19, lz: 21.23, radius: 3.75 });
 export const GATE_WALL_CONNECTOR = Object.freeze({ x0: 26.26, z0: 12.14, x1: 35.0, z1: 12.14 });
+export const GATE_WHITE_STALL = Object.freeze({
+  cx: 5.35, cz: 18.1, length: 7.0, width: 2.6, yaw: -Math.atan2(3.3, 6.2),
+});
 export const GATE_HIGHWAY_POLES = Object.freeze([
   [-60.0, 34.2],
   [-29.0, 32.5],
@@ -67,6 +79,17 @@ export const GATE_HIGHWAY_POLES = Object.freeze([
   [16.5, 32.5],
   [30.0, 32.5],
   [60.0, 29.6],
+]);
+
+// 7 untrimmed OSM building polygons across the highway (read-only reference from public/data/map.osm).
+export const GATE_OPPOSITE_OSM_BUILDINGS = Object.freeze([
+  { id: '929202902', h: 5.8, wall: 0xd9cfc0, roof: 0x625a52, pts: [[128.5, 52.95], [124.04, 63.34], [116.67, 60.17], [121.14, 49.78]] },
+  { id: '930108552', h: 7.2, wall: 0xc9b9a3, roof: 0x5c6368, pts: [[124.49, 74.31], [102.1, 63.58], [94.45, 81.79], [114.6, 94.09]] },
+  { id: '930108553', h: 7.8, wall: 0xd6d1c4, roof: 0x5a5f64, pts: [[55.55, 81.22], [40.34, 105.02], [19.17, 92.39], [28.67, 70.19]] },
+  { id: '930108554', h: 6.4, wall: 0xcfc4b0, roof: 0x6a554c, pts: [[73.17, 55.33], [56.87, 71.88], [44.87, 62.8], [55.82, 46.82]] },
+  { id: '951295074', h: 4.5, wall: 0xd2c4af, roof: 0x6a6e73, pts: [[-125.46, 80.91], [-128.67, 85.85], [-132.7, 83.21], [-130.51, 79.85], [-132.15, 78.78], [-131.13, 77.22]] },
+  { id: '951295077', h: 5.2, wall: 0xc8bfa8, roof: 0x5f544e, pts: [[-85.01, 62.97], [-89.56, 68.57], [-96.08, 63.27], [-91.53, 57.67]] },
+  { id: '951295080', h: 5.0, wall: 0xd4cbc0, roof: 0x61676d, pts: [[-119.19, 82.63], [-124.88, 78.78], [-119.59, 70.93], [-113.9, 74.78]] },
 ]);
 
 export function sampleHighwayCenterLz(lx) {
@@ -82,6 +105,12 @@ export function sampleHighwayCenterLz(lx) {
     }
   }
   return 38.99;
+}
+
+export function sampleHighwayTangentAngle(lx) {
+  const z0 = sampleHighwayCenterLz(lx - 1.5);
+  const z1 = sampleHighwayCenterLz(lx + 1.5);
+  return Math.atan2(z1 - z0, 3.0);
 }
 
 function createRng(seed) {
@@ -110,11 +139,11 @@ function makeCanvas(w, h) {
 function createStreetscapeTextures(size = 512) {
   const rng = createRng(20260415);
   const created = [];
-  const finish = (canvas, repeatX = 1, repeatY = 1) => {
+  const finish = (canvas, repeatX = 1, repeatY = 1, clamp = false) => {
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
+    tex.wrapS = clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
+    tex.wrapT = clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
     tex.repeat.set(repeatX, repeatY);
     tex.anisotropy = size >= 512 ? 8 : 2;
     tex.needsUpdate = true;
@@ -129,21 +158,17 @@ function createStreetscapeTextures(size = 512) {
     const { canvas, ctx } = plazaSurf;
     ctx.fillStyle = '#c8bca6';
     ctx.fillRect(0, 0, size, size);
-    // Broad worn sandy patches & subtle dust drift
     for (let i = 0; i < 65; i++) {
       const px = rng() * size;
       const py = rng() * size;
       const rad = size * (0.06 + rng() * 0.14);
       const g = ctx.createRadialGradient(px, py, 2, px, py, rad);
-      const warm = rng() < 0.55;
-      g.addColorStop(0, warm ? 'rgba(176, 154, 128, 0.24)' : 'rgba(218, 210, 194, 0.22)');
+      g.addColorStop(0, rng() < 0.55 ? 'rgba(176, 154, 128, 0.24)' : 'rgba(218, 210, 194, 0.22)');
       g.addColorStop(1, 'rgba(180, 165, 142, 0.0)');
       ctx.fillStyle = g;
       ctx.fillRect(px - rad, py - rad, rad * 2, rad * 2);
     }
-    // Fine compacted aggregate grit
-    const specks = Math.round(size * 7);
-    for (let i = 0; i < specks; i++) {
+    for (let i = 0; i < Math.round(size * 7); i++) {
       const v = Math.floor(145 + rng() * 75);
       ctx.fillStyle = `rgba(${v},${v - 10},${v - 26},0.16)`;
       ctx.fillRect(rng() * size, rng() * size, 2, 2);
@@ -158,7 +183,6 @@ function createStreetscapeTextures(size = 512) {
     const { canvas, ctx } = hwySurf;
     ctx.fillStyle = '#474a4d';
     ctx.fillRect(0, 0, size, size);
-    // Darker polished wheel tracks across both lanes
     for (const frac of [0.22, 0.36, 0.64, 0.78]) {
       const y = frac * size;
       const band = ctx.createLinearGradient(0, y - size * 0.055, 0, y + size * 0.055);
@@ -168,7 +192,6 @@ function createStreetscapeTextures(size = 512) {
       ctx.fillStyle = band;
       ctx.fillRect(0, y - size * 0.055, size, size * 0.11);
     }
-    // Subtle dusty shoulder edges at v=0 & v=1
     for (const top of [true, false]) {
       const g = ctx.createLinearGradient(0, top ? 0 : size, 0, top ? size * 0.11 : size * 0.89);
       g.addColorStop(0, 'rgba(138, 126, 108, 0.55)');
@@ -176,8 +199,7 @@ function createStreetscapeTextures(size = 512) {
       ctx.fillStyle = g;
       ctx.fillRect(0, top ? 0 : size * 0.89, size, size * 0.11);
     }
-    const specks = Math.round(size * 9);
-    for (let i = 0; i < specks; i++) {
+    for (let i = 0; i < Math.round(size * 9); i++) {
       const v = Math.floor(48 + rng() * 68);
       ctx.fillStyle = `rgba(${v},${v},${v},0.22)`;
       ctx.fillRect(rng() * size, rng() * size, 2, 2);
@@ -185,9 +207,49 @@ function createStreetscapeTextures(size = 512) {
     hwyMap = finish(canvas, 1, 1);
   }
 
+  // Shared 1024x512 Bengali/English streetscape signage atlas (1 draw call for all signs!)
+  const sw = size >= 512 ? 1024 : 512;
+  const sh = size >= 512 ? 512 : 256;
+  const signSurf = makeCanvas(sw, sh);
+  let signMap = null;
+  if (signSurf) {
+    const { canvas, ctx } = signSurf;
+    ctx.fillStyle = '#f2efe6';
+    ctx.fillRect(0, 0, sw, sh);
+    const drawCell = (col, row, bg, border, line1, c1, line2, c2) => {
+      const cw = sw / 2;
+      const ch = sh / 2;
+      const x = col * cw;
+      const y = row * ch;
+      ctx.fillStyle = bg;
+      ctx.fillRect(x, y, cw, ch);
+      ctx.strokeStyle = border;
+      ctx.lineWidth = Math.max(4, Math.round(sw * 0.008));
+      ctx.strokeRect(x + 8, y + 8, cw - 16, ch - 16);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = c1;
+      ctx.font = `bold ${Math.round(ch * 0.24)}px "Noto Sans Bengali", "Hind Siliguri", sans-serif`;
+      ctx.fillText(line1, x + cw * 0.5, y + ch * 0.40, cw - 40);
+      ctx.fillStyle = c2;
+      ctx.font = `bold ${Math.round(ch * 0.14)}px sans-serif`;
+      ctx.fillText(line2, x + cw * 0.5, y + ch * 0.72, cw - 40);
+    };
+    // Cell (0,0): Northern wall welcome billboard (matches 2021 aerial)
+    drawCell(0, 0, '#f4f2eb', '#0f4c2b', 'ইসলামী বিশ্ববিদ্যালয়', '#0f4c2b', 'KUSHTIA · WELCOME TO IU', '#7c241d');
+    // Cell (1,0): Real OSM shop node 5166876831 "ই বি স্ন্যাক্ স"
+    drawCell(1, 0, '#1e4b3c', '#e8c45c', 'ই বি স্ন্যাক্ স', '#fff4cc', 'EB SNACKS · TEA & FAST FOOD', '#e5cf8b');
+    // Cell (0,1): Tea/Store shop fascia
+    drawCell(0, 1, '#7c241d', '#f0d788', 'মদিনা টি স্টল', '#fff3cf', 'MADINA TEA & BHAI BHAI STORE', '#f0d788');
+    // Cell (1,1): Highway directional sign
+    drawCell(1, 1, '#0e4d2d', '#f2f4f0', '← কুষ্টিয়া   |   ঝিনাইদহ →', '#ffffff', '↑ ISLAMIC UNIVERSITY · N704', '#d8f0dc');
+    signMap = finish(canvas, 1, 1, true);
+  }
+
   return {
     plazaMap,
     hwyMap,
+    signMap,
     dispose() {
       for (const tex of created) {
         tex.dispose?.();
@@ -198,12 +260,11 @@ function createStreetscapeTextures(size = 512) {
   };
 }
 
-function buildRibbonGeometry(points, halfWidth, y, { uScale = 12, taperEnds = false, widthAt = null } = {}) {
+function buildRibbonGeometry(points, halfWidth, y, { uScale = 12 } = {}) {
   const pos = [];
   const uvs = [];
   const norm = [];
   let accDist = 0;
-
   const frames = [];
   for (let i = 0; i < points.length; i++) {
     const prev = points[Math.max(0, i - 1)];
@@ -212,26 +273,18 @@ function buildRibbonGeometry(points, halfWidth, y, { uScale = 12, taperEnds = fa
     let dz = next[1] - prev[1];
     const len = Math.hypot(dx, dz) || 1;
     dx /= len; dz /= len;
-    const nx = -dz;
-    const nz = dx;
     if (i > 0) accDist += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
-    const hw = widthAt ? widthAt(points[i][0], i) : halfWidth;
-    frames.push({ x: points[i][0], z: points[i][1], nx, nz, hw, dist: accDist });
+    frames.push({ x: points[i][0], z: points[i][1], nx: -dz, nz: dx, hw: halfWidth, dist: accDist });
   }
-
   for (let i = 1; i < frames.length; i++) {
     const a = frames[i - 1];
     const b = frames[i];
-    const aw = taperEnds && i === 1 ? a.hw * 0.92 : a.hw;
-    const bw = taperEnds && i === frames.length - 1 ? b.hw * 0.92 : b.hw;
-    const alx = a.x + a.nx * aw, alz = a.z + a.nz * aw;
-    const arx = a.x - a.nx * aw, arz = a.z - a.nz * aw;
-    const blx = b.x + b.nx * bw, blz = b.z + b.nz * bw;
-    const brx = b.x - b.nx * bw, brz = b.z - b.nz * bw;
+    const alx = a.x + a.nx * a.hw, alz = a.z + a.nz * a.hw;
+    const arx = a.x - a.nx * a.hw, arz = a.z - a.nz * a.hw;
+    const blx = b.x + b.nx * b.hw, blz = b.z + b.nz * b.hw;
+    const brx = b.x - b.nx * b.hw, brz = b.z - b.nz * b.hw;
     const ua = a.dist / uScale;
     const ub = b.dist / uScale;
-
-    // Counter-clockwise viewed from +Y so FrontSide faces upward (+Y normal).
     pos.push(alx, y, alz, brx, y, brz, arx, y, arz);
     pos.push(alx, y, alz, blx, y, blz, brx, y, brz);
     uvs.push(ua, 0, ub, 1, ua, 1);
@@ -249,7 +302,6 @@ function buildRibbonGeometry(points, halfWidth, y, { uScale = 12, taperEnds = fa
 function buildForecourtPolygonGeometry(poly, y) {
   const shape = new THREE.Shape();
   poly.forEach(([lx, lz], i) => {
-    // ShapeGeometry lies in XY; rotateX(-PI/2) maps (x, y) -> (x, 0, -y), so pass -lz.
     if (i === 0) shape.moveTo(lx, -lz);
     else shape.lineTo(lx, -lz);
   });
@@ -289,16 +341,23 @@ function prepColorPart(geo, hex) {
   return g;
 }
 
-function buildHighwayMarkingsGeometry(y) {
+function buildShouldersAndMarkingsGeometry() {
   const parts = [];
-  const dashLen = 3.2;
-  const gapLen = 5.8;
-  const step = dashLen + gapLen;
-  const halfW = 0.085;
-  for (let lx = -148; lx <= 146; lx += step) {
+  const halfW = GATE_HIGHWAY_WIDTH * 0.5;
+  // Dusty sandy shoulders
+  const farPts = GATE_HIGHWAY_POLYLINE.map(([lx, lz]) => [lx, lz + halfW + 1.0]);
+  parts.push(prepColorPart(buildRibbonGeometry(farPts, 1.25, GATE_SHOULDER_Y, { uScale: 10 }), 0xa89b84));
+  const southPts = GATE_HIGHWAY_POLYLINE.filter(([lx]) => lx <= -26).concat([[-26.5, sampleHighwayCenterLz(-26.5)]]);
+  parts.push(prepColorPart(buildRibbonGeometry(southPts.map(([lx, lz]) => [lx, lz - halfW - 0.95]), 1.15, GATE_SHOULDER_Y, { uScale: 10 }), 0xa89b84));
+  const northPts = [[36.0, sampleHighwayCenterLz(36.0)]].concat(GATE_HIGHWAY_POLYLINE.filter(([lx]) => lx >= 36));
+  parts.push(prepColorPart(buildRibbonGeometry(northPts.map(([lx, lz]) => [lx, lz - halfW - 0.95]), 1.15, GATE_SHOULDER_Y, { uScale: 10 }), 0xa89b84));
+
+  // Dashed highway centerline & near-edge dashes
+  const y = GATE_MARKING_Y;
+  const halfDash = 0.085;
+  for (let lx = -148; lx <= 146; lx += 9.0) {
     const x0 = lx;
-    const x1 = Math.min(149, lx + dashLen);
-    // Leave subtle clear junction fade right across the forecourt mouth (optional: thin faded line continues on highway)
+    const x1 = Math.min(149, lx + 3.2);
     const z0 = sampleHighwayCenterLz(x0);
     const z1 = sampleHighwayCenterLz(x1);
     const dx = x1 - x0;
@@ -308,23 +367,22 @@ function buildHighwayMarkingsGeometry(y) {
     const nz = dx / len;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute([
-      x0 + nx * halfW, y, z0 + nz * halfW,
-      x1 - nx * halfW, y, z1 - nz * halfW,
-      x0 - nx * halfW, y, z0 - nz * halfW,
-      x0 + nx * halfW, y, z0 + nz * halfW,
-      x1 + nx * halfW, y, z1 + nz * halfW,
-      x1 - nx * halfW, y, z1 - nz * halfW,
+      x0 + nx * halfDash, y, z0 + nz * halfDash,
+      x1 - nx * halfDash, y, z1 - nz * halfDash,
+      x0 - nx * halfDash, y, z0 - nz * halfDash,
+      x0 + nx * halfDash, y, z0 + nz * halfDash,
+      x1 + nx * halfDash, y, z1 + nz * halfDash,
+      x1 - nx * halfDash, y, z1 - nz * halfDash,
     ], 3));
     g.computeVertexNormals();
     parts.push(prepColorPart(g, 0xe8e2d0));
   }
-  // Subtle broken highway near-edge lines outside the forecourt opening
   for (const [startX, endX] of [[-148, -28], [36, 146]]) {
     for (let lx = startX; lx < endX; lx += 8.0) {
       const x0 = lx;
       const x1 = Math.min(endX, lx + 4.5);
-      const z0 = sampleHighwayCenterLz(x0) - (GATE_HIGHWAY_WIDTH * 0.5 - 0.35);
-      const z1 = sampleHighwayCenterLz(x1) - (GATE_HIGHWAY_WIDTH * 0.5 - 0.35);
+      const z0 = sampleHighwayCenterLz(x0) - (halfW - 0.35);
+      const z1 = sampleHighwayCenterLz(x1) - (halfW - 0.35);
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute([
         x0, y, z0 + 0.06, x1, y, z1 - 0.06, x0, y, z0 - 0.06,
@@ -340,110 +398,309 @@ function buildHighwayMarkingsGeometry(y) {
   return merged;
 }
 
-function buildShouldersGeometry(y) {
-  const parts = [];
-  const halfW = GATE_HIGHWAY_WIDTH * 0.5;
-  // Far-side continuous dusty shoulder (lx -295..+295)
-  const farPts = GATE_HIGHWAY_POLYLINE.map(([lx, lz]) => [lx, lz + halfW + 1.0]);
-  parts.push(prepColorPart(buildRibbonGeometry(farPts, 1.25, y, { uScale: 10 }), 0xa89b84));
-  // Near-side dusty shoulder outside the Main Gate forecourt opening
-  const southPts = GATE_HIGHWAY_POLYLINE.filter(([lx]) => lx <= -26).concat([[-26.5, sampleHighwayCenterLz(-26.5)]]);
-  parts.push(prepColorPart(buildRibbonGeometry(southPts.map(([lx, lz]) => [lx, lz - halfW - 0.95]), 1.15, y, { uScale: 10 }), 0xa89b84));
-  const northPts = [[36.0, sampleHighwayCenterLz(36.0)]].concat(GATE_HIGHWAY_POLYLINE.filter(([lx]) => lx >= 36));
-  parts.push(prepColorPart(buildRibbonGeometry(northPts.map(([lx, lz]) => [lx, lz - halfW - 0.95]), 1.15, y, { uScale: 10 }), 0xa89b84));
-  const merged = mergeGeometries(parts, false);
-  parts.forEach((p) => p.dispose());
-  merged.computeBoundingSphere();
-  return merged;
-}
-
-function pushCatenaryWire(parts, a, b, sag = 0.35, radius = 0.018, segs = 12, hex = 0x202326) {
+function pushCatenaryWire(parts, a, b, sag = 0.35, radius = 0.018, segs = 10, hex = 0x202326) {
   const curvePts = [];
   for (let i = 0; i <= segs; i++) {
     const t = i / segs;
-    const x = a[0] + (b[0] - a[0]) * t;
-    const z = a[2] + (b[2] - a[2]) * t;
-    const baseY = a[1] + (b[1] - a[1]) * t;
-    const y = baseY - 4 * sag * t * (1 - t);
-    curvePts.push(new THREE.Vector3(x, y, z));
+    curvePts.push(new THREE.Vector3(
+      a[0] + (b[0] - a[0]) * t,
+      a[1] + (b[1] - a[1]) * t - 4 * sag * t * (1 - t),
+      a[2] + (b[2] - a[2]) * t,
+    ));
   }
-  const curve = new THREE.CatmullRomCurve3(curvePts);
-  const tube = new THREE.TubeGeometry(curve, segs, radius, 4, false);
-  parts.push(prepColorPart(tube, hex));
+  parts.push(prepColorPart(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(curvePts), segs, radius, 4, false), hex));
+}
+
+function buildExtrudedBuildingGeo(pts, height, wallHex, roofHex) {
+  const shape = new THREE.Shape();
+  pts.forEach(([x, z], i) => {
+    if (i === 0) shape.moveTo(x, -z);
+    else shape.lineTo(x, -z);
+  });
+  shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: height, bevelEnabled: false });
+  geo.rotateX(-Math.PI / 2);
+  const non = geo.index ? geo.toNonIndexed() : geo;
+  if (non !== geo) geo.dispose();
+  non.computeVertexNormals();
+  const norm = non.getAttribute('normal');
+  const pos = non.getAttribute('position');
+  const col = new Float32Array(pos.count * 3);
+  const cW = new THREE.Color(wallHex);
+  const cR = new THREE.Color(roofHex);
+  for (let i = 0; i < pos.count; i++) {
+    const c = Math.abs(norm.getY(i)) > 0.65 ? cR : cW;
+    col[i * 3] = c.r;
+    col[i * 3 + 1] = c.g;
+    col[i * 3 + 2] = c.b;
+  }
+  if (non.getAttribute('uv')) non.deleteAttribute('uv');
+  non.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return non;
 }
 
 function buildSolidStreetscapeGeometry() {
   const parts = [];
-  const pushBox = (w, h, d, x, y, z, hex, rotY = 0) => {
+  const rng = createRng(90279311);
+  const pushBox = (w, h, d, x, y, z, hex, rotY = 0, rotX = 0) => {
     const g = new THREE.BoxGeometry(w, h, d);
+    if (rotX) g.rotateX(rotX);
     if (rotY) g.rotateY(rotY);
     g.translate(x, y, z);
     parts.push(prepColorPart(g, hex));
   };
+  const pushCyl = (rt, rb, h, segs, x, y, z, hex, rotZ = 0, rotX = 0) => {
+    const g = new THREE.CylinderGeometry(rt, rb, h, segs);
+    if (rotX) g.rotateX(rotX);
+    if (rotZ) g.rotateZ(rotZ);
+    g.translate(x, y, z);
+    parts.push(prepColorPart(g, hex));
+  };
 
-  // 1. Northern wall connector: bridges rotated Wall_R_Pier_6 (26.26, 12.14) to (35.0, 12.14)
+  // --- 1. Northern wall connector: Wall_R_Pier_6 (26.26, 12.14) -> (35.0, 12.14) ---
   const { x0, z0, x1, z1 } = GATE_WALL_CONNECTOR;
   const connLen = Math.hypot(x1 - x0, z1 - z0);
   const connCx = (x0 + x1) * 0.5;
   const connCz = (z0 + z1) * 0.5;
   const connYaw = -Math.atan2(z1 - z0, x1 - x0);
-  pushBox(connLen + 0.35, 0.32, 0.42, connCx, 0.16, connCz, 0x3b3e42, connYaw); // dark plinth
-  pushBox(connLen + 0.25, 1.02, 0.30, connCx, 0.83, connCz, 0xe8e0d0, connYaw); // cream wall panel
-  pushBox(connLen + 0.32, 0.14, 0.38, connCx, 1.40, connCz, 0xd8d0bf, connYaw); // coping
-  // Intermediate piers + black iron spear fence along connector
-  for (let i = 0; i <= 3; i++) {
+  pushBox(connLen + 0.35, 0.32, 0.42, connCx, 0.16, connCz, 0x3b3e42, connYaw);
+  pushBox(connLen + 0.25, 1.02, 0.30, connCx, 0.83, connCz, 0xe8e0d0, connYaw);
+  pushBox(connLen + 0.32, 0.14, 0.38, connCx, 1.40, connCz, 0xd8d0bf, connYaw);
+  for (let i = 1; i <= 3; i++) {
     const t = i / 3;
     const px = x0 + (x1 - x0) * t;
     const pz = z0 + (z1 - z0) * t;
-    if (i > 0) {
-      pushBox(0.46, 0.30, 0.46, px, 0.15, pz, 0x3b3e42);
-      pushBox(0.38, 2.00, 0.38, px, 1.15, pz, 0xebe4d6);
-      pushBox(0.46, 0.14, 0.46, px, 2.22, pz, 0xdfd7c6);
-    }
+    pushBox(0.46, 0.30, 0.46, px, 0.15, pz, 0x3b3e42);
+    pushBox(0.38, 2.00, 0.38, px, 1.15, pz, 0xebe4d6);
+    pushBox(0.46, 0.14, 0.46, px, 2.22, pz, 0xdfd7c6);
   }
   pushBox(connLen, 0.045, 0.045, connCx, 1.62, connCz, 0x1d2024, connYaw);
   pushBox(connLen, 0.045, 0.045, connCx, 2.12, connCz, 0x1d2024, connYaw);
   const picketCount = Math.floor(connLen / 0.28);
   for (let i = 1; i < picketCount; i++) {
     const t = i / picketCount;
-    const px = x0 + (x1 - x0) * t;
-    const pz = z0 + (z1 - z0) * t;
-    pushBox(0.03, 0.78, 0.03, px, 1.86, pz, 0x1d2024);
+    pushBox(0.03, 0.78, 0.03, x0 + (x1 - x0) * t, 1.86, z0 + (z1 - z0) * t, 0x1d2024);
   }
 
-  // 2. Low flush plaza edge curbs along outer north & south forecourt boundaries (zero entrance snagging)
+  // --- 2. Low flush plaza edge curbs & island collar ---
   pushBox(18.0, 0.11, 0.28, 35.8, 0.095, 22.0, 0xc8c0b0, -Math.PI * 0.5);
   pushBox(12.0, 0.11, 0.28, -26.8, 0.095, 16.0, 0xc8c0b0, -Math.PI * 0.5);
-
-  // 3. Raised outer concrete collar framing enlarged Krishnachura island curb (-2.19, 21.23, r=3.75)
-  const ringSegs = 28;
-  for (let i = 0; i < ringSegs; i++) {
-    const a = (i / ringSegs) * Math.PI * 2;
+  for (let i = 0; i < 28; i++) {
+    const a = (i / 28) * Math.PI * 2;
     const r = GATE_ISLAND_CENTER.radius + 0.16;
-    const x = GATE_ISLAND_CENTER.lx + Math.cos(a) * r;
-    const z = GATE_ISLAND_CENTER.lz + Math.sin(a) * r;
-    const segLen = (2 * Math.PI * r) / ringSegs + 0.04;
-    pushBox(segLen, 0.12, 0.22, x, 0.09, z, i % 2 === 0 ? 0xe5dfd1 : 0x3b3e40, -a + Math.PI * 0.5);
+    const segLen = (2 * Math.PI * r) / 28 + 0.04;
+    pushBox(segLen, 0.12, 0.22, GATE_ISLAND_CENTER.lx + Math.cos(a) * r, 0.09, GATE_ISLAND_CENTER.lz + Math.sin(a) * r, i % 2 === 0 ? 0xe5dfd1 : 0x3b3e40, -a + Math.PI * 0.5);
   }
 
-  // 4. Sagging catenary power wires linking outer relocated poles at lz ~ 32.5
-  //    (Leaves the central gate opening unobstructed so wires never slice across the Kalima!)
-  const spans = [
+  // --- 3. Sagging catenary power wires (outer pole spans; clear of Kalima) ---
+  for (const [p0, p1, sag] of [
     [[-60.0, 34.2], [-29.0, 32.5], 0.48],
     [[-29.0, 32.5], [-15.5, 32.5], 0.28],
     [[16.5, 32.5], [30.0, 32.5], 0.28],
     [[30.0, 32.5], [60.0, 29.6], 0.48],
-  ];
-  for (const [p0, p1, sag] of spans) {
+  ]) {
     for (const zOff of [-0.65, 0.0, 0.65]) {
       pushCatenaryWire(parts, [p0[0], 8.04, p0[1] + zOff], [p1[0], 8.04, p1[1] + zOff], sag, 0.020, 10, 0x1f2226);
     }
     pushCatenaryWire(parts, [p0[0], 7.18, p0[1] + 0.45], [p1[0], 7.18, p1[1] + 0.45], sag * 1.15, 0.015, 8, 0x2a2e33);
   }
 
+  // --- 4. Opposite-side 7 untrimmed OSM buildings + roadside Bangladeshi shopfront row ---
+  for (const b of GATE_OPPOSITE_OSM_BUILDINGS) {
+    parts.push(buildExtrudedBuildingGeo(b.pts, b.h, b.wall, b.roof));
+    // Parapet lip & occasional black rooftop water tank
+    const cx = b.pts.reduce((a, p) => a + p[0], 0) / b.pts.length;
+    const cz = b.pts.reduce((a, p) => a + p[1], 0) / b.pts.length;
+    pushCyl(0.58, 0.58, 1.05, 8, cx + 0.8, b.h + 0.52, cz, 0x1d2329);
+  }
+  const shopWallPalette = [0xd8ccb8, 0xc9b59c, 0xc6d1cb, 0xd4c2b8, 0xdfd8c7, 0xbec7ce];
+  const awningPalette = [0x1f5c41, 0x8b2f24, 0x2b4e70, 0x5c646a, 0x9c6e2d];
+  let cursor = -82;
+  let shopIdx = 0;
+  while (cursor < 44) {
+    const w = 7.2 + rng() * 3.8;
+    const d = 8.4 + rng() * 2.4;
+    const h = (shopIdx % 3 === 1 ? 6.4 : 4.0) + rng() * 0.7;
+    const cx = cursor + w * 0.5;
+    const czRoad = sampleHighwayCenterLz(cx);
+    const tangentYaw = -sampleHighwayTangentAngle(cx);
+    const cz = czRoad + GATE_HIGHWAY_WIDTH * 0.5 + 3.0 + d * 0.5;
+    const wallHex = shopWallPalette[shopIdx % shopWallPalette.length];
+    const awningHex = awningPalette[shopIdx % awningPalette.length];
+    // Leave small alley gaps every 4 shops for natural Bangladeshi street frontage
+    if (shopIdx % 5 === 4) {
+      cursor += 3.8;
+      shopIdx++;
+      continue;
+    }
+    pushBox(w - 0.18, h, d, cx, h * 0.5, cz, wallHex, tangentYaw);
+    // Roof parapet cap + slab overhang
+    pushBox(w + 0.15, 0.24, d + 0.25, cx, h + 0.12, cz, 0x736c62, tangentYaw);
+    // Front facing (-lz) corrugated awning + recessed steel shutter bays
+    const frontZ = cz - d * 0.5;
+    pushBox(w - 0.4, 0.12, 1.55, cx, 2.75, frontZ - 0.65, awningHex, tangentYaw, 0.18);
+    const bays = w > 9.0 ? 3 : 2;
+    for (let b = 0; b < bays; b++) {
+      const bx = cx + ((b + 0.5) / bays - 0.5) * (w - 1.4);
+      pushBox((w - 1.8) / bays - 0.35, 2.45, 0.16, bx, 1.24, frontZ - 0.04, b % 2 === 0 ? 0x454e54 : 0x5c666d, tangentYaw);
+    }
+    // Second-floor window band on taller shops + rooftop water tank
+    if (h > 5.5) {
+      pushBox(w - 1.6, 0.95, 0.14, cx, 4.7, frontZ - 0.05, 0x26343c, tangentYaw);
+      pushCyl(0.45, 0.45, 0.9, 8, cx - w * 0.22, h + 0.66, cz + 0.8, 0x1a1f24);
+    }
+    cursor += w;
+    shopIdx++;
+  }
+
+  // --- 5. White-roofed elongated stall at (5.35, 18.1), 7.0 x 2.6 m (3.7,15.0 -> 7.0,21.2) ---
+  {
+    const { cx, cz, length, width, yaw } = GATE_WHITE_STALL;
+    const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+    const localToStall = (sx, sy, sz) => [cx + sx * cosY + sz * sinY, sy, cz - sx * sinY + sz * cosY];
+    pushBox(width, 0.12, length, cx, 0.09, cz, 0x9c9282, yaw); // low base pad
+    pushBox(width + 0.42, 0.10, length + 0.45, cx, 2.68, cz, 0xf2f2ec, yaw, 0); // white flat/tin roof
+    pushBox(width * 0.65, 0.14, length + 0.42, cx, 2.78, cz, 0xe6e7e0, yaw); // raised ridge
+    pushBox(width - 0.35, 0.92, length - 1.2, cx, 0.56, cz, 0x5a4636, yaw); // wood counter
+    pushBox(width - 0.15, 0.08, length - 1.0, cx, 1.05, cz, 0xc8c0b2, yaw); // counter top
+    for (const sx of [-width * 0.44, width * 0.44]) {
+      for (const sz of [-length * 0.44, 0, length * 0.44]) {
+        const [px, py, pz] = localToStall(sx, 1.38, sz);
+        pushBox(0.09, 2.62, 0.09, px, py, pz, 0x3b444a, yaw);
+      }
+    }
+    // Side customer benches
+    for (const sz of [-1.4, 1.4]) {
+      const [bx, by, bz] = localToStall(-width * 0.72, 0.42, sz);
+      pushBox(0.42, 0.07, 1.65, bx, by, bz, 0x7b5e41, yaw);
+    }
+  }
+
+  // --- 6. Southern vendor pad & tea/snack stalls (2021 aerial photo; illustrative) ---
+  pushBox(9.0, 0.12, 13.0, -20.8, 0.09, 22.5, 0xb8a894);
+  for (const [sx, sz, col, yaw] of [
+    [-22.2, 18.8, 0x1d5d3f, 0.08],
+    [-21.8, 25.0, 0x8e2e25, -0.04],
+  ]) {
+    pushBox(2.4, 0.95, 3.6, sx, 0.58, sz, 0x6c5844, yaw);
+    pushBox(3.0, 0.12, 4.2, sx + 0.15, 2.45, sz, col, yaw);
+    for (const dx of [-1.1, 1.1]) for (const dz of [-1.7, 1.7]) {
+      pushBox(0.08, 2.38, 0.08, sx + dx, 1.25, sz + dz, 0x393e42);
+    }
+  }
+  // Colorful street-vendor umbrella (2021 aerial south side!)
+  pushCyl(0.04, 0.04, 2.35, 6, -17.8, 1.25, 24.5, 0x383d40);
+  pushCyl(0.05, 1.65, 0.55, 8, -17.8, 2.42, 24.5, 0xd8432e);
+  pushBox(1.2, 0.42, 0.65, -17.8, 0.32, 24.5, 0x70573d);
+
+  // --- 7. Illustrative rickshaw / CNG auto-rickshaw / motorcycle bay (clear of traffic) ---
+  const addCng = (x, z, yaw) => {
+    const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+    const p = (lx, ly, lz) => [x + lx * cosY + lz * sinY, ly, z - lx * sinY + lz * cosY];
+    pushBox(1.25, 0.62, 2.35, ...p(0, 0.55, 0), 0x166b3a, yaw); // green lower body
+    pushBox(1.20, 0.58, 1.95, ...p(0, 1.15, 0.12), 0x1c7843, yaw); // canopy side
+    pushBox(1.26, 0.12, 2.20, ...p(0, 1.56, 0.04), 0x1f2428, yaw); // black roof
+    pushBox(1.12, 0.36, 0.08, ...p(0, 1.12, -0.96), 0x8fb4c9, yaw); // windshield
+    pushBox(1.28, 0.08, 2.38, ...p(0, 0.68, 0), 0xe8c436, yaw); // yellow trim stripe
+    for (const [wx, wz] of [[0, -0.92], [-0.58, 0.78], [0.58, 0.78]]) {
+      pushCyl(0.24, 0.24, 0.14, 8, ...p(wx, 0.26, wz), 0x1b1d20, Math.PI / 2);
+    }
+  };
+  const addRickshaw = (x, z, yaw, hoodHex) => {
+    const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+    const p = (lx, ly, lz) => [x + lx * cosY + lz * sinY, ly, z - lx * sinY + lz * cosY];
+    pushBox(0.95, 0.45, 1.15, ...p(0, 0.68, 0.35), 0x3b3532, yaw); // passenger deck
+    pushBox(1.02, 0.72, 0.85, ...p(0, 1.32, 0.48), hoodHex, yaw); // folded hood
+    pushBox(0.18, 0.58, 1.10, ...p(0, 0.58, -0.58), 0x26292e, yaw); // front fork/frame
+    for (const [wx, wz] of [[0, -0.82], [-0.52, 0.46], [0.52, 0.46]]) {
+      pushCyl(0.32, 0.32, 0.06, 8, ...p(wx, 0.34, wz), 0x242629, Math.PI / 2);
+    }
+  };
+  addCng(18.6, 30.8, 1.48);
+  addCng(24.5, 30.2, 1.52);
+  addRickshaw(30.4, 29.5, 1.55, 0x9c2824);
+  addRickshaw(33.2, 29.2, 1.50, 0x26548a);
+  // Subtle motorcycle pair near northern stall edge
+  for (const [mx, mz] of [[13.2, 27.2], [14.5, 27.0]]) {
+    pushBox(0.28, 0.55, 1.45, mx, 0.58, mz, 0x22262b, 0.25);
+    pushBox(0.22, 0.18, 0.62, mx, 0.88, mz, 0xb82c24, 0.25);
+  }
+
+  // --- 8. Flush roadside drains, grates & culverts outside entrance opening ---
+  for (const [startX, endX] of [[-78, -28.5], [37.0, 82.0]]) {
+    for (let lx = startX; lx < endX; lx += 6.5) {
+      const cz = sampleHighwayCenterLz(lx) - (GATE_HIGHWAY_WIDTH * 0.5 + 0.38);
+      const yaw = -sampleHighwayTangentAngle(lx);
+      pushBox(6.2, 0.06, 0.68, lx, 0.052, cz, 0x9a958b, yaw); // concrete drain cover slab
+      pushBox(1.1, 0.072, 0.46, lx, 0.054, cz, 0x2c3034, yaw); // iron grate slot
+    }
+  }
+
+  // --- 9. Benches, waste bins, bollards, northern wall billboard frame & bike rack ---
+  for (const [bx, bz, yaw] of [[-13.5, 6.2, 0.0], [18.5, 9.8, -0.62], [21.5, 12.0, -0.62]]) {
+    pushBox(1.7, 0.09, 0.46, bx, 0.46, bz, 0x7c5f42, yaw);
+    pushBox(1.7, 0.32, 0.07, bx, 0.72, bz - 0.18, 0x6f5338, yaw);
+    pushBox(0.14, 0.44, 0.38, bx - 0.65, 0.22, bz, 0x565a5e, yaw);
+    pushBox(0.14, 0.44, 0.38, bx + 0.65, 0.22, bz, 0x565a5e, yaw);
+  }
+  for (const [gx, gz] of [[-14.8, 12.5], [9.2, 16.2], [2.4, 14.5]]) {
+    pushCyl(0.22, 0.19, 0.68, 8, gx, 0.38, gz, 0x1e5c37);
+  }
+  // Slender safety bollards along northern stall corner
+  for (const [px, pz] of [[2.6, 14.6], [3.6, 13.8], [7.8, 22.0]]) {
+    pushCyl(0.065, 0.065, 0.78, 8, px, 0.42, pz, 0x26292e);
+    pushCyl(0.070, 0.070, 0.12, 8, px, 0.68, pz, 0xe8b824);
+  }
+  // Northern wall billboard support frame (panel texture on signs mesh)
+  pushBox(0.14, 3.8, 0.14, 15.8, 1.9, 6.4, 0x454a4f);
+  pushBox(0.14, 3.8, 0.14, 21.0, 1.9, 10.2, 0x454a4f);
+  pushBox(6.6, 2.7, 0.18, 18.4, 3.35, 8.3, 0x3b4046, -0.628);
+  // Highway directional sign posts near (-22, 31.8)
+  pushBox(0.10, 2.8, 0.10, -21.8, 1.4, 31.8, 0x52575c);
+  pushBox(0.10, 2.8, 0.10, -24.8, 1.4, 31.8, 0x52575c);
+  // Simple bicycle rack inside northern wall corner
+  pushBox(2.8, 0.06, 0.55, 29.8, 0.10, 14.2, 0x3a3f44);
+  for (let i = 0; i < 6; i++) {
+    pushBox(0.04, 0.56, 0.42, 28.6 + i * 0.46, 0.36, 14.2, 0x23272c);
+  }
+
   const merged = mergeGeometries(parts, false);
   parts.forEach((p) => p.dispose());
   merged.computeBoundingBox();
+  merged.computeBoundingSphere();
+  return merged;
+}
+
+function buildSignageGeometry() {
+  const parts = [];
+  const pushQuad = (w, h, x, y, z, yaw, u0, v0, u1, v1) => {
+    const g = new THREE.PlaneGeometry(w, h);
+    const uv = g.getAttribute('uv');
+    for (let i = 0; i < uv.count; i++) {
+      uv.setXY(i, uv.getX(i) > 0.5 ? u1 : u0, uv.getY(i) > 0.5 ? v1 : v0);
+    }
+    g.rotateY(yaw);
+    g.translate(x, y, z);
+    const non = g.index ? g.toNonIndexed() : g;
+    if (non !== g) g.dispose();
+    parts.push(non);
+  };
+  // Note: Canvas y=0 maps to UV v=1 in Three.js!
+  // Cell (0,0): Northern wall welcome billboard (faces forecourt plaza)
+  pushQuad(6.3, 2.4, 18.28, 3.35, 8.46, -0.628, 0.0, 0.5, 0.5, 1.0);
+  // Cell (1,0): OSM shop node 5166876831 "ই বি স্ন্যাক্ স" facing gate across highway (-Z -> yaw PI)
+  pushQuad(5.2, 1.15, -12.24, 3.35, sampleHighwayCenterLz(-12.24) + GATE_HIGHWAY_WIDTH * 0.5 + 2.8, Math.PI, 0.5, 0.5, 1.0, 1.0);
+  // Cell (0,1): Opposite shop fascias facing gate
+  pushQuad(4.8, 1.05, 6.1, 3.35, sampleHighwayCenterLz(6.1) + GATE_HIGHWAY_WIDTH * 0.5 + 2.8, Math.PI, 0.0, 0.0, 0.5, 0.5);
+  pushQuad(4.8, 1.05, 22.0, 3.35, sampleHighwayCenterLz(22.0) + GATE_HIGHWAY_WIDTH * 0.5 + 2.8, Math.PI, 0.5, 0.5, 1.0, 1.0);
+  // Cell (1,1): Highway directional sign facing highway & forecourt
+  pushQuad(3.6, 1.35, -23.3, 2.55, 31.72, Math.PI, 0.5, 0.0, 1.0, 0.5);
+  pushQuad(3.6, 1.35, -23.3, 2.55, 31.88, 0.0, 0.5, 0.0, 1.0, 0.5);
+  // White-roofed stall fascia sign
+  pushQuad(4.0, 0.65, GATE_WHITE_STALL.cx - 1.2, 2.40, GATE_WHITE_STALL.cz + 0.5, GATE_WHITE_STALL.yaw - Math.PI * 0.5, 0.5, 0.5, 1.0, 1.0);
+
+  const merged = mergeGeometries(parts, false);
+  parts.forEach((p) => p.dispose());
   merged.computeBoundingSphere();
   return merged;
 }
@@ -481,9 +738,7 @@ export function createGateStreetscape({ textureSize = 512 } = {}) {
   ownedMats.push(plazaMat);
 
   // 2. Widened highway N704 +/-300 m (1 draw call)
-  const hwyGeo = buildRibbonGeometry(GATE_HIGHWAY_POLYLINE, GATE_HIGHWAY_WIDTH * 0.5, GATE_HIGHWAY_NEAR_EDGE_Y, {
-    uScale: 12,
-  });
+  const hwyGeo = buildRibbonGeometry(GATE_HIGHWAY_POLYLINE, GATE_HIGHWAY_WIDTH * 0.5, GATE_HIGHWAY_NEAR_EDGE_Y, { uScale: 12 });
   const hwyMat = new THREE.MeshStandardMaterial({
     color: textures.hwyMap ? 0xffffff : 0x474a4d,
     map: textures.hwyMap ?? null,
@@ -502,32 +757,12 @@ export function createGateStreetscape({ textureSize = 512 } = {}) {
   ownedGeos.push(hwyGeo);
   ownedMats.push(hwyMat);
 
-  // 3. Dusty shoulders (1 draw call)
-  const shGeo = buildShouldersGeometry(GATE_SHOULDER_Y);
-  const shMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    vertexColors: true,
-    roughness: 0.96,
-    metalness: 0.0,
-    envMapIntensity: 0.18,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
-  });
-  const shMesh = new THREE.Mesh(shGeo, shMat);
-  shMesh.name = 'gate-streetscape-shoulders';
-  shMesh.castShadow = false;
-  shMesh.receiveShadow = true;
-  group.add(shMesh);
-  ownedGeos.push(shGeo);
-  ownedMats.push(shMat);
-
-  // 4. Dashed centerline & edge dashes (1 draw call)
-  const mkGeo = buildHighwayMarkingsGeometry(GATE_MARKING_Y);
+  // 3. Combined dusty shoulders + dashed centerline & edge markings (1 draw call)
+  const mkGeo = buildShouldersAndMarkingsGeometry();
   const mkMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     vertexColors: true,
-    roughness: 0.86,
+    roughness: 0.90,
     metalness: 0.0,
     envMapIntensity: 0.18,
     polygonOffset: true,
@@ -542,13 +777,13 @@ export function createGateStreetscape({ textureSize = 512 } = {}) {
   ownedGeos.push(mkGeo);
   ownedMats.push(mkMat);
 
-  // 5. Wall connector, flush plaza curbs, island accent curb & catenary wires (1 draw call)
+  // 4. Solid streetscape: wall connector, shops, stalls, rickshaws, CNGs, drains, furniture, wires (1 draw call)
   const solidGeo = buildSolidStreetscapeGeometry();
   const solidMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     vertexColors: true,
     roughness: 0.82,
-    metalness: 0.06,
+    metalness: 0.08,
     envMapIntensity: 0.28,
   });
   const solidMesh = new THREE.Mesh(solidGeo, solidMat);
@@ -558,6 +793,24 @@ export function createGateStreetscape({ textureSize = 512 } = {}) {
   group.add(solidMesh);
   ownedGeos.push(solidGeo);
   ownedMats.push(solidMat);
+
+  // 5. Shared Bengali/English signage atlas (1 draw call)
+  const signGeo = buildSignageGeometry();
+  const signMat = new THREE.MeshStandardMaterial({
+    color: textures.signMap ? 0xffffff : 0xf0ece0,
+    map: textures.signMap ?? null,
+    roughness: 0.72,
+    metalness: 0.04,
+    side: THREE.DoubleSide,
+    envMapIntensity: 0.25,
+  });
+  const signMesh = new THREE.Mesh(signGeo, signMat);
+  signMesh.name = 'gate-streetscape-signs';
+  signMesh.castShadow = false;
+  signMesh.receiveShadow = true;
+  group.add(signMesh);
+  ownedGeos.push(signGeo);
+  ownedMats.push(signMat);
 
   return {
     group,
