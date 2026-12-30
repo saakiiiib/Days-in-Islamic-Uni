@@ -529,8 +529,8 @@ export function isCorridorPointClear(x, z, mapData = null, queries = null, padM 
   if (Math.hypot(x - MURAL_CENTER.x, z - MURAL_CENTER.z) < 11.5) return false;
   if (Math.hypot(x - EXCAVATOR_START_POS.x, z - EXCAVATOR_START_POS.z) < 7.0) return false;
   if (Math.hypot(x - TOOL_TABLE_POS.x, z - TOOL_TABLE_POS.z) < 3.8) return false;
-  // Keep boxy procedural corridor hedges/planters/shrubs completely off both Diana Chattar polygons & plaza aprons.
-  if (x >= 242 && x <= 286 && z >= -78 && z <= -38) return false;
+  // Keep boxy procedural corridor hedges/planters/shrubs completely off both Diana Chattar polygons & S-curve road apron (z: -87.8..-40.3).
+  if (x >= 242 && x <= 286.5 && z >= -88.5 && z <= -38) return false;
   for (const green of mapData?.greens ?? []) {
     if (DIANA_GREEN_IDS.has(String(green?.id ?? '')) && pointInMultiPolygon([x, z], green.polygons ?? [])) {
       return false;

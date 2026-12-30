@@ -449,10 +449,11 @@ function buildSolidStreetscapeGeometry() {
     g.translate(x, y, z);
     parts.push(prepColorPart(g, hex));
   };
-  const pushCyl = (rt, rb, h, segs, x, y, z, hex, rotZ = 0, rotX = 0) => {
+  const pushCyl = (rt, rb, h, segs, x, y, z, hex, rotZ = 0, rotX = 0, rotY = 0) => {
     const g = new THREE.CylinderGeometry(rt, rb, h, segs);
     if (rotX) g.rotateX(rotX);
     if (rotZ) g.rotateZ(rotZ);
+    if (rotY) g.rotateY(rotY);
     g.translate(x, y, z);
     parts.push(prepColorPart(g, hex));
   };
@@ -603,7 +604,7 @@ function buildSolidStreetscapeGeometry() {
     pushBox(1.12, 0.36, 0.08, ...p(0, 1.12, -0.96), 0x8fb4c9, yaw); // windshield
     pushBox(1.28, 0.08, 2.38, ...p(0, 0.68, 0), 0xe8c436, yaw); // yellow trim stripe
     for (const [wx, wz] of [[0, -0.92], [-0.58, 0.78], [0.58, 0.78]]) {
-      pushCyl(0.24, 0.24, 0.14, 8, ...p(wx, 0.26, wz), 0x1b1d20, Math.PI / 2);
+      pushCyl(0.24, 0.24, 0.14, 8, ...p(wx, 0.26, wz), 0x1b1d20, Math.PI / 2, 0, yaw);
     }
   };
   const addRickshaw = (x, z, yaw, hoodHex) => {
@@ -613,7 +614,7 @@ function buildSolidStreetscapeGeometry() {
     pushBox(1.02, 0.72, 0.85, ...p(0, 1.32, 0.48), hoodHex, yaw); // folded hood
     pushBox(0.18, 0.58, 1.10, ...p(0, 0.58, -0.58), 0x26292e, yaw); // front fork/frame
     for (const [wx, wz] of [[0, -0.82], [-0.52, 0.46], [0.52, 0.46]]) {
-      pushCyl(0.32, 0.32, 0.06, 8, ...p(wx, 0.34, wz), 0x242629, Math.PI / 2);
+      pushCyl(0.32, 0.32, 0.06, 8, ...p(wx, 0.34, wz), 0x242629, Math.PI / 2, 0, yaw);
     }
   };
   addCng(18.6, 30.8, 1.48);
@@ -625,8 +626,8 @@ function buildSolidStreetscapeGeometry() {
     const yaw = 0.25;
     const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
     const mp = (lx, ly, lz) => [mx + lx * cosY + lz * sinY, ly, mz - lx * sinY + lz * cosY];
-    pushCyl(0.28, 0.28, 0.08, 8, ...mp(0, 0.28, -0.52), 0x1c1f22, Math.PI / 2);
-    pushCyl(0.28, 0.28, 0.08, 8, ...mp(0, 0.28, 0.52), 0x1c1f22, Math.PI / 2);
+    pushCyl(0.28, 0.28, 0.08, 8, ...mp(0, 0.28, -0.52), 0x1c1f22, Math.PI / 2, 0, yaw);
+    pushCyl(0.28, 0.28, 0.08, 8, ...mp(0, 0.28, 0.52), 0x1c1f22, Math.PI / 2, 0, yaw);
     pushBox(0.16, 0.24, 0.90, ...mp(0, 0.44, 0), 0x282c32, yaw); // engine/frame
     pushBox(0.22, 0.20, 0.36, ...mp(0, 0.72, -0.18), bodyCol, yaw); // fuel tank
     pushBox(0.20, 0.10, 0.58, ...mp(0, 0.66, 0.26), 0x1d2024, yaw); // seat
@@ -659,10 +660,10 @@ function buildSolidStreetscapeGeometry() {
     pushCyl(0.065, 0.065, 0.78, 8, px, 0.42, pz, 0x26292e);
     pushCyl(0.070, 0.070, 0.12, 8, px, 0.68, pz, 0xe8b824);
   }
-  // Northern wall billboard support frame (panel texture on signs mesh)
-  pushBox(0.14, 3.8, 0.14, 15.8, 1.9, 6.4, 0x454a4f);
-  pushBox(0.14, 3.8, 0.14, 21.0, 1.9, 10.2, 0x454a4f);
-  pushBox(6.6, 2.7, 0.18, 18.4, 3.35, 8.3, 0x3b4046, -0.628);
+  // Northern wall billboard support frame (shifted outward past Tree_R so text reads cleanly)
+  pushBox(0.14, 3.8, 0.14, 19.8, 1.9, 9.3, 0x454a4f);
+  pushBox(0.14, 3.8, 0.14, 25.0, 1.9, 13.1, 0x454a4f);
+  pushBox(6.6, 2.7, 0.18, 22.4, 3.35, 11.2, 0x3b4046, -0.628);
   // Highway directional sign posts near (-22, 31.8)
   pushBox(0.10, 2.8, 0.10, -21.8, 1.4, 31.8, 0x52575c);
   pushBox(0.10, 2.8, 0.10, -24.8, 1.4, 31.8, 0x52575c);
@@ -694,8 +695,8 @@ function buildSignageGeometry() {
     parts.push(non);
   };
   // Note: Canvas y=0 maps to UV v=1 in Three.js!
-  // Cell (0,0): Northern wall welcome billboard (faces forecourt plaza)
-  pushQuad(6.3, 2.4, 18.28, 3.35, 8.46, -0.628, 0.0, 0.5, 0.5, 1.0);
+  // Cell (0,0): Northern wall welcome billboard (faces forecourt plaza, clear of Tree_R)
+  pushQuad(6.3, 2.4, 22.28, 3.35, 11.36, -0.628, 0.0, 0.5, 0.5, 1.0);
   // Cell (1,0): OSM shop node 5166876831 "ই বি স্ন্যাক্ স" facing gate across highway (-Z -> yaw PI)
   pushQuad(5.2, 1.15, -12.24, 3.35, sampleHighwayCenterLz(-12.24) + GATE_HIGHWAY_WIDTH * 0.5 + 2.8, Math.PI, 0.5, 0.5, 1.0, 1.0);
   // Cell (0,1): Opposite shop fascias facing gate
