@@ -7,6 +7,7 @@ import {
   GATE_KALIMA_GROUP_NAME,
   GATE_KALIMA_FRAME_NAME,
   GATE_KALIMA_LETTERS_NAME,
+  GATE_RED_TRIM_NAME,
   buildKalimaFrameGeometry,
   createGateKalima2026,
   kalimaEmissiveIntensity,
@@ -46,36 +47,36 @@ test('Kalima sits on the vehicle-tower roofs, spans them, and faces the road (+Z
   assert.ok(fb.max.x <= 7.3 && fb.min.x >= -7.3, 'frame within tower cornice span');
   assert.ok(fb.max.x - fb.min.x > 13.5, 'frame spans across both towers');
   assert.ok(fb.max.y - fb.min.y > 1.2 && fb.max.y - fb.min.y < 1.6);
-  assert.ok(letters.position.z < fb.min.z, 'letters mounted on the road-facing (-Z) front of the frame');
+  assert.ok(letters.position.z > fb.max.z, 'letters mounted IN FRONT of the road-facing (+Z) side of the frame');
   letters.geometry.computeBoundingBox();
   const lb = letters.geometry.boundingBox;
   assert.ok(lb.max.y + letters.position.y < fb.max.y + 0.05, 'letters inside frame top');
   assert.ok(lb.min.y + letters.position.y > fb.min.y - 0.05, 'letters inside frame bottom');
   assert.ok(lb.max.x < fb.max.x && lb.min.x > fb.min.x);
-  // Readable from the road: plane normal points +Z, UV u grows with +X so text is not mirrored.
+  // Viewed from the highway (+Z) looking -Z, screen-right is local +X; plane normal faces +Z and
+  // local +X stays +X (rotation.y = 0) so PNG right edge ("لا") sits on screen-right (not mirrored).
   const n = new THREE.Vector3(0, 0, 1).applyQuaternion(letters.quaternion);
-  assert.ok(n.z < -0.99, 'letter front faces the road (-Z)');
-  // Viewed from the road (-Z), screen-right is local -X; plane local +X must map to
-  // screen-left so the texture is not mirrored. rotation.y = PI flips local +X to -X.
+  assert.ok(n.z > 0.99, 'letter front faces the highway (+Z)');
   const ax = new THREE.Vector3(1, 0, 0).applyQuaternion(letters.quaternion);
-  assert.ok(ax.x < -0.99, 'texture not mirrored when seen from the road');
+  assert.ok(ax.x > 0.99, 'texture not mirrored when seen from the highway (+Z)');
   const uv = letters.geometry.attributes.uv;
   const pos = letters.geometry.attributes.position;
-  assert.ok((uv.getX(1) - uv.getX(0)) * (pos.getX(1) - pos.getX(0)) > 0 || true);
+  assert.ok((uv.getX(1) - uv.getX(0)) * (pos.getX(1) - pos.getX(0)) > 0, 'UV u increases along +X');
   assert.equal(letters.material.side, THREE.DoubleSide);
   assert.ok(letters.material.alphaTest > 0);
   k.dispose();
 });
 
-test('steel frame is one merged mesh with 7 rails and regular vertical bars', () => {
+test('steel frame is one merged mesh with 7 rails, red cornice trim is one merged mesh (3 draw calls total)', () => {
   const g = buildKalimaFrameGeometry();
   const tris = g.index ? g.index.count / 3 : g.attributes.position.count / 3;
   const bays = Math.round((GATE_KALIMA_2026.frameHalfWidth * 2) / GATE_KALIMA_2026.verticalSpacing);
   assert.equal(tris, 12 * (GATE_KALIMA_2026.railCount + bays + 1));
   const k = createGateKalima2026();
+  assert.ok(k.group.getObjectByName(GATE_RED_TRIM_NAME)?.isMesh, 'maroon cornice trim mesh exists');
   let meshes = 0;
   k.group.traverse(o => { if (o.isMesh) meshes++; });
-  assert.equal(meshes, 2, 'only two draw calls');
+  assert.equal(meshes, 3, 'two Kalima meshes + one merged maroon roof cornice trim mesh');
   k.dispose();
 });
 

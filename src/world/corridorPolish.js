@@ -317,12 +317,14 @@ export function applyGlbPolishRules(kind, sceneRoot, preset = CORRIDOR_PERF_PRES
         mat.needsUpdate = true;
       }
       if (kind === 'main-gate' && mat.isMeshStandardMaterial && MAIN_GATE_PLASTER_MATERIAL_PATTERN.test(mat.name || '')) {
-        // Keep matte plaster roughness >= 0.88 without scaling down a calibrated roughnessMap.
+        // Keep matte plaster roughness >= 0.88 without scaling down a calibrated roughnessMap,
+        // and warm plaster slightly toward the cream ivory shown in 2025 photo ref 23_nayadiganta_2025.jpg.
         if (mat.roughnessMap) {
           mat.roughness = 1.0;
         } else if ((mat.roughness ?? 0) < MAIN_GATE_PLASTER_MIN_ROUGHNESS) {
           mat.roughness = MAIN_GATE_PLASTER_MIN_ROUGHNESS;
         }
+        mat.color?.setHex?.(0xfff6e3);
         mat.envMapIntensity = Math.min(mat.envMapIntensity ?? MAIN_GATE_PLASTER_MAX_ENV_INTENSITY, MAIN_GATE_PLASTER_MAX_ENV_INTENSITY);
         mat.needsUpdate = true;
       }
