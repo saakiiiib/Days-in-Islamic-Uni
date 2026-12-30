@@ -620,10 +620,18 @@ function buildSolidStreetscapeGeometry() {
   addCng(24.5, 30.2, 1.52);
   addRickshaw(30.4, 29.5, 1.55, 0x9c2824);
   addRickshaw(33.2, 29.2, 1.50, 0x26548a);
-  // Subtle motorcycle pair near northern stall edge
-  for (const [mx, mz] of [[13.2, 27.2], [14.5, 27.0]]) {
-    pushBox(0.28, 0.55, 1.45, mx, 0.58, mz, 0x22262b, 0.25);
-    pushBox(0.22, 0.18, 0.62, mx, 0.88, mz, 0xb82c24, 0.25);
+  // Subtle motorcycle pair near northern stall edge (wheels + frame + sloped seat + handlebars)
+  for (const [mx, mz, bodyCol] of [[13.2, 27.2, 0xb82c24], [14.5, 27.0, 0x244c80]]) {
+    const yaw = 0.25;
+    const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+    const mp = (lx, ly, lz) => [mx + lx * cosY + lz * sinY, ly, mz - lx * sinY + lz * cosY];
+    pushCyl(0.28, 0.28, 0.08, 8, ...mp(0, 0.28, -0.52), 0x1c1f22, Math.PI / 2);
+    pushCyl(0.28, 0.28, 0.08, 8, ...mp(0, 0.28, 0.52), 0x1c1f22, Math.PI / 2);
+    pushBox(0.16, 0.24, 0.90, ...mp(0, 0.44, 0), 0x282c32, yaw); // engine/frame
+    pushBox(0.22, 0.20, 0.36, ...mp(0, 0.72, -0.18), bodyCol, yaw); // fuel tank
+    pushBox(0.20, 0.10, 0.58, ...mp(0, 0.66, 0.26), 0x1d2024, yaw); // seat
+    pushBox(0.56, 0.04, 0.04, ...mp(0, 0.90, -0.36), 0x3b4046, yaw); // handlebar
+    pushBox(0.05, 0.52, 0.05, ...mp(0, 0.60, -0.44), 0x62686e, yaw, -0.28); // fork
   }
 
   // --- 8. Flush roadside drains, grates & culverts outside entrance opening ---
@@ -643,11 +651,11 @@ function buildSolidStreetscapeGeometry() {
     pushBox(0.14, 0.44, 0.38, bx - 0.65, 0.22, bz, 0x565a5e, yaw);
     pushBox(0.14, 0.44, 0.38, bx + 0.65, 0.22, bz, 0x565a5e, yaw);
   }
-  for (const [gx, gz] of [[-14.8, 12.5], [9.2, 16.2], [2.4, 14.5]]) {
+  for (const [gx, gz] of [[-14.8, 12.5], [9.2, 16.2], [6.8, 15.2]]) {
     pushCyl(0.22, 0.19, 0.68, 8, gx, 0.38, gz, 0x1e5c37);
   }
-  // Slender safety bollards along northern stall corner
-  for (const [px, pz] of [[2.6, 14.6], [3.6, 13.8], [7.8, 22.0]]) {
+  // Slender safety bollards tucked tightly beside the white-roofed stall corners
+  for (const [px, pz] of [[5.1, 14.4], [6.4, 15.0], [7.8, 22.0]]) {
     pushCyl(0.065, 0.065, 0.78, 8, px, 0.42, pz, 0x26292e);
     pushCyl(0.070, 0.070, 0.12, 8, px, 0.68, pz, 0xe8b824);
   }
@@ -696,8 +704,6 @@ function buildSignageGeometry() {
   // Cell (1,1): Highway directional sign facing highway & forecourt
   pushQuad(3.6, 1.35, -23.3, 2.55, 31.72, Math.PI, 0.5, 0.0, 1.0, 0.5);
   pushQuad(3.6, 1.35, -23.3, 2.55, 31.88, 0.0, 0.5, 0.0, 1.0, 0.5);
-  // White-roofed stall fascia sign
-  pushQuad(4.0, 0.65, GATE_WHITE_STALL.cx - 1.2, 2.40, GATE_WHITE_STALL.cz + 0.5, GATE_WHITE_STALL.yaw - Math.PI * 0.5, 0.5, 0.5, 1.0, 1.0);
 
   const merged = mergeGeometries(parts, false);
   parts.forEach((p) => p.dispose());
