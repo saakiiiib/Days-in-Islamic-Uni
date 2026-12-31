@@ -61,7 +61,7 @@ let graphicsOverrides = { timeOfDay: null, weather: 'clear', wind: 0.35, fogScal
 let autoCycleElapsed = 0;
 const AUTO_CYCLE_ORDER = ['sunrise', 'morning', 'midday', 'golden', 'bluehour', 'night'];
 let lastDrawCalls = 0;
-let gateCamera;
+let gateCamera, gateFrameDirty = false;
 const handoff = new CameraHandoff();
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 let assetPipeline, startupStage = 'map', latestAssetProgress;
@@ -800,6 +800,22 @@ async function initialize() {
         },
         onError: () => {
           canvas.dataset.auditoriumSource = 'procedural-fallback';
+        },
+      });
+    }
+    if (world.centralLibraryHeroSwap) {
+      canvas.dataset.centralLibrarySource = 'loading';
+      world.centralLibraryHeroSwap.load({
+        baseURL: import.meta.env.BASE_URL,
+        overhaulUniforms: world?.overhaul?.textures?.active ? world.overhaul.uniforms : null,
+        interiorParallax: Boolean(currentQualityPreset.interiorParallax),
+        onLoad: () => {
+          canvas.dataset.centralLibrarySource = 'glb-hero';
+          gateFrameDirty = true;
+          if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
+        },
+        onError: () => {
+          canvas.dataset.centralLibrarySource = 'procedural-fallback';
         },
       });
     }

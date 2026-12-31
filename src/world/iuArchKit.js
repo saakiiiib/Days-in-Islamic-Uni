@@ -270,6 +270,7 @@ export function buildIUArchKit(mapData = {}, { uniforms = null, preset = {} } = 
     const tag = String(building.tags?.building ?? '');
     const isCentralMosque = building.osmType === 'way' && id === CENTRAL_MOSQUE_ID;
     const isAuditorium = building.osmType === 'relation' && id === AUDITORIUM_ID;
+    const isCentralLibrary = building.osmType === 'way' && id === CENTRAL_LIBRARY_ID;
     const isTallArcade = building.osmType ? TALL_ARCADE_KEYS.has(`${building.osmType}/${id}`) : false;
     const height = Number.isFinite(building.height) ? building.height : 6.4;
     const floors = Math.max(1, Math.floor((height + 1e-4) / 3.2));
@@ -277,8 +278,8 @@ export function buildIUArchKit(mapData = {}, { uniforms = null, preset = {} } = 
     const entries = chooseEntries(building, roads, entrances);
     const primaryEntry = entries[0] ?? null;
 
-    // 1. Entry stairs (skip Central Mosque & Auditorium GLBs which carry their own grand stepped plinths)
-    if (!isCentralMosque && !isAuditorium && height >= 4.5 && primaryEntry && !SKIP_SIGN_RE.test(tag)) {
+    // 1. Entry stairs (skip Central Mosque, Auditorium & Central Library GLBs which carry their own entrances)
+    if (!isCentralMosque && !isAuditorium && !isCentralLibrary && height >= 4.5 && primaryEntry && !SKIP_SIGN_RE.test(tag)) {
       const e = primaryEntry.edge;
       const room = Math.min(primaryEntry.distance, e.length - primaryEntry.distance);
       if (room >= 1.7) {
@@ -287,7 +288,7 @@ export function buildIUArchKit(mapData = {}, { uniforms = null, preset = {} } = 
     }
 
     // 2. Bangla + English Building Signboard strictly above entrance canopy (y >= 3.35 m)
-    if (!isCentralMosque && !isAuditorium && primaryEntry && height >= 4.2 && !SKIP_SIGN_RE.test(tag)) {
+    if (!isCentralMosque && !isAuditorium && !isCentralLibrary && primaryEntry && height >= 4.2 && !SKIP_SIGN_RE.test(tag)) {
       const e = primaryEntry.edge;
       const room = Math.min(primaryEntry.distance, e.length - primaryEntry.distance);
       if (room >= 1.8) {

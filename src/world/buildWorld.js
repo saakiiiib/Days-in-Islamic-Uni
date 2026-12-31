@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { getCampusLandmark } from '../data/campus-landmarks.js';
 import { buildCentralMosque, CENTRAL_MOSQUE_ID } from './landmarks/centralMosque.js';
 import { buildCentralLibrary, CENTRAL_LIBRARY_ID } from './landmarks/centralLibrary.js';
+import { createCentralLibraryHeroSwap, CENTRAL_LIBRARY_GLB_NAME } from './landmarks/centralLibraryHeroSwap.js';
 import { buildMedicalCentre, isMedicalCentreLandmark } from './landmarks/medicalCentre.js';
 import { academicFacadeGeometry } from './academicFacades.js';
 import { buildAuditorium, AUDITORIUM_ID } from './landmarks/auditorium.js';
@@ -248,6 +249,7 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
   const entryTreatments = [], landmarkModels = [], academicFacadeProfiles = [];
   let centralMosqueEntries = [], centralMosqueBodyGroup = null;
   let auditoriumBodyGroup = null, auditoriumModel = null, auditoriumBuilding = null;
+  let centralLibraryBodyGroup = null, centralLibraryModel = null, centralLibraryBuilding = null;
   for (const building of mapData.buildings ?? []) {
     const isCentralMosque = building.osmType === 'way' && building.id === CENTRAL_MOSQUE_ID;
     const isCentralLibrary = building.osmType === 'way' && building.id === CENTRAL_LIBRARY_ID;
@@ -296,6 +298,20 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
         roofMesh.castShadow = roofMesh.receiveShadow = true;
         wallMesh.castShadow = wallMesh.receiveShadow = true;
         auditoriumBodyGroup.add(roofMesh, wallMesh);
+      } else if (isCentralLibrary) {
+        // Keep collision mesh unchanged while placing visual box in a toggleable
+        // fallback group so the hero GLB swap leaves zero double library geometry.
+        batches.add(roofGeom.clone(), roofMaterial, x, z, { collision: true, visual: false, kind: 'building' });
+        batches.add(wallGeom.clone(), wallMaterial, x, z, { collision: true, visual: false, kind: 'building' });
+        centralLibraryBodyGroup ??= new THREE.Group();
+        centralLibraryBodyGroup.name = 'central-library-procedural-body';
+        const roofMesh = new THREE.Mesh(roofGeom, roofMaterial);
+        const wallMesh = new THREE.Mesh(wallGeom, wallMaterial);
+        roofMesh.name = 'central-library-procedural-roof';
+        wallMesh.name = 'central-library-procedural-wall';
+        roofMesh.castShadow = roofMesh.receiveShadow = true;
+        wallMesh.castShadow = wallMesh.receiveShadow = true;
+        centralLibraryBodyGroup.add(roofMesh, wallMesh);
       } else {
         batches.add(roofGeom, roofMaterial, x, z, { collision: true, kind: 'building' });
         batches.add(wallGeom, wallMaterial, x, z, { collision: true, kind: 'building' });
@@ -363,6 +379,8 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
         });
       }
       landmarkModels.push(model); group.add(model.group);
+      centralLibraryModel = model;
+      centralLibraryBuilding = building;
     }
     if (isMedicalCentre) {
       const model = buildMedicalCentre(building, { entrances: entries.length ? entries : undefined, baseHeight: building.height });
@@ -435,11 +453,21 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
   }
   if (centralMosqueBodyGroup) group.add(centralMosqueBodyGroup);
   if (auditoriumBodyGroup) group.add(auditoriumBodyGroup);
+  if (centralLibraryBodyGroup) group.add(centralLibraryBodyGroup);
   const auditoriumHeroSwap = auditoriumModel
     ? createAuditoriumHeroSwap({
         building: auditoriumBuilding,
         proceduralBodyGroup: auditoriumBodyGroup,
         proceduralModel: auditoriumModel,
+        parentGroup: group,
+      })
+    : null;
+  const centralLibraryHeroSwap = centralLibraryModel
+    ? createCentralLibraryHeroSwap({
+        building: centralLibraryBuilding,
+        proceduralBodyGroup: centralLibraryBodyGroup,
+        proceduralModel: centralLibraryModel,
+        targetGroup: group,
         parentGroup: group,
       })
     : null;
@@ -598,6 +626,7 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
     group, collisionGroup, materials, scenery, bridgeMeshes: batches.bridgeMeshes, buildingMeshes: batches.buildingMeshes,
     landmarkModels, academicFacadeProfiles, waterDetails, mainGate, monumentsPlaza, pondGhat,
     auditoriumBodyGroup, auditoriumHeroSwap,
+    centralLibraryBodyGroup, centralLibraryHeroSwap,
     livingCampus, iuArchKit, mirMosharraf, sportsFields,
     overhaul: {
       uniforms: overhaulUniforms,
@@ -650,13 +679,33 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
         }
         for (const entry of landmarkCullEntries) {
           const { model } = entry;
+          // Once the Central Library hero GLB mounts onto world.group, keep the hidden procedural model culled.
+          if (model === centralLibraryModel && centralLibraryHeroSwap?.state.loaded) {
+            if (model.group.visible) model.group.visible = false;
+            const libHero = centralLibraryHeroSwap.getRoot();
+            if (libHero) {
+              if (!entry.centralLibraryBoundsRefreshed) {
+                entry.centralLibraryHeroBounds = computeCullBounds(libHero);
+                entry.centralLibraryBoundsRefreshed = true;
+              }
+              const hb = entry.centralLibraryHeroBounds;
+              if (hb) {
+                const hd = Math.hypot(viewerPos.x - hb.cx, viewerPos.z - hb.cz);
+                if (libHero.visible && hd > 345 + hb.radius) libHero.visible = false;
+                else if (!libHero.visible && hd < 310 + hb.radius) libHero.visible = true;
+              }
+            }
+            continue;
+          }
           // Refresh bounds lazily if an async GLB (e.g. centralMosque, auditorium) replaced the procedural group.
           const isMosqueSwap = model.group.children.some((c) => c.name === 'central-mosque-glb-v2');
           const isAuditoriumSwap = model.group.children.some((c) => c.name === AUDITORIUM_GLB_NAME);
-          if (!entry.bounds || (isMosqueSwap && !entry.mosqueBoundsRefreshed) || (isAuditoriumSwap && !entry.auditoriumBoundsRefreshed)) {
+          const isLibrarySwap = model.group.children.some((c) => c.name === CENTRAL_LIBRARY_GLB_NAME);
+          if (!entry.bounds || (isMosqueSwap && !entry.mosqueBoundsRefreshed) || (isAuditoriumSwap && !entry.auditoriumBoundsRefreshed) || (isLibrarySwap && !entry.centralLibraryBoundsRefreshed)) {
             entry.bounds = computeCullBounds(model.group);
             if (isMosqueSwap) entry.mosqueBoundsRefreshed = true;
             if (isAuditoriumSwap) entry.auditoriumBoundsRefreshed = true;
+            if (isLibrarySwap) entry.centralLibraryBoundsRefreshed = true;
           }
           if (!entry.bounds) continue;
           const d = Math.hypot(viewerPos.x - entry.bounds.cx, viewerPos.z - entry.bounds.cz);
@@ -684,6 +733,7 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
       sportsFields?.dispose();
       overhaulTextures.dispose();
       auditoriumHeroSwap?.dispose();
+      centralLibraryHeroSwap?.dispose();
       landmarkModels.forEach(model => model.dispose());
       waterDetails.dispose();
       world.waveAResources?.dispose?.();
