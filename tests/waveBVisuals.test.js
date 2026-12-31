@@ -131,10 +131,22 @@ test('applyWaveBPhotoEnhancements applies academic zoning, interiors, 2026 halls
     }
     return null;
   };
-  assert.ok(findLandmark('academic-landmark-businessAdmin-architecture')?.material?.normalMap);
-  assert.ok(findLandmark('auditorium-layered-roof-and-arches')?.material?.normalMap);
-  assert.ok(findLandmark('central-library-architecture')?.material?.normalMap);
-  assert.ok(findLandmark('academic-landmark-newAdministration-architecture')?.material?.normalMap);
+  for (const wallName of [
+    'academic-landmark-administration-architecture',
+    'academic-landmark-newAdministration-architecture',
+    'academic-landmark-rabindraNazrul-architecture',
+    'academic-landmark-ibnSina-architecture',
+    'academic-landmark-businessAdmin-architecture',
+    'auditorium-layered-roof-and-arches',
+    'central-library-architecture',
+    'medical-centre-wall',
+  ]) {
+    assert.ok(findLandmark(wallName)?.material?.normalMap, `Landmark wall PBR normalMap missing: ${wallName}`);
+  }
+  const mmhWall = world.group?.getObjectByName?.('mir-mosharraf-pinwheel-wall');
+  if (mmhWall) {
+    assert.ok(mmhWall.material?.normalMap, 'Mir Mosharraf wall PBR normalMap missing');
+  }
 
   for (const name of [
     'wave-b-cladding-faculty-ochre',
@@ -164,7 +176,7 @@ test('applyWaveBPhotoEnhancements applies academic zoning, interiors, 2026 halls
   const classFloor = waveB.overlayGroup.getObjectByName('faculty-classroom-interior-floor');
   assert.ok(pointInPolygon([classFloor.position.x, classFloor.position.z], facB.polygons[0]));
 
-  // 2. Residential Halls 2026 nameplates & PBR
+  // 2. Residential Halls 2026 nameplates & PBR (all 8 halls + Jia Hall Mosque)
   for (const meshName of [
     'shah-azizur-architecture',
     'lalon-shah-architecture',
@@ -174,6 +186,7 @@ test('applyWaveBPhotoEnhancements applies academic zoning, interiors, 2026 halls
     'july-36-architecture',
     'shahid-anas-architecture',
     'aisha-siddiqa-architecture',
+    'jia-hall-mosque-architecture',
   ]) {
     assert.ok(findLandmark(meshName)?.material?.normalMap, `Hall PBR normalMap missing: ${meshName}`);
   }
@@ -182,11 +195,26 @@ test('applyWaveBPhotoEnhancements applies academic zoning, interiors, 2026 halls
     'hall-signboard-shah-azizur-bijoy24',
     'hall-signboard-lalon-shah',
     'hall-signboard-shahid-ziaur',
+    'hall-signboard-saddam-hossain',
+    'hall-signboard-khaleda-zia',
     'hall-signboard-july-36',
     'hall-signboard-shahid-anas',
     'hall-signboard-aisha-siddiqa',
+    'hall-signboard-jia-hall-mosque',
   ]) {
-    assert.ok(waveB.overlayGroup.getObjectByName(signName), `Hall decal missing: ${signName}`);
+    assert.ok(waveB.overlayGroup.getObjectByName(signName), `Hall signboard missing: ${signName}`);
+  }
+
+  // Guardrail: Only wall meshes receive brick/plaster normals (never -glass, -metal, or -signboard)
+  for (const model of world.landmarkModels) {
+    model.group?.traverse?.((obj) => {
+      if (!obj.isMesh) return;
+      const name = String(obj.name ?? '');
+      if (name.endsWith('-glass') || name.endsWith('-metal') || name.endsWith('-signboard')) {
+        assert.equal(obj.material?.normalMap ?? null, null, `Non-wall mesh must not receive normalMap: ${name}`);
+        assert.equal(obj.material?.roughnessMap ?? null, null, `Non-wall mesh must not receive roughnessMap: ${name}`);
+      }
+    });
   }
 
   // 3. Guardrail: Ground-level entrances remain 100% raycast-clear against waveB overlayGroup (y = 0.08..2.6 m)
@@ -197,7 +225,7 @@ test('applyWaveBPhotoEnhancements applies academic zoning, interiors, 2026 halls
     '18079381', // Faculty Building
     '1317423240', // Mir Mosharraf
     '18079379', // FAST
-    ...Object.values(RESIDENTIAL_HALL_IDS).filter((id) => id !== RESIDENTIAL_HALL_IDS.JIA_HALL_MOSQUE),
+    ...Object.values(RESIDENTIAL_HALL_IDS),
   ];
   for (const id of entryCheckIds) {
     const b = mapData.buildings.find((x) => String(x.id) === id);
