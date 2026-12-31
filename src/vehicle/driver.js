@@ -337,7 +337,8 @@ export class DriverContinuation {
       }
       input.brake = brake;
       van.update(duration, input, { pedestrians, vans: this.getTrafficVehicles(), onImpact });
-      if (van.hitObstacle) state.blockedTime += duration;
+      if (reason === 'hub-stop') state.blockedTime = 0;
+      else if (van.hitObstacle) state.blockedTime += duration;
       else if (brake && Math.abs(van.speed) < .08) state.blockedTime += duration;
       else if (!brake) state.blockedTime = 0;
       state.status = brake && Math.abs(van.speed) < .12 ? reason === 'pedestrian' ? 'yielding' : 'waiting' : 'driving';
