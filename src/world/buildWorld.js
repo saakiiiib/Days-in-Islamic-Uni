@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { getCampusLandmark } from '../data/campus-landmarks.js';
 import { buildCentralMosque, CENTRAL_MOSQUE_ID } from './landmarks/centralMosque.js';
 import { buildCentralLibrary, CENTRAL_LIBRARY_ID } from './landmarks/centralLibrary.js';
+import { buildMedicalCentre, isMedicalCentreLandmark } from './landmarks/medicalCentre.js';
 import { academicFacadeGeometry } from './academicFacades.js';
 import { buildAuditorium, AUDITORIUM_ID } from './landmarks/auditorium.js';
 import { buildMonumentsPlaza } from './landmarks/monumentsPlaza.js';
@@ -246,6 +247,7 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
     const isAuditorium = building.osmType === 'relation' && building.id === AUDITORIUM_ID;
     const isAcademic = isAcademicLandmark(building);
     const isHall = isResidentialHallLandmark(building);
+    const isMedicalCentre = isMedicalCentreLandmark(building);
     const palette = buildingPalette(building), entries = chooseEntries(building, mapData.roads, mapData.entrances);
     if (isCentralMosque) centralMosqueEntries = entries;
     const academicFacade = academicFacadeGeometry(building, palette, entries);
@@ -278,7 +280,7 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
         batches.add(wallGeom, wallMaterial, x, z, { collision: true, kind: 'building' });
       }
       geometry.dispose();
-      const facade = isCentralMosque || isCentralLibrary || isAuditorium || isAcademic || isHall || academicFacade ? null : facadeGeometry(polygon, building.height, palette, entries);
+      const facade = isCentralMosque || isCentralLibrary || isAuditorium || isAcademic || isHall || isMedicalCentre || academicFacade ? null : facadeGeometry(polygon, building.height, palette, entries);
       if (facade) {
         batches.add(facade.windows, materials.windows, x, z, { kind: 'facade' });
         batches.add(facade.details, materials.decor, x, z, { kind: 'facade' });
@@ -325,6 +327,10 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
           }
         });
       }
+      landmarkModels.push(model); group.add(model.group);
+    }
+    if (isMedicalCentre) {
+      const model = buildMedicalCentre(building, { entrances: entries.length ? entries : undefined, baseHeight: building.height });
       landmarkModels.push(model); group.add(model.group);
     }
     if (isAcademic) {
@@ -398,6 +404,7 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
       'academic-landmark-administration',
       'academic-landmark-rabindraNazrul',
       'academic-landmark-ibnSina',
+      'medical-centre-landmark',
       'shah-azizur-pond-ghat',
     ];
     const parts = [];

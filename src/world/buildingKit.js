@@ -5,6 +5,7 @@ import { hashId } from './appearance.js';
 import { CENTRAL_MOSQUE_ID } from './landmarks/centralMosque.js';
 import { AUDITORIUM_ID } from './landmarks/auditorium.js';
 import { CENTRAL_LIBRARY_ID } from './landmarks/centralLibrary.js';
+import { MEDICAL_CENTRE_ID } from './landmarks/medicalCentre.js';
 import { isAcademicLandmark } from './landmarks/academicLandmarks.js';
 import { isResidentialHallLandmark } from './landmarks/residentialHalls.js';
 
@@ -12,8 +13,9 @@ const DEDICATED_LANDMARK_KEYS = new Set([
   `way/${CENTRAL_MOSQUE_ID}`,
   `relation/${AUDITORIUM_ID}`,
   `way/${CENTRAL_LIBRARY_ID}`,
+  `way/${MEDICAL_CENTRE_ID}`,
 ]);
-const DEDICATED_LANDMARK_IDS = new Set([CENTRAL_MOSQUE_ID, AUDITORIUM_ID, CENTRAL_LIBRARY_ID]);
+const DEDICATED_LANDMARK_IDS = new Set([CENTRAL_MOSQUE_ID, AUDITORIUM_ID, CENTRAL_LIBRARY_ID, MEDICAL_CENTRE_ID]);
 const TALL_ARCADE_KEYS = new Set(['relation/18079379', 'relation/18079381']);
 const SKIP_TAG_RE = /^(shed|garage|grarage|hut|kiosk|toilets|roof)$/;
 

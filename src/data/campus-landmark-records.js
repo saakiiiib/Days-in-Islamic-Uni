@@ -4150,28 +4150,28 @@ export const landmarkRecords = [
         "reason": "No verified building-specific observation in the research register."
       },
       "wallColor": {
-        "value": null,
-        "status": "unknown",
-        "confidence": "unknown",
-        "sourceUrl": null,
-        "observedAt": null,
-        "reason": "No verified building-specific observation in the research register."
+        "value": "#dce1e6",
+        "status": "observed",
+        "confidence": "medium",
+        "sourceUrl": "https://commons.wikimedia.org/wiki/File:Medical_Center,_Islamic_University,_Bangladesh.jpg",
+        "observedAt": "2020-12-07",
+        "reason": "Observed white/light-grey painted plaster facade in Wikimedia Commons photo medical-centre-01.jpg."
       },
       "roofColor": {
-        "value": null,
-        "status": "unknown",
-        "confidence": "unknown",
-        "sourceUrl": null,
-        "observedAt": null,
-        "reason": "No verified building-specific observation in the research register."
+        "value": "#627080",
+        "status": "observed",
+        "confidence": "medium",
+        "sourceUrl": "https://commons.wikimedia.org/wiki/File:Medical_Center,_Islamic_University,_Bangladesh.jpg",
+        "observedAt": "2020-12-07",
+        "reason": "Observed cool slate-blue-grey cornice bands, floor spandrels, and parapet coping in medical-centre-01.jpg."
       },
       "roofShape": {
-        "value": null,
-        "status": "unknown",
-        "confidence": "unknown",
-        "sourceUrl": null,
-        "observedAt": null,
-        "reason": "No verified building-specific observation in the research register."
+        "value": "Flat concrete roof with raised slate-grey parapet",
+        "status": "observed",
+        "confidence": "medium",
+        "sourceUrl": "https://commons.wikimedia.org/wiki/File:Medical_Center,_Islamic_University,_Bangladesh.jpg",
+        "observedAt": "2020-12-07",
+        "reason": "Observed in Wikimedia Commons photo medical-centre-01.jpg."
       },
       "facadeMaterial": {
         "value": null,
@@ -4182,14 +4182,17 @@ export const landmarkRecords = [
         "reason": "No verified building-specific observation in the research register."
       },
       "windowPattern": {
-        "value": null,
-        "status": "unknown",
-        "confidence": "unknown",
-        "sourceUrl": null,
-        "observedAt": null,
-        "reason": "No verified building-specific observation in the research register."
+        "value": "Three stacked rows of wide shallow segmental arched balcony openings with recessed windows and slate-blue entrance portico.",
+        "status": "observed",
+        "confidence": "medium",
+        "sourceUrl": "https://commons.wikimedia.org/wiki/File:Medical_Center,_Islamic_University,_Bangladesh.jpg",
+        "observedAt": "2020-12-07",
+        "reason": "Observed in Wikimedia Commons photo medical-centre-01.jpg."
       }
     },
-    "renderAppearance": {}
+    "renderAppearance": {
+      "wall": "wallColor",
+      "roof": "roofColor"
+    }
   }
 ];
