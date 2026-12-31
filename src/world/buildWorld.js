@@ -310,7 +310,16 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
       });
       if (overhaulTextures.active) {
         model.group.traverse((o) => {
-          if (o.isMesh && o.material?.isMeshStandardMaterial) {
+          if (!o.isMesh || !o.material?.isMeshStandardMaterial || !o.material.vertexColors) return;
+          if (o.name.endsWith('-glass')) {
+            attachVolumetricFogAndHooks(o.material, overhaulUniforms, {
+              cacheKey: 'iu-landmark-glass',
+              groundAO: true,
+              weathering: true,
+              interiorParallax: Boolean(qualityPreset.interiorParallax),
+              useWindowMaskAttr: true,
+            });
+          } else {
             attachVolumetricFogAndHooks(o.material, overhaulUniforms, { cacheKey: 'iu-solid-weathered', groundAO: true, weathering: true });
           }
         });
@@ -321,7 +330,8 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
       const model = buildCentralLibrary(building, { entrances: entries.length ? entries : undefined, baseHeight: building.height });
       if (overhaulTextures.active) {
         model.group.traverse((o) => {
-          if (o.isMesh && o.material?.isMeshStandardMaterial) {
+          if (!o.isMesh || !o.material?.isMeshStandardMaterial || !o.material.vertexColors) return;
+          if (o.name.endsWith('-glass')) {
             attachVolumetricFogAndHooks(o.material, overhaulUniforms, {
               cacheKey: 'iu-landmark-glass',
               groundAO: true,
@@ -329,6 +339,8 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
               interiorParallax: Boolean(qualityPreset.interiorParallax),
               useWindowMaskAttr: true,
             });
+          } else {
+            attachVolumetricFogAndHooks(o.material, overhaulUniforms, { cacheKey: 'iu-solid-weathered', groundAO: true, weathering: true });
           }
         });
       }
@@ -362,7 +374,8 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
       const model = buildAcademicLandmark(building, { entrances: entries.length ? entries : undefined, baseHeight: building.height });
       if (overhaulTextures.active) {
         model.group.traverse((o) => {
-          if (o.isMesh && o.material?.isMeshStandardMaterial && o.material.vertexColors) {
+          if (!o.isMesh || !o.material?.isMeshStandardMaterial || !o.material.vertexColors) return;
+          if (o.name.endsWith('-glass')) {
             attachVolumetricFogAndHooks(o.material, overhaulUniforms, {
               cacheKey: 'iu-landmark-glass',
               groundAO: true,
@@ -370,6 +383,8 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
               interiorParallax: Boolean(qualityPreset.interiorParallax),
               useWindowMaskAttr: true,
             });
+          } else {
+            attachVolumetricFogAndHooks(o.material, overhaulUniforms, { cacheKey: 'iu-solid-weathered', groundAO: true, weathering: true });
           }
         });
       }

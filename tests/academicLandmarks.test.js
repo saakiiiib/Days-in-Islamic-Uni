@@ -16,11 +16,11 @@ const map = buildMapData(parseOsm(readFileSync(new URL('../public/data/map.osm',
 const roadAppearance = buildRoadAppearance(map);
 
 const TARGETS = [
-  { key: 'administration', osmType: 'relation', id: ACADEMIC_LANDMARK_IDS.administration, drawCalls: 3, courtyards: 1, height: 9.6 },
-  { key: 'newAdministration', osmType: 'way', id: ACADEMIC_LANDMARK_IDS.newAdministration, drawCalls: 1, courtyards: 0, height: 9.6 },
-  { key: 'rabindraNazrul', osmType: 'relation', id: ACADEMIC_LANDMARK_IDS.rabindraNazrul, drawCalls: 1, courtyards: 2, height: 9.6 },
-  { key: 'ibnSina', osmType: 'relation', id: ACADEMIC_LANDMARK_IDS.ibnSina, drawCalls: 1, courtyards: 2, height: 16.0 },
-  { key: 'businessAdmin', osmType: 'relation', id: ACADEMIC_LANDMARK_IDS.businessAdmin, drawCalls: 1, courtyards: 1, height: 19.2 },
+  { key: 'administration', osmType: 'relation', id: ACADEMIC_LANDMARK_IDS.administration, drawCalls: 5, courtyards: 1, height: 9.6 },
+  { key: 'newAdministration', osmType: 'way', id: ACADEMIC_LANDMARK_IDS.newAdministration, drawCalls: 3, courtyards: 0, height: 9.6 },
+  { key: 'rabindraNazrul', osmType: 'relation', id: ACADEMIC_LANDMARK_IDS.rabindraNazrul, drawCalls: 3, courtyards: 2, height: 9.6 },
+  { key: 'ibnSina', osmType: 'relation', id: ACADEMIC_LANDMARK_IDS.ibnSina, drawCalls: 3, courtyards: 2, height: 16.0 },
+  { key: 'businessAdmin', osmType: 'relation', id: ACADEMIC_LANDMARK_IDS.businessAdmin, drawCalls: 3, courtyards: 1, height: 19.2 },
 ];
 
 const targetBuildings = TARGETS.map(spec => {
@@ -87,8 +87,11 @@ test('all 5 academic landmarks produce finite bounded geometry within vertex, dr
     assert.equal(staticMesh.castShadow, true);
     assert.equal(staticMesh.receiveShadow, true);
     assert.equal(mat.vertexColors, true);
-    assert.equal(mat.roughness, 0.80);
+    assert.equal(mat.roughness, 0.85);
     assert.equal(mat.envMapIntensity, 0.35);
+    const glassMesh = model.group.getObjectByName(`academic-landmark-${spec.key}-glass`);
+    assert.ok(glassMesh?.isMesh, `${spec.key}: has dedicated PBR glass mesh`);
+    assert.ok(glassMesh.material.roughness < mat.roughness, `${spec.key}: glass glossier than wall`);
 
     const pos = geo.getAttribute('position');
     const norm = geo.getAttribute('normal');
@@ -99,9 +102,11 @@ test('all 5 academic landmarks produce finite bounded geometry within vertex, dr
     assert.ok([...norm.array].every(Number.isFinite), `${spec.key}: all static normals finite`);
     assert.ok([...col.array].every(Number.isFinite), `${spec.key}: all static vertex colors finite`);
 
-    // Exact roofRise consistency
+    // Exact roofRise consistency across all static PBR meshes (wall/glass/metal)
+    const staticMeshes = model.group.children.filter(c => c.isMesh && !c.name.includes('flag'));
+    const maxY = Math.max(...staticMeshes.map(m => m.geometry.boundingBox.max.y));
     assert.ok(
-      Math.abs(geo.boundingBox.max.y - (building.height + d.roofRise)) < 1e-3,
+      Math.abs(maxY - (building.height + d.roofRise)) < 1e-3,
       `${spec.key}: boundingBox.max.y matches baseHeight + roofRise`
     );
 

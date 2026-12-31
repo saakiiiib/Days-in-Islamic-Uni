@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { pointInPolygon, pointToSegmentDistance } from '../../map/geometry.js';
 import { buildingGeometry, ringArea } from '../geometry.js';
 import { wallEdges, tintGeometry } from '../facades.js';
+import { buildLandmarkMeshSet, createLandmarkSignboard } from './landmarkMaterials.js';
 
 export const CENTRAL_LIBRARY_ID = '532464097';
 const REFERENCES = Object.freeze([
@@ -12,15 +13,15 @@ const REFERENCES = Object.freeze([
 ]);
 
 const PALETTE = Object.freeze({
-  ochreMain: 0xdbb23b,
-  ochreShade: 0xc89d2f,
-  ochreDeep: 0xb18723,
-  concreteLight: 0xebe6d8,
-  concreteCap: 0xf2eee2,
-  concreteMid: 0xd9d3c3,
-  concreteShadow: 0xc2bba9,
-  plinth: 0x8e8a7d,
-  steelGlass: 0x263236,
+  ochreMain: 0xe2a814,
+  ochreShade: 0xc99210,
+  ochreDeep: 0xa8780b,
+  concreteLight: 0xf0ece0,
+  concreteCap: 0xf6f3ea,
+  concreteMid: 0xddd7c8,
+  concreteShadow: 0xc4bdaa,
+  plinth: 0x8b877a,
+  steelGlass: 0x1d2e38,
   steelMullion: 0x1a2326,
 });
 
@@ -664,16 +665,57 @@ export function buildCentralLibrary(building, options = {}) {
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
 
-  const material = new THREE.MeshStandardMaterial({
-    color: 0xffffff, vertexColors: true, roughness: .76, side: THREE.DoubleSide,
+  const meshSet = buildLandmarkMeshSet('central-library-architecture', geometry, {
+    partition: {
+      glassColors: [PALETTE.steelGlass],
+      metalColors: [PALETTE.steelMullion],
+      bakePlinthAO: true,
+      aoFloorY: 0,
+      aoHeight: 0.9,
+      aoMin: 0.78,
+    },
+    materials: {
+      wallRoughness: 0.82,
+      wallSide: THREE.DoubleSide,
+    },
   });
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.name = 'central-library-architecture';
-  mesh.castShadow = mesh.receiveShadow = true;
+  geometry.dispose();
+  if (meshSet.meshes.wall) {
+    meshSet.meshes.wall.name = 'central-library-architecture';
+  }
 
   const group = new THREE.Group();
   group.name = 'central-library-landmark';
-  group.add(mesh);
+  for (const m of meshSet.meshList) group.add(m);
+
+  // Entrance signboard mounted on the entrance canopy fascia (above y=0..3.0 entry raycast)
+  const extraGeometries = [];
+  const extraMaterials = [];
+  const extraTextures = [];
+  const primaryEntry = entries[0];
+  const signTex = primaryEntry?.edge
+    ? createLandmarkSignboard({
+        title: 'CENTRAL LIBRARY',
+        subtitle: 'কেন্দ্রীয় গ্রন্থাগার · ইসলামী বিশ্ববিদ্যালয়',
+        bgColor: '#1f3644',
+        textColor: '#f9f5e8',
+        accentColor: '#e2a814',
+      })
+    : null;
+  if (signTex && primaryEntry?.edge) {
+    extraTextures.push(signTex);
+    const signMat = new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.4, metalness: 0.1 });
+    extraMaterials.push(signMat);
+    const signW = Math.min(4.8, Math.max(2.8, primaryEntry.edge.length * 0.18));
+    const signGeo = new THREE.PlaneGeometry(signW, 0.56);
+    extraGeometries.push(signGeo);
+    const signMesh = new THREE.Mesh(signGeo, signMat);
+    signMesh.name = 'central-library-signboard';
+    const pos = primaryEntry.edge.at(primaryEntry.distance, 3.85, overhang * 0.65);
+    signMesh.position.set(pos[0], pos[1], pos[2]);
+    signMesh.rotation.y = Math.atan2(primaryEntry.edge.nx, primaryEntry.edge.nz);
+    group.add(signMesh);
+  }
 
   const diagnostics = {
     osmType: 'way',
@@ -689,7 +731,7 @@ export function buildCentralLibrary(building, options = {}) {
     forkedColumnCount,
     windowBayCount,
     monitorPolygons,
-    drawCalls: 1,
+    drawCalls: meshSet.drawCalls + extraGeometries.length,
     collisionObjects: 0,
     sourceUrls: [...REFERENCES],
     observedAt: '2018-11-21',
@@ -703,8 +745,10 @@ export function buildCentralLibrary(building, options = {}) {
     dispose() {
       if (disposed) return;
       disposed = true;
-      geometry.dispose();
-      material.dispose();
+      meshSet.dispose();
+      for (const g of extraGeometries) g.dispose();
+      for (const m of extraMaterials) m.dispose();
+      for (const t of extraTextures) t.dispose();
       group.removeFromParent();
       group.clear();
     },

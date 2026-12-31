@@ -14,23 +14,30 @@ const entrances = chooseEntries(building, map.roads, map.entrances);
 test('auditorium retains the actual footprint and source data with bounded single-batch geometry', () => {
   const before = JSON.stringify(building), model = buildAuditorium(building, { entrances });
   assert.equal(JSON.stringify(building), before);
-  assert.equal(model.diagnostics.drawCalls, 1); assert.equal(model.diagnostics.collisionObjects, 0);
+  assert.ok(model.diagnostics.drawCalls >= 2 && model.diagnostics.drawCalls <= 3, `expected 2..3 PBR draw calls, got ${model.diagnostics.drawCalls}`); assert.equal(model.diagnostics.collisionObjects, 0);
   assert.equal(model.diagnostics.entries[0].source, 'illustrative');
   assert.equal(model.diagnostics.entries[0].surveyed, false);
   assert.match(model.diagnostics.heightStatus, /unmeasured/);
   assert.match(model.diagnostics.detailStatus, /illustrative/);
-  const mesh = model.group.children[0], geometry = mesh.geometry, positions = geometry.getAttribute('position');
-  assert.equal(geometry.groups.length, 0);
-  assert.equal(positions.count, geometry.getAttribute('color').count);
-  assert.ok(positions.count < 70000);
-  assert.ok([...positions.array].every(Number.isFinite));
-  for (let i = 0; i < positions.count; i++) {
-    const p = [positions.getX(i), positions.getZ(i)];
-    if (pointInPolygon(p, building.polygons[0])) continue;
-    const distance = Math.min(...building.polygons[0][0].slice(1).map((b, j) => pointToSegmentDistance(p, building.polygons[0][0][j], b)));
-    assert.ok(distance <= model.diagnostics.maxFacadeProjection + .001, 'trim cannot spread across the grounds/roads');
+  const meshes = model.group.children.filter(c => c.isMesh);
+  assert.equal(meshes.length, model.diagnostics.drawCalls);
+  let totalVerts = 0, maxY = -Infinity;
+  for (const mesh of meshes) {
+    const geometry = mesh.geometry, positions = geometry.getAttribute('position');
+    assert.equal(geometry.groups.length, 0);
+    assert.equal(positions.count, geometry.getAttribute('color').count);
+    totalVerts += positions.count;
+    maxY = Math.max(maxY, geometry.boundingBox.max.y);
+    assert.ok([...positions.array].every(Number.isFinite));
+    for (let i = 0; i < positions.count; i++) {
+      const p = [positions.getX(i), positions.getZ(i)];
+      if (pointInPolygon(p, building.polygons[0])) continue;
+      const distance = Math.min(...building.polygons[0][0].slice(1).map((b, j) => pointToSegmentDistance(p, building.polygons[0][0][j], b)));
+      assert.ok(distance <= model.diagnostics.maxFacadeProjection + .001, 'trim cannot spread across the grounds/roads');
+    }
   }
-  assert.ok(Math.abs(geometry.boundingBox.max.y - building.height - model.diagnostics.roofRise) < 1e-4);
+  assert.ok(totalVerts < 70000);
+  assert.ok(Math.abs(maxY - building.height - model.diagnostics.roofRise) < 1e-4);
   for (const polygon of model.diagnostics.hallPolygons) for (const ring of polygon) for (const p of ring) {
     assert.ok(pointInPolygon(p, building.polygons[0]), 'raised hall roof is clipped to the mapped source');
   }
