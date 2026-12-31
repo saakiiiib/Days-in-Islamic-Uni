@@ -2,6 +2,7 @@ import { CampusSideCharacters } from '../world/sideCharacters.js';
 import { PlayerController } from '../player/controller.js';
 import { CampusQueries } from '../navigation/campusQueries.js';
 import { buildPedestrianGraph } from '../navigation/graph.js';
+import { createParkedVehicle } from '../vehicle/parked.js';
 import { createVanFleet } from '../vehicle/fleet.js';
 import { createShuttleFleet } from '../vehicle/shuttleFleet.js';
 import { VehicleSession } from '../vehicle/session.js';
@@ -34,7 +35,9 @@ export class CampusSimulation {
     this.ambulanceGroup = this.ambulance.group;
     this.sideCharacters = new CampusSideCharacters(this.queries);
     this.sideCharactersGroup = this.sideCharacters.group;
+    this.parkedVehicles = [];
     const activeTraffic = () => [
+      ...this.parkedVehicles,
       ...this.vans,
       ...this.shuttles,
       ...(this.bus && this.bus.occupied ? [this.bus] : []),
@@ -73,9 +76,17 @@ export class CampusSimulation {
   loadShuttleModels(options = {}) {
     return this._loadShuttleModels?.(options) ?? Promise.resolve({ status: 'skipped' });
   }
+  /** Register a decorative parked vehicle so people and traffic cannot pass through it. */
+  addParkedVehicle(spot, config) {
+    const parked = createParkedVehicle(spot, config, this.queries.groundHeight(spot.x, spot.z));
+    this.parkedVehicles.push(parked);
+    this.session.parkedVehicles = this.parkedVehicles;
+    this.session.refreshParkedCollision();
+    return parked;
+  }
   setSuspended(suspended) { this.suspended = !!suspended; }
   get allVehicles() {
-    const list = [...this.vans, ...this.shuttles];
+    const list = [...this.vans, ...this.shuttles, ...this.parkedVehicles];
     if (this.bus) list.push(this.bus);
     if (this.ambulance) list.push(this.ambulance);
     return list;
@@ -113,7 +124,7 @@ export class CampusSimulation {
       }
       if (this.sideCharacters) this.sideCharacters.update(step, this.session.entity?.position ?? null);
       if (this.ambulance) {
-        const ambEvent = this.ambulance.update(step, { crowd: this.crowd });
+        const ambEvent = this.ambulance.update(step, { crowd: this.crowd, traffic: this.allVehicles });
         if (ambEvent) this.events.push(ambEvent);
       }
       this.driverController.update(step, { pedestrians: this.crowd.agents, onImpact: impact => this.impacts.handle(impact), player: this.session.driving ? null : this.player });

@@ -5,11 +5,12 @@ import { batchStaticGlb } from '../world/batchStaticGlb.js';
 export const SHUTTLE_MODEL_RELATIVE_PATH = 'models/electric_campus_shuttle.glb';
 
 export const SHUTTLE_CONFIG = Object.freeze({
-  maxSpeed: 9.5,            // ~34.2 km/h forward cap
-  reverseSpeed: 3.0,        // ~10.8 km/h reverse cap
-  acceleration: 3.0,
-  reverseAcceleration: 1.9,
-  braking: 6.2,
+  maxSpeed: 6.9,            // ~25 km/h, typical campus electric cart
+  reverseSpeed: 2.0,        // ~7 km/h reverse cap
+  acceleration: 1.6,
+  reverseAcceleration: 1.2,
+  braking: 4.0,
+  lateralAccel: 2.5,
   rolling: 0.22,
   drag: 0.017,
   wheelbase: 2.60,          // Axle_RL/RR z=1.24 minus Steer_FL/FR z=-1.36

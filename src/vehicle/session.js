@@ -23,7 +23,7 @@ export class VehicleSession {
   }
 
   get allVehicles() {
-    const list = [...this.vans, ...this.shuttles];
+    const list = [...this.vans, ...this.shuttles, ...(this.parkedVehicles ?? [])];
     if (this.bus) list.push(this.bus);
     return list;
   }
@@ -35,7 +35,7 @@ export class VehicleSession {
       return;
     }
     const proxy = new Group();
-    for (const van of this.allVehicles) if (!this.driving || van !== this.van) proxy.add(van.createParkedCollider());
+    for (const van of this.allVehicles) if (van.createParkedCollider && (!this.driving || van !== this.van)) proxy.add(van.createParkedCollider());
     proxy.updateMatrixWorld(true); this.player.setDynamicObstacles(proxy); disposeProxy(proxy);
   }
 

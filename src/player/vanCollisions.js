@@ -21,7 +21,7 @@ material.dispose();
 const busWorlds = new Map();
 const shuttleWorlds = new Map();
 function vehicleWorld(van) {
-  if (van.isShuttle) {
+  if (van.isShuttle || van.isStatic) {
     const { halfWidth, height = 2.05, front, rear } = van.config;
     const key = `${halfWidth},${height},${front},${rear}`;
     if (!shuttleWorlds.has(key)) {

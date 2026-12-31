@@ -29,16 +29,16 @@ test('electric cargo model has exactly one front/two rear wheels and compact ref
 });
 
 test('van accelerates progressively, has a bounded low top speed, coasts and brakes to a stop', () => {
-  const v = van(); simulate(v, .5, { forward: true }); assert.ok(v.speed > 1 && v.speed < 1.5);
-  simulate(v, 3, { forward: true }); assert.ok(v.speed <= 8 && v.speed > 7);
-  const before = v.position.z; simulate(v, .5, {}); assert.ok(v.position.z < before && v.speed > 5 && v.speed < 8);
+  const v = van(); simulate(v, .5, { forward: true }); assert.ok(v.speed > .5 && v.speed < 1);
+  simulate(v, 3, { forward: true }); assert.ok(v.speed <= 4.5 && v.speed > 4);
+  const before = v.position.z; simulate(v, .5, {}); assert.ok(v.position.z < before && v.speed > 3 && v.speed < 4.5);
   simulate(v, 2, { forward: true, brake: true }); assert.equal(v.speed, 0); v.dispose();
 });
 
 test('S brakes forward momentum before reversing and reverse speed stays bounded', () => {
   const v = van(); simulate(v, 1, { forward: true }); const start = v.speed;
   v.update(1 / 60, { back: true }); assert.ok(v.speed > 0 && v.speed < start);
-  simulate(v, 2.5, { back: true }); assert.ok(v.speed < -1 && v.speed >= -2.5);
+  simulate(v, 2.5, { back: true }); assert.ok(v.speed < -.8 && v.speed >= -1.5);
   const z = v.position.z; simulate(v, .2, { back: true }); assert.ok(v.position.z > z); v.dispose();
 });
 
@@ -61,7 +61,7 @@ test('full van footprint stops at a thin wall, including reverse travel and swep
     const q = queries({ buildings: [{ polygons: square(-20, -.05, 40, .1) }] });
     const v = van(q, { x: 0, z: 5, yaw: reverse ? Math.PI : 0 }); v.speed = reverse ? -8 : 8;
     let hit = false;
-    for (let i = 0; i < 120; i++) { v.update(1 / 60, reverse ? { back: true } : { forward: true }); hit ||= v.hitObstacle; assert.ok(q.rectangleClear(v.position, v.yaw, v.config)); }
+    for (let i = 0; i < 200; i++) { v.update(1 / 60, reverse ? { back: true } : { forward: true }); hit ||= v.hitObstacle; assert.ok(q.rectangleClear(v.position, v.yaw, v.config)); }
     assert.ok(hit); assert.ok(v.position.z >= (reverse ? v.config.rear : v.config.front) + .085 - 1e-6); v.dispose();
   }
   const q = queries({ buildings: [{ polygons: square(2, -8, 1, 16) }] }), v = van(q, { x: 0, z: 0, yaw: 0 });
@@ -73,7 +73,7 @@ test('water blocks the complete cart while the correctly aligned mapped bridge r
   const bridge = { width: 2.2, paths: [[[0, 16], [0, -16]]], polygons: bufferPaths([[[0, 16], [0, -16]]], 2.2), elevation: .45, rampLength: 4 };
   const q = queries({ water: [{ polygons: square(-12, -12, 24) }], bridges: [bridge] });
   const crossing = van(q, { x: 0, z: 18, yaw: 0 }); let height = 0;
-  for (let i = 0; i < 390; i++) { crossing.update(1 / 60, { forward: true }); crossing.syncVisuals(1 / 60); height = Math.max(height, crossing.position.y); }
+  for (let i = 0; i < 620; i++) { crossing.update(1 / 60, { forward: true }); crossing.syncVisuals(1 / 60); height = Math.max(height, crossing.position.y); }
   assert.ok(crossing.position.z < -17, `crossed to ${crossing.position.z}`); assert.ok(height > .44);
   const blocked = van(q, { x: 3, z: 18, yaw: 0 }); simulate(blocked, 5, { forward: true }); assert.ok(blocked.position.z >= 13.7);
   assert.ok(q.rectangleClear(blocked.position, blocked.yaw, blocked.config)); crossing.dispose(); blocked.dispose();
@@ -168,4 +168,12 @@ test('E is one-shot, Space brake is held, and pause/focus clear both interaction
   input.setEnabled(false); assert.equal(input.snapshot().brake, false); assert.equal(input.snapshot().interact, false);
   input.setEnabled(true); key('KeyE', true); assert.equal(input.snapshot().interact, false);
   key('KeyE', false, 'keyup'); key('KeyE'); win.dispatchEvent(new Event('blur')); assert.equal(input.snapshot().interact, false); input.dispose();
+});
+
+test('overlapBound covers Red Bus vs Parked Coach nose-to-nose and rear-to-nose contact', async () => {
+  const { overlapBound } = await import('../src/vehicle/contacts.js');
+  const { BUS_CONFIG } = await import('../src/vehicle/busModel.js');
+  const parkedCoach = { halfWidth: 1.26, front: 4.75, rear: 4.75, height: 3 };
+  const bound = overlapBound(BUS_CONFIG, parkedCoach);
+  assert.ok(bound > BUS_CONFIG.rear + parkedCoach.front, `expected bound (${bound}) > rear-to-nose contact (${BUS_CONFIG.rear + parkedCoach.front})`);
 });
