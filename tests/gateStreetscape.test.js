@@ -28,7 +28,7 @@ test('gateStreetscape builds <= 5 batched meshes including shops, stall, and sig
   assert.equal(meshCount, 5);
   assert.ok(solidTris > 1500, `expected opposite shops/stalls/vehicles in solid batch, got ${solidTris} tris`);
   assert.equal(GATE_OPPOSITE_OSM_BUILDINGS.length, 7);
-  assert.ok(Math.abs(GATE_WHITE_STALL.cx - 5.35) < 0.1 && Math.abs(GATE_WHITE_STALL.cz - 18.1) < 0.1);
+  assert.ok(Math.abs(GATE_WHITE_STALL.cx - 5.35) < 0.1 && Math.abs(GATE_WHITE_STALL.cz - 26.5) < 0.1);
   streetscape.dispose();
   assert.equal(streetscape.group.children.length, 0);
 });

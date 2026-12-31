@@ -16,7 +16,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
  * - Sagging catenary overhead wires linking relocated poles (lz = 32.5).
  * - Opposite-side low-rise Bangladeshi shop row (lz ~47..60, lx -100..+100), reusing all
  *   7 untrimmed OSM building polygons read-only (trimmedMap.buildings.length stays 57).
- * - White-roofed elongated stall at (5.3, 18.1), 7.0 x 2.6 m (3.7,15.0 -> 7.0,21.2).
+ * - White-roofed elongated stall at (5.35, 26.5), moved back toward highway end of pitch (Boss 2026-12-31), 7.0 x 2.6 m.
  * - Southern vendor pad & tea/snack stalls (2021 aerial commons photo).
  * - Illustrative roadside CNG auto-rickshaws, cycle-rickshaws, motorcycles & waiting bay
  *   near (19.3, 31.8) & (33.5, 30.2), clear of widened highway & gate opening.
@@ -70,7 +70,7 @@ export const GATE_FORECOURT_CUTOUT_LOCAL = Object.freeze([
 export const GATE_ISLAND_CENTER = Object.freeze({ lx: -2.19, lz: 21.23, radius: 3.75 });
 export const GATE_WALL_CONNECTOR = Object.freeze({ x0: 26.26, z0: 12.14, x1: 35.0, z1: 12.14 });
 export const GATE_WHITE_STALL = Object.freeze({
-  cx: 5.35, cz: 18.1, length: 7.0, width: 2.6, yaw: -Math.atan2(3.3, 6.2),
+  cx: 5.35, cz: 26.5, length: 7.0, width: 2.6, yaw: -Math.atan2(3.3, 6.2),
 });
 export const GATE_HIGHWAY_POLES = Object.freeze([
   [-60.0, 34.2],
@@ -598,7 +598,7 @@ function buildSolidStreetscapeGeometry() {
     shopIdx++;
   }
 
-  // --- 5. White-roofed elongated stall at (5.35, 18.1), 7.0 x 2.6 m (3.7,15.0 -> 7.0,21.2) ---
+  // --- 5. White-roofed elongated stall at (5.35, 26.5), back toward end of pitch ---
   {
     const { cx, cz, length, width, yaw } = GATE_WHITE_STALL;
     const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
