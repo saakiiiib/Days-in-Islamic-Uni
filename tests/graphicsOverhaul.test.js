@@ -136,6 +136,14 @@ test('postProcessing falls back cleanly in Node and weatherEffects updates rain 
   assert.equal(fx.rainLines.visible, true);
   assert.equal(fx.shaftMesh.visible, false);
   fx.update(0.016, { x: 10, y: 0, z: 10 }, 1.0);
+  for (let i = 0; i < 200; i++) fx.update(0.05, { x: 10, y: 0, z: 10 }, 2.0);
+  const rainArr = fx.rainLines.geometry.getAttribute('position').array;
+  for (let i = 0; i < 120; i++) {
+    const rx = rainArr[i * 6];
+    const rz = rainArr[i * 6 + 2];
+    assert.ok(rx >= 10 - 27.1 && rx <= 10 + 27.1, `raindrop x=${rx} escaped wrap box`);
+    assert.ok(rz >= 10 - 27.1 && rz <= 10 + 27.1, `raindrop z=${rz} escaped wrap box`);
+  }
   fx.applyLighting(campusTimeOfDayLighting({ season: 'march', timeOfDay: 'golden', sky: 'clear' }));
   assert.equal(fx.rainLines.visible, false);
   assert.equal(fx.shaftMesh.visible, true);

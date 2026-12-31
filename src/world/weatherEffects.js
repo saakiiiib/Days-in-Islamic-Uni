@@ -188,11 +188,10 @@ export function createWeatherEffects({ rainCount = 1200, sunShafts = true, softw
       let lz = rainSeeds[i * 4 + 2];
       lx += slantX * 14 * step;
       lz += slantZ * 14 * step;
-      if (ly < -1.0) {
-        ly += spanY;
-        lx = ((lx + spanXZ * 1.5) % spanXZ) - spanXZ * 0.5;
-        lz = ((lz + spanXZ * 1.5) % spanXZ) - spanXZ * 0.5;
-      }
+      if (ly < -1.0) ly += spanY;
+      // True Euclidean modulo keeps rain centered within [-spanXZ/2, +spanXZ/2] under sustained wind drift.
+      lx = (((lx + spanXZ * 0.5) % spanXZ) + spanXZ) % spanXZ - spanXZ * 0.5;
+      lz = (((lz + spanXZ * 0.5) % spanXZ) + spanXZ) % spanXZ - spanXZ * 0.5;
       rainSeeds[i * 4] = lx;
       rainSeeds[i * 4 + 1] = ly;
       rainSeeds[i * 4 + 2] = lz;
