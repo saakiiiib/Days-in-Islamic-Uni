@@ -6,7 +6,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
  * origin (304.91, -64.49), yaw 1.8850, +lx NNW along boundary, +lz ENE toward highway).
  *
  * Phase 3a + 3b:
- * - Continuous pale dusty/concrete forecourt plaza (eliminates artificial triangular
+ * - Continuous pitch/asphalt forecourt plaza, 2026 photo tone (eliminates artificial triangular
  *   median & split Y-forks visually while leaving map.roads nav/collision intact).
  * - Widened Kushtia-Jhenaidah Highway N704 (10.6 m wide, +/-300 m context with +/-150 m
  *   detailed asphalt, worn dusty shoulders, and faded dashed centerline along exact
@@ -151,29 +151,50 @@ function createStreetscapeTextures(size = 512) {
     return tex;
   };
 
-  // Pale dusty/sandy concrete forecourt plaza matching 2021 aerial commons photo
+  // Pitch/asphalt forecourt matching recent 2026 gate photo: grey-brown
+  // worn pitch like the highway, dusty patches and dark repairs, not white concrete.
   const plazaSurf = makeCanvas(size, size);
   let plazaMap = null;
   if (plazaSurf) {
     const { canvas, ctx } = plazaSurf;
-    ctx.fillStyle = '#c8bca6';
+    ctx.fillStyle = '#5a554e';
     ctx.fillRect(0, 0, size, size);
-    for (let i = 0; i < 65; i++) {
+    for (let i = 0; i < 90; i++) {
       const px = rng() * size;
       const py = rng() * size;
-      const rad = size * (0.06 + rng() * 0.14);
+      const rad = size * (0.05 + rng() * 0.16);
       const g = ctx.createRadialGradient(px, py, 2, px, py, rad);
-      g.addColorStop(0, rng() < 0.55 ? 'rgba(176, 154, 128, 0.24)' : 'rgba(218, 210, 194, 0.22)');
-      g.addColorStop(1, 'rgba(180, 165, 142, 0.0)');
+      const tone = rng();
+      g.addColorStop(0, tone < 0.4 ? 'rgba(62, 59, 55, 0.34)' : tone < 0.75 ? 'rgba(122, 108, 88, 0.28)' : 'rgba(88, 82, 74, 0.30)');
+      g.addColorStop(1, 'rgba(90, 85, 78, 0.0)');
       ctx.fillStyle = g;
       ctx.fillRect(px - rad, py - rad, rad * 2, rad * 2);
     }
-    for (let i = 0; i < Math.round(size * 7); i++) {
-      const v = Math.floor(145 + rng() * 75);
-      ctx.fillStyle = `rgba(${v},${v - 10},${v - 26},0.16)`;
+    // Dark pitch repair patches and cracks
+    for (let i = 0; i < 26; i++) {
+      ctx.fillStyle = `rgba(48, 46, 43, ${0.18 + rng() * 0.22})`;
+      ctx.fillRect(rng() * size, rng() * size, size * (0.04 + rng() * 0.12), size * (0.02 + rng() * 0.05));
+    }
+    ctx.strokeStyle = 'rgba(40, 38, 35, 0.35)';
+    for (let i = 0; i < 34; i++) {
+      ctx.lineWidth = 1 + rng() * 1.5;
+      ctx.beginPath();
+      let x = rng() * size;
+      let y = rng() * size;
+      ctx.moveTo(x, y);
+      for (let s = 0; s < 4; s++) {
+        x += (rng() - 0.5) * size * 0.16;
+        y += (rng() - 0.5) * size * 0.16;
+        ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    for (let i = 0; i < Math.round(size * 9); i++) {
+      const v = Math.floor(70 + rng() * 85);
+      ctx.fillStyle = `rgba(${v},${v - 4},${v - 12},0.18)`;
       ctx.fillRect(rng() * size, rng() * size, 2, 2);
     }
-    plazaMap = finish(canvas, 3, 2);
+    plazaMap = finish(canvas, 4, 3);
   }
 
   // Worn Bangladeshi highway asphalt with twin wheel tracks and dusty edge fade
@@ -750,7 +771,7 @@ export function createGateStreetscape({ textureSize = 512 } = {}) {
   // 1. Forecourt plaza (1 draw call)
   const plazaGeo = buildForecourtPolygonGeometry(GATE_FORECOURT_POLYGON, GATE_PLAZA_Y);
   const plazaMat = new THREE.MeshStandardMaterial({
-    color: textures.plazaMap ? 0xffffff : 0xc8bca6,
+    color: textures.plazaMap ? 0xffffff : 0x5a554e,
     map: textures.plazaMap ?? null,
     roughness: 0.94,
     metalness: 0.0,
