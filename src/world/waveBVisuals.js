@@ -338,10 +338,21 @@ export async function applyWaveBPhotoEnhancements(world, assetLoader, options = 
     ]);
     if (assetLoader.disposed) return;
 
-    // 1A. Dedicated 3D Landmark Meshes (BBA Brick, Auditorium Brick, Central Library Concrete)
+    // 1A. Dedicated 3D Landmark Meshes (BBA Brick, Auditorium Brick, Central Library Concrete + Campus Plaster)
     attachPBRMapsToMesh(findLandmarkMesh('academic-landmark-businessAdmin-architecture'), bbaMaps, 4.5, 0.42);
     attachPBRMapsToMesh(findLandmarkMesh('auditorium-layered-roof-and-arches'), audiMaps, 4.5, 0.42);
     attachPBRMapsToMesh(findLandmarkMesh('central-library-architecture'), libMaps, 4.5, 0.36);
+    const [plasterNormal, plasterRough] = await Promise.all([
+      assetLoader.loadTexture('assets/textures/landmarks/campus_plaster_normal.webp', { isSRGB: false, repeat: [2, 2], paceUpload: true }).catch(() => null),
+      assetLoader.loadTexture('assets/textures/landmarks/campus_plaster_roughness.webp', { isSRGB: false, repeat: [2, 2], paceUpload: true }).catch(() => null),
+    ]);
+    if (!assetLoader.disposed && (plasterNormal || plasterRough)) {
+      const plasterMaps = { normal: plasterNormal, roughness: plasterRough };
+      for (const key of ['administration', 'rabindraNazrul', 'ibnSina']) {
+        attachPBRMapsToMesh(findLandmarkMesh(`academic-landmark-${key}-architecture`), plasterMaps, 4.5, 0.34);
+      }
+      attachPBRMapsToMesh(findLandmarkMesh('medical-centre-wall'), plasterMaps, 4.5, 0.34);
+    }
 
     // 1B. Cladding Skins on Shared Chunk Extrusions (Faculty, Mir Mosharraf, FAST, Central Cafeteria)
     const addCladBuilding = (osmType, id, maps, name, { normalScale = 0.4, tint = 0xffffff, tileMeters = 4.2 } = {}) => {

@@ -4,24 +4,25 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { pointInPolygon, pointToSegmentDistance } from '../../map/geometry.js';
 import { buildingGeometry } from '../geometry.js';
 import { wallEdges, tintGeometry } from '../facades.js';
+import { buildLandmarkMeshSet, createLandmarkSignboard } from './landmarkMaterials.js';
 
 export const AUDITORIUM_ID = '7650711';
 const PHOTO_URL = 'https://commons.wikimedia.org/wiki/File:Architectures_of_Islamic_University,_Bangladesh._Birshreshtha_Hamidur_Rahman_Auditorium.jpg';
 
 const PALETTE = Object.freeze({
-  cream: 0xebe0cd,
-  creamLight: 0xf4efe4,
-  creamReveal: 0xcab7a1,
-  terracotta: 0xa25444,
-  terracottaDeep: 0x803e32,
-  soffitShadow: 0x6b352b,
-  plinth: 0xc7b49f,
-  roofDeck: 0xcfc4b5,
-  parapet: 0xddcdba,
-  spandrel: 0x8d4a3d,
-  nicheDark: 0x3b2f2d,
-  louverBack: 0x2d3538,
-  louverSlat: 0x5c6366,
+  cream: 0xe6dac5,
+  creamLight: 0xf2ece0,
+  creamReveal: 0xc5b19a,
+  terracotta: 0xa8503c,
+  terracottaDeep: 0x7e392b,
+  soffitShadow: 0x663026,
+  plinth: 0xc2af99,
+  roofDeck: 0xc8bdb0,
+  parapet: 0xd9c8b4,
+  spandrel: 0x914435,
+  nicheDark: 0x362a28,
+  louverBack: 0x263136,
+  louverSlat: 0x586064,
 });
 
 /** Right-handed (det = +1) wall-local transform: +X along edge, +Y up, +Z outward. */
@@ -422,29 +423,106 @@ export function buildAuditorium(building, options = {}) {
     }
     geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   }
+  // Tag vertical glazed/louver openings with aGlass & aWinSeed for interiorParallax
+  {
+    const posAttr = geometry.getAttribute('position');
+    const nrmAttr = geometry.getAttribute('normal');
+    const colAttr = geometry.getAttribute('color');
+    const count = posAttr.count;
+    const aGlass = new Float32Array(count);
+    const aWinSeed = new Float32Array(count * 2);
+    const glassTargets = [new THREE.Color(PALETTE.louverBack), new THREE.Color(PALETTE.nicheDark)];
+    for (let i = 0; i + 2 < count; i += 3) {
+      const ny = nrmAttr.getY(i);
+      const r = colAttr.getX(i), g = colAttr.getY(i), b = colAttr.getZ(i);
+      const isGlass = Math.abs(ny) < 0.35 && glassTargets.some((t) => (r - t.r) ** 2 + (g - t.g) ** 2 + (b - t.b) ** 2 < 0.0008);
+      const sx = Math.floor(posAttr.getX(i) * 0.35);
+      const sy = Math.floor(posAttr.getY(i) * 0.35);
+      for (let k = 0; k < 3; k++) {
+        aGlass[i + k] = isGlass ? 1.0 : 0.0;
+        aWinSeed[(i + k) * 2] = sx;
+        aWinSeed[(i + k) * 2 + 1] = sy;
+      }
+    }
+    geometry.setAttribute('aGlass', new THREE.BufferAttribute(aGlass, 1));
+    geometry.setAttribute('aWinSeed', new THREE.BufferAttribute(aWinSeed, 2));
+  }
   geometry.computeBoundingBox(); geometry.computeBoundingSphere();
+
   const brickMaps = options.redBrickMaps ?? null;
-  const material = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    vertexColors: true,
-    roughness: brickMaps?.ormMap ? 0.96 : .78,
-    normalMap: brickMaps?.normalMap ?? null,
-    normalScale: new THREE.Vector2(0.32, 0.32),
-    side: THREE.DoubleSide,
+  const meshSet = buildLandmarkMeshSet('auditorium-layered-roof-and-arches', geometry, {
+    partition: {
+      glassColors: [PALETTE.louverBack, PALETTE.nicheDark],
+      metalColors: [PALETTE.louverSlat],
+      bakePlinthAO: true,
+      aoFloorY: 0,
+      aoHeight: 0.9,
+      aoMin: 0.8,
+    },
+    materials: {
+      wallRoughness: brickMaps?.ormMap ? 0.96 : 0.84,
+      wallMaps: brickMaps,
+      normalScale: 0.32,
+      wallSide: THREE.DoubleSide,
+    },
   });
-  const mesh = new THREE.Mesh(geometry, material); mesh.name = 'auditorium-layered-roof-and-arches'; mesh.castShadow = mesh.receiveShadow = true;
-  const group = new THREE.Group(); group.name = 'birshreshtha-hamidur-rahman-auditorium'; group.add(mesh);
+  geometry.dispose();
+  if (meshSet.meshes.wall) {
+    meshSet.meshes.wall.name = 'auditorium-layered-roof-and-arches';
+  }
+
+  const group = new THREE.Group();
+  group.name = 'birshreshtha-hamidur-rahman-auditorium';
+  for (const m of meshSet.meshList) group.add(m);
+
+  // Entrance signboard mounted above primary portico arch (clear of y=0..3.0 entry raycast)
+  const extraGeometries = [];
+  const extraMaterials = [];
+  const extraTextures = [];
+  const primaryEntry = entries[0];
+  const primaryDetail = entryDetails[0];
+  const signTex = primaryEntry?.edge
+    ? createLandmarkSignboard({
+        title: 'BIRSHRESHTHA HAMIDUR RAHMAN AUDITORIUM',
+        subtitle: 'বীরশ্রেষ্ঠ হামিদুর রহমান মিলনায়তন',
+        bgColor: '#5c2319',
+        textColor: '#f7f1e3',
+        accentColor: '#e2b963',
+        width: 768,
+      })
+    : null;
+  if (signTex && primaryEntry?.edge) {
+    extraTextures.push(signTex);
+    const signMat = new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.44, metalness: 0.08 });
+    extraMaterials.push(signMat);
+    const signW = Math.min(5.2, Math.max(3.0, primaryEntry.edge.length * 0.2));
+    const signGeo = new THREE.PlaneGeometry(signW, 0.56);
+    extraGeometries.push(signGeo);
+    const signMesh = new THREE.Mesh(signGeo, signMat);
+    signMesh.name = 'auditorium-entrance-signboard';
+    const signY = (primaryDetail?.archHeight ?? 3.6) + 0.48;
+    const pos = primaryEntry.edge.at(primaryEntry.distance, signY, projection + 0.06);
+    signMesh.position.set(pos[0], pos[1], pos[2]);
+    signMesh.rotation.y = Math.atan2(primaryEntry.edge.nx, primaryEntry.edge.nz);
+    group.add(signMesh);
+  }
+
   const diagnostics = {
     osmType: 'relation', osmId: AUDITORIUM_ID, baseHeight: height,
     heightStatus: 'caller-body-height-unmeasured', roofRise, footprintStatus: 'source-osm',
     detailStatus: 'illustrative-dimensions-from-historical-photo', entries: entryDetails, upperArches,
-    drawCalls: 1, collisionObjects: 0, maxFacadeProjection: projection + .08,
+    drawCalls: meshSet.drawCalls + extraGeometries.length, collisionObjects: 0, maxFacadeProjection: projection + .08,
     sourceUrl: PHOTO_URL, observedAt: '2021-04-04', hallPolygons,
   };
   group.userData.auditorium = diagnostics;
   let disposed = false;
   return { group, diagnostics, dispose() {
     if (disposed) return;
-    disposed = true; geometry.dispose(); material.dispose(); group.removeFromParent(); group.clear();
+    disposed = true;
+    meshSet.dispose();
+    for (const g of extraGeometries) g.dispose();
+    for (const m of extraMaterials) m.dispose();
+    for (const t of extraTextures) t.dispose();
+    group.removeFromParent(); group.clear();
   } };
 }

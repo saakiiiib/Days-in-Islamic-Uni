@@ -3,6 +3,7 @@ import polygonClipping from 'polygon-clipping';
 import { pointInPolygon, pointToSegmentDistance } from '../../map/geometry.js';
 import { buildingGeometry } from '../geometry.js';
 import { wallEdges } from '../facades.js';
+import { buildLandmarkMeshSet, createLandmarkSignboard } from './landmarkMaterials.js';
 
 export const ACADEMIC_LANDMARK_IDS = Object.freeze({
   administration: '18079380',
@@ -27,38 +28,38 @@ const PALETTES = Object.freeze({
     brass: 0xe2b963,
   }),
   culturalArts: Object.freeze({
-    wallMain: 0xe9e6df,
-    terracotta: 0x5c7c96,
-    terracottaDeep: 0x3e586e,
-    ivory: 0xf4f2ec,
+    wallMain: 0xe3dfd5,
+    terracotta: 0x5a7891,
+    terracottaDeep: 0x3b5468,
+    ivory: 0xf1eee6,
     ivoryCap: 0x5d7e99,
-    soffit: 0x8e969b,
-    plinth: 0x7b7f7e,
-    glass: 0x232e33,
-    woodMullion: 0x3b444a,
+    soffit: 0x848b90,
+    plinth: 0x757978,
+    glass: 0x1e292e,
+    woodMullion: 0x384147,
   }),
   ibnSina: Object.freeze({
-    wallMain: 0xe4e2d8,
-    accent: 0x9e4838,
-    accentDeep: 0x753126,
-    ribLight: 0xf2efe8,
-    soffit: 0x9ca3a0,
-    plinth: 0x7c8381,
-    glass: 0x1f333b,
-    stairGlass: 0x2a4a55,
+    wallMain: 0xe6e1d3,
+    accent: 0xb68a4c,
+    accentDeep: 0x7d5d33,
+    ribLight: 0xf2efe7,
+    soffit: 0x939895,
+    plinth: 0x797f7d,
+    glass: 0x1b2c34,
+    stairGlass: 0x26434e,
     tankBody: 0xc9cecc,
     tankShade: 0xa6aeac,
     tankCap: 0x46686e,
   }),
   businessAdmin: Object.freeze({
-    wallMain: 0xe5d6bd,
-    accent: 0x9b634a,
-    accentDeep: 0x744734,
-    ribLight: 0xf3ede0,
-    soffit: 0xa6947d,
-    plinth: 0x857564,
-    glass: 0x252f37,
-    stairGlass: 0x31424c,
+    wallMain: 0xe6d9c2,
+    accent: 0x9e5e46,
+    accentDeep: 0x754432,
+    ribLight: 0xf4eee2,
+    soffit: 0xa3927c,
+    plinth: 0x837362,
+    glass: 0x212c34,
+    stairGlass: 0x2c3d47,
     tankBody: 0xd1c7b8,
     tankShade: 0xb0a493,
     tankCap: 0x8f5b43,
@@ -1826,30 +1827,77 @@ export function buildAcademicLandmark(building, { entrances, baseHeight, flagpol
   }
 
   const glassList = [spec.palette.glass, spec.palette.stairGlass].filter((v) => v != null);
-  const geometry = builder.toBufferGeometry(glassList);
-  const material = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    vertexColors: true,
-    roughness: 0.80,
-    envMapIntensity: 0.35,
-    side: THREE.DoubleSide,
-  });
+  const metalList = [
+    spec.palette.mullion,
+    spec.palette.steelLight,
+    spec.palette.steelShade,
+    spec.palette.brass,
+    spec.palette.woodMullion,
+    spec.palette.tankCap,
+  ].filter((v) => v != null);
 
-  const staticMesh = new THREE.Mesh(geometry, material);
-  staticMesh.name = `academic-landmark-${spec.key}-architecture`;
-  staticMesh.castShadow = true;
-  staticMesh.receiveShadow = true;
+  const rawGeometry = builder.toBufferGeometry(glassList);
+  const meshSet = buildLandmarkMeshSet(`academic-landmark-${spec.key}`, rawGeometry, {
+    partition: {
+      glassColors: glassList,
+      metalColors: metalList,
+      bakePlinthAO: true,
+      aoFloorY: 0,
+      aoHeight: 0.9,
+      aoMin: 0.78,
+    },
+    materials: {
+      wallRoughness: 0.85,
+      wallEnvMapIntensity: 0.35,
+    },
+  });
+  rawGeometry.dispose();
+
+  // Keep primary wall mesh name compatible with Wave B PBR lookups
+  if (meshSet.meshes.wall) {
+    meshSet.meshes.wall.name = `academic-landmark-${spec.key}-architecture`;
+  }
 
   const group = new THREE.Group();
   group.name = `academic-landmark-${spec.key}`;
-  group.add(staticMesh);
+  for (const m of meshSet.meshList) group.add(m);
 
   const { flagMeshes, flagMaterials, flagTextures, flagAnimators } = built.flagResult;
   for (const fm of flagMeshes) group.add(fm);
 
+  // Institutional Bangla/English entrance signboard mounted above primary doorway (y = 3.65 m)
+  const extraGeometries = [];
+  const extraMaterials = [];
+  const extraTextures = [];
+  const primaryEntry = resolvedEntries[0];
+  const signTex = primaryEntry?.edge
+    ? createLandmarkSignboard({
+        title: spec.nameEn.toUpperCase(),
+        subtitle: spec.nameBn,
+        bgColor: spec.archetype === 'civic-admin' ? '#1c3b2e' : '#263547',
+        textColor: '#f7f4eb',
+        accentColor: '#e2b963',
+      })
+    : null;
+  if (signTex && primaryEntry?.edge) {
+    extraTextures.push(signTex);
+    const signMat = new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.42, metalness: 0.08 });
+    extraMaterials.push(signMat);
+    const signW = Math.min(4.8, Math.max(2.6, primaryEntry.edge.length * 0.22));
+    const signGeo = new THREE.PlaneGeometry(signW, 0.56);
+    extraGeometries.push(signGeo);
+    const signMesh = new THREE.Mesh(signGeo, signMat);
+    signMesh.name = `academic-landmark-${spec.key}-signboard`;
+    const pos = primaryEntry.edge.at(primaryEntry.distance, 3.65, 0.36);
+    signMesh.position.set(pos[0], pos[1], pos[2]);
+    signMesh.rotation.y = Math.atan2(primaryEntry.edge.nx, primaryEntry.edge.nz);
+    group.add(signMesh);
+  }
+
   const flagVertexCount = flagMeshes.reduce((sum, m) => sum + (m.geometry.getAttribute('position')?.count ?? 0), 0);
-  const totalVertexCount = geometry.getAttribute('position').count + flagVertexCount;
-  const exactRoofRise = Math.max(0, (geometry.boundingBox?.max.y ?? height) - height);
+  const totalVertexCount = meshSet.vertexCount + flagVertexCount;
+  const maxY = meshSet.geometries.reduce((acc, g) => Math.max(acc, g.boundingBox?.max.y ?? height), height);
+  const exactRoofRise = Math.max(0, maxY - height);
 
   const diagnostics = {
     osmType: spec.osmType,
@@ -1866,9 +1914,9 @@ export function buildAcademicLandmark(building, { entrances, baseHeight, flagpol
     maxHorizontalExtent: +built.maxHorizontalExtent.toFixed(3),
     entries: built.entryDetails,
     features: built.features,
-    staticVertexCount: geometry.getAttribute('position').count,
+    staticVertexCount: meshSet.vertexCount,
     vertexCount: totalVertexCount,
-    drawCalls: 1 + flagMeshes.length,
+    drawCalls: meshSet.drawCalls + flagMeshes.length + extraGeometries.length,
     collisionObjects: 0,
   };
   group.userData.academicLandmark = diagnostics;
@@ -1888,11 +1936,13 @@ export function buildAcademicLandmark(building, { entrances, baseHeight, flagpol
     dispose() {
       if (disposed) return;
       disposed = true;
-      geometry.dispose();
-      material.dispose();
+      meshSet.dispose();
       for (const fm of flagMeshes) fm.geometry.dispose();
       for (const fMat of flagMaterials) fMat.dispose();
       for (const fTex of flagTextures) fTex.dispose();
+      for (const g of extraGeometries) g.dispose();
+      for (const m of extraMaterials) m.dispose();
+      for (const t of extraTextures) t.dispose();
       group.removeFromParent();
       group.clear();
     },

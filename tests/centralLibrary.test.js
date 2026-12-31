@@ -17,36 +17,41 @@ test('central library retains the mapped OSM footprint with single-batch bounded
   assert.equal(JSON.stringify(building), snapshot, 'source map data remains caller-owned');
   assert.equal(model.diagnostics.osmType, 'way');
   assert.equal(model.diagnostics.osmId, CENTRAL_LIBRARY_ID);
-  assert.equal(model.diagnostics.drawCalls, 1);
+  assert.ok(model.diagnostics.drawCalls >= 2 && model.diagnostics.drawCalls <= 3, `expected 2..3 PBR draw calls, got ${model.diagnostics.drawCalls}`);
   assert.equal(model.diagnostics.collisionObjects, 0);
   assert.equal(model.diagnostics.monumentalArchCount, 2, 'primary facade features two monumental arched recesses');
   assert.ok(model.diagnostics.forkedColumnCount >= 16, 'rhythmic white forked Y-columns line the outer facades');
   assert.ok(model.diagnostics.windowBayCount >= 30, 'recessed dark steel-grille window bays span storeys');
   assert.ok(model.diagnostics.monitorPolygons.length >= 1, 'central roof skylight/stair monitor is placed');
 
-  const mesh = model.group.children[0], geometry = mesh.geometry;
-  const positions = geometry.getAttribute('position');
-  const normals = geometry.getAttribute('normal');
-  const colors = geometry.getAttribute('color');
-  assert.equal(geometry.groups.length, 0, 'single vertex-colored draw batch');
-  assert.equal(geometry.index, null, 'non-indexed geometry');
-  assert.equal(positions.count, colors.count);
-  assert.equal(positions.count, normals.count);
-  assert.ok(positions.count < 55000, 'vertex count stays within budget');
-  assert.ok([...positions.array].every(Number.isFinite));
-  assert.ok([...normals.array].every(Number.isFinite));
-
-  for (let i = 0; i < positions.count; i++) {
-    const p = [positions.getX(i), positions.getZ(i)];
-    if (pointInPolygon(p, building.polygons[0])) continue;
-    const distance = Math.min(...building.polygons[0][0].slice(1).map((b, j) => pointToSegmentDistance(p, building.polygons[0][0][j], b)));
-    assert.ok(distance <= model.diagnostics.maxHorizontalExtent + 1e-3, 'overhang and facade trim remain tightly bounded to footprint');
+  const meshes = model.group.children.filter(c => c.isMesh);
+  assert.equal(meshes.length, model.diagnostics.drawCalls);
+  let totalVerts = 0, maxY = -Infinity;
+  for (const mesh of meshes) {
+    const geometry = mesh.geometry;
+    const positions = geometry.getAttribute('position');
+    const normals = geometry.getAttribute('normal');
+    const colors = geometry.getAttribute('color');
+    assert.equal(geometry.groups.length, 0, 'merged per-material draw batch');
+    assert.equal(geometry.index, null, 'non-indexed geometry');
+    assert.equal(positions.count, colors.count);
+    assert.equal(positions.count, normals.count);
+    totalVerts += positions.count;
+    maxY = Math.max(maxY, geometry.boundingBox.max.y);
+    assert.ok([...positions.array].every(Number.isFinite));
+    assert.ok([...normals.array].every(Number.isFinite));
+    for (let i = 0; i < positions.count; i++) {
+      const p = [positions.getX(i), positions.getZ(i)];
+      if (pointInPolygon(p, building.polygons[0])) continue;
+      const distance = Math.min(...building.polygons[0][0].slice(1).map((b, j) => pointToSegmentDistance(p, building.polygons[0][0][j], b)));
+      assert.ok(distance <= model.diagnostics.maxHorizontalExtent + 1e-3, 'overhang and facade trim remain tightly bounded to footprint');
+    }
   }
-
+  assert.ok(totalVerts < 55000, 'vertex count stays within budget');
   for (const poly of model.diagnostics.monitorPolygons) for (const ring of poly) for (const p of ring) {
     assert.ok(pointInPolygon(p, building.polygons[0]), 'rooftop skylight monitor stays strictly inside mapped roof');
   }
-  assert.ok(Math.abs(geometry.boundingBox.max.y - (building.height + model.diagnostics.roofRise)) < 1e-4);
+  assert.ok(Math.abs(maxY - (building.height + model.diagnostics.roofRise)) < 1e-4);
   model.dispose();
 });
 
