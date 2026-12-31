@@ -98,13 +98,13 @@ function buildWaterTankGeometry() {
   }
   parts.push(prepPart(new THREE.BoxGeometry(1.18, 0.09, 1.18).translate(0, 0.44, 0), 0x8e928f));
   // Ribbed HDPE tank body (tinted via instanceColor to black/cobalt-blue/concrete!)
-  parts.push(prepPart(new THREE.CylinderGeometry(0.60, 0.60, 1.18, 12).translate(0, 1.07, 0), 0xffffff));
+  parts.push(prepPart(new THREE.CylinderGeometry(0.60, 0.60, 1.18, 8).translate(0, 1.07, 0), 0xffffff));
   for (const ry of [0.72, 1.07, 1.42]) {
-    parts.push(prepPart(new THREE.CylinderGeometry(0.635, 0.635, 0.08, 12).translate(0, ry, 0), 0xebebeb));
+    parts.push(prepPart(new THREE.CylinderGeometry(0.635, 0.635, 0.08, 8).translate(0, ry, 0), 0xebebeb));
   }
   // Stepped dome shoulder + inspection lid
-  parts.push(prepPart(new THREE.CylinderGeometry(0.50, 0.60, 0.16, 12).translate(0, 1.74, 0), 0xffffff));
-  parts.push(prepPart(new THREE.CylinderGeometry(0.24, 0.24, 0.09, 8).translate(0, 1.86, 0), 0xdadada));
+  parts.push(prepPart(new THREE.CylinderGeometry(0.50, 0.60, 0.16, 8).translate(0, 1.74, 0), 0xffffff));
+  parts.push(prepPart(new THREE.CylinderGeometry(0.24, 0.24, 0.09, 6).translate(0, 1.86, 0), 0xdadada));
   return mergeParts(parts);
 }
 

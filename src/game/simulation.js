@@ -139,8 +139,18 @@ export class CampusSimulation {
   updateDistanceCulling(viewerPos = this.session.entity?.position) {
     if (!viewerPos || !Number.isFinite(viewerPos.x) || !Number.isFinite(viewerPos.z)) return;
     const countMeshes = (grp) => {
+      if (!grp) return 0;
+      const top = grp.children?.length ?? 0;
+      let sig = top;
+      for (let i = 0; i < top; i++) {
+        const ch = grp.children[i];
+        sig = (sig * 31 + (ch?.id ?? 0) + (ch?.children?.length ?? 0)) | 0;
+      }
+      if (grp._meshCountSig === sig && grp._cachedMeshCount !== undefined) return grp._cachedMeshCount;
       let n = 0;
-      grp?.traverse((o) => { if (o.isMesh) n++; });
+      grp.traverse((o) => { if (o.isMesh) n++; });
+      grp._meshCountSig = sig;
+      grp._cachedMeshCount = n;
       return n;
     };
     const setVehicleShadows = (entity, bodyShadow, wheelShadow = bodyShadow) => {
