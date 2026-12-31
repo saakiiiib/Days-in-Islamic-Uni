@@ -1,8 +1,5 @@
 const TIME_OPTIONS = Object.freeze([
-  { id: 'sunrise', label: 'Sunrise' },
-  { id: 'midday', label: 'Day' },
-  { id: 'golden', label: 'Golden' },
-  { id: 'bluehour', label: 'Blue Hour' },
+  { id: 'golden', label: 'Day' },
   { id: 'night', label: 'Night' },
 ]);
 

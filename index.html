@@ -59,10 +59,7 @@
             <div class="option-group">
               <div class="option-group__label" id="timeOfDayHeading">ATMOSPHERE</div>
               <div class="choice-pills choice-pills--time" id="landingTimeOfDay" role="group" aria-labelledby="timeOfDayHeading">
-                <button type="button" class="choice-pill" data-time="morning" aria-pressed="false"><i class="time-dot time-dot--morning" aria-hidden="true"></i>Morning</button>
-                <button type="button" class="choice-pill" data-time="midday" aria-pressed="false"><i class="time-dot time-dot--midday" aria-hidden="true"></i>Midday</button>
-                <button type="button" class="choice-pill active" data-time="golden" aria-pressed="true"><i class="time-dot time-dot--golden" aria-hidden="true"></i>Golden</button>
-                <button type="button" class="choice-pill" data-time="dusk" aria-pressed="false"><i class="time-dot time-dot--dusk" aria-hidden="true"></i>Dusk</button>
+                <button type="button" class="choice-pill active" data-time="golden" aria-pressed="true"><i class="time-dot time-dot--golden" aria-hidden="true"></i>Day</button>
                 <button type="button" class="choice-pill" data-time="night" aria-pressed="false"><i class="time-dot time-dot--night" aria-hidden="true"></i>Night</button>
               </div>
             </div>
@@ -204,7 +201,7 @@
         <button id="labels-button" type="button" aria-pressed="true" title="Toggle nearby place labels (L)"><kbd>L</kbd><span>Place labels</span></button>
         <button id="inspection-button" type="button" aria-pressed="false" title="Pause the student and inspect campus (I)"><kbd>I</kbd><span>Inspect campus</span></button>
         <details class="lighting-controls"><summary>Sky</summary><div class="lighting-options">
-          <label>Time<select id="lighting-time"><option value="sunrise">Sunrise</option><option value="morning">Morning</option><option value="midday">Day</option><option value="golden" selected>Golden</option><option value="dusk">Dusk</option><option value="bluehour">Blue Hour</option><option value="night">Night</option></select></label>
+          <label>Time<select id="lighting-time"><option value="golden" selected>Day</option><option value="night">Night</option></select></label>
           <label>Season<select id="lighting-season"><option value="march">March</option><option value="june">June</option><option value="december">December</option></select></label>
           <label>Sky<select id="lighting-sky"><option value="clear" selected>Clear</option><option value="hazy">Mild</option><option value="overcast">Overcast</option><option value="monsoon">Monsoon</option></select></label>
           <small>Kushtia · NOAA solar angle</small>
