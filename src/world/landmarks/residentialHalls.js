@@ -3,6 +3,7 @@ import { pointInPolygon, pointToSegmentDistance } from '../../map/geometry.js';
 import { HALL_OBSERVATIONS } from '../../data/hall-observations.js';
 import { buildingGeometry, ringArea } from '../geometry.js';
 import { wallEdges } from '../facades.js';
+import { buildLandmarkMeshSet, createLandmarkSignboard } from './landmarkMaterials.js';
 
 export const RESIDENTIAL_HALL_IDS = Object.freeze({
   SHAH_AZIZUR: '532464837',
@@ -29,15 +30,15 @@ const MATERIAL_CONFIG = Object.freeze({
 });
 
 const HALL_META = Object.freeze({
-  [RESIDENTIAL_HALL_IDS.SHAH_AZIZUR]: { key: 'shah-azizur', style: 'terracotta-gallery', name: 'Shah Azizur Rahman Hall' },
-  [RESIDENTIAL_HALL_IDS.SHAHID_ZIAUR]: { key: 'shahid-ziaur', style: 'ivory-arcade', name: 'Shahid Ziaur Rahman Hall' },
-  [RESIDENTIAL_HALL_IDS.JULY_36]: { key: 'july-36', style: 'pediment-eaves', name: 'July-36 Hall' },
-  [RESIDENTIAL_HALL_IDS.SHAHID_ANAS]: { key: 'shahid-anas', style: 'ochre-grid', name: 'Shahid Anas Hall' },
-  [RESIDENTIAL_HALL_IDS.SADDAM_HOSSAIN]: { key: 'saddam-hossain', style: 'classic-gallery', name: 'Saddam Hossain Hall' },
-  [RESIDENTIAL_HALL_IDS.LALON_SHAH]: { key: 'lalon-shah', style: 'classic-gallery', name: 'Lalon Shah Hall' },
-  [RESIDENTIAL_HALL_IDS.KHALEDA_ZIA]: { key: 'khaleda-zia', style: 'womens-rose', name: 'Khaleda Zia Hall' },
-  [RESIDENTIAL_HALL_IDS.AISHA_SIDDIQA]: { key: 'aisha-siddiqa', style: 'womens-rose', name: "Ummul Mu'mineen Aisha Siddiqa Hall" },
-  [RESIDENTIAL_HALL_IDS.JIA_HALL_MOSQUE]: { key: 'jia-hall-mosque', style: 'hall-mosque', name: 'Jia Hall Mosque' },
+  [RESIDENTIAL_HALL_IDS.SHAH_AZIZUR]: { key: 'shah-azizur', style: 'terracotta-gallery', name: 'Shah Azizur Rahman Hall', nameBn: 'শাহ আজিজুর রহমান হল', signBg: '#4a231c' },
+  [RESIDENTIAL_HALL_IDS.SHAHID_ZIAUR]: { key: 'shahid-ziaur', style: 'ivory-arcade', name: 'Shahid Ziaur Rahman Hall', nameBn: 'শহীদ জিয়াউর রহমান হল', signBg: '#23384a' },
+  [RESIDENTIAL_HALL_IDS.JULY_36]: { key: 'july-36', style: 'pediment-eaves', name: 'July-36 Hall', nameBn: 'জুলাই-৩৬ হল', signBg: '#4c2c24' },
+  [RESIDENTIAL_HALL_IDS.SHAHID_ANAS]: { key: 'shahid-anas', style: 'ochre-grid', name: 'Shahid Anas Hall', nameBn: 'শহীদ আনাস হল', signBg: '#5c2e16' },
+  [RESIDENTIAL_HALL_IDS.SADDAM_HOSSAIN]: { key: 'saddam-hossain', style: 'classic-gallery', name: 'Saddam Hossain Hall', nameBn: 'সাদ্দাম হোসেন হল', signBg: '#243a2e' },
+  [RESIDENTIAL_HALL_IDS.LALON_SHAH]: { key: 'lalon-shah', style: 'classic-gallery', name: 'Lalon Shah Hall', nameBn: 'লালন শাহ হল', signBg: '#263830' },
+  [RESIDENTIAL_HALL_IDS.KHALEDA_ZIA]: { key: 'khaleda-zia', style: 'womens-rose', name: 'Khaleda Zia Hall', nameBn: 'খালেদা জিয়া হল', signBg: '#4d2732' },
+  [RESIDENTIAL_HALL_IDS.AISHA_SIDDIQA]: { key: 'aisha-siddiqa', style: 'womens-rose', name: "Ummul Mu'mineen Aisha Siddiqa Hall", nameBn: 'উম্মুল মুমিনীন আয়েশা সিদ্দিকা হল', signBg: '#4d2b30' },
+  [RESIDENTIAL_HALL_IDS.JIA_HALL_MOSQUE]: { key: 'jia-hall-mosque', style: 'hall-mosque', name: 'Jia Hall Mosque', nameBn: 'জিয়া হল মসজিদ', signBg: '#1c3b2e' },
 });
 
 export function isResidentialHallLandmark(building) {
@@ -81,151 +82,151 @@ function resolveHallColors(id, callerPalette = {}) {
         wallHex,
         roofHex,
         wall: colorObj(wallHex),
-        wallShade: shadeColor(wallHex, 0.87),
-        wallDeep: shadeColor(wallHex, 0.76),
-        pier: colorObj(0xf0ece2),
-        pierShade: colorObj(0xdfd9cc),
-        soffit: colorObj(0xa9a295),
-        plinth: colorObj(0x888177),
-        parapet: colorObj(0xe5dfd3),
-        coping: colorObj(0xf3efe5),
-        glass: colorObj(0x253236),
+        wallShade: shadeColor(wallHex, 0.86),
+        wallDeep: shadeColor(wallHex, 0.74),
+        pier: colorObj(0xf4f1e8),
+        pierShade: colorObj(0xe2dcd0),
+        soffit: colorObj(0xa49c8f),
+        plinth: colorObj(0x827b71),
+        parapet: colorObj(0xe8e2d6),
+        coping: colorObj(0xf6f2e8),
+        glass: colorObj(0x1b272c),
         mullion: colorObj(0xd9d4c7),
-        rail: colorObj(0x2d3639),
-        gateMain: colorObj(0xf1ede4),
+        rail: colorObj(0x263035),
+        gateMain: colorObj(0xf4f0e7),
         gateAccent: colorObj(wallHex),
-        gateDeep: shadeColor(wallHex, 0.78),
-        tankBody: colorObj(0xcfcac0),
-        tankDark: colorObj(0x2e3d47),
+        gateDeep: shadeColor(wallHex, 0.76),
+        tankBody: colorObj(0xd2cdc3),
+        tankDark: colorObj(0x293842),
       };
     case RESIDENTIAL_HALL_IDS.SHAHID_ZIAUR:
       return {
         wallHex,
         roofHex,
         wall: colorObj(wallHex),
-        wallShade: shadeColor(wallHex, 0.89),
-        wallDeep: shadeColor(wallHex, 0.78),
-        pier: colorObj(0xede9dc),
-        pierShade: colorObj(0xd8d3c3),
-        soffit: colorObj(0x9e988a),
-        plinth: colorObj(0x878377),
+        wallShade: shadeColor(wallHex, 0.88),
+        wallDeep: shadeColor(wallHex, 0.77),
+        pier: colorObj(0xf2efe4),
+        pierShade: colorObj(0xdcd7c8),
+        soffit: colorObj(0x9a9486),
+        plinth: colorObj(0x827e72),
         parapet: colorObj(wallHex),
-        coping: colorObj(0xf1ede0),
-        glass: colorObj(0x232f33),
+        coping: colorObj(0xf5f1e5),
+        glass: colorObj(0x1c282e),
         mullion: colorObj(0xd6d1c1),
-        rail: colorObj(0x3a4347),
-        gateMain: colorObj(0xebe7d9),
-        gateAccent: colorObj(0x9c9687),
-        gateDeep: colorObj(0x6d685c),
-        tankBody: colorObj(0xcac5b8),
-        tankDark: colorObj(0x2e3d47),
+        rail: colorObj(0x333d42),
+        gateMain: colorObj(0xefebe0),
+        gateAccent: colorObj(0x8ea0b2),
+        gateDeep: colorObj(0x5e6d7a),
+        tankBody: colorObj(0xcec9bc),
+        tankDark: colorObj(0x293842),
       };
     case RESIDENTIAL_HALL_IDS.JULY_36:
       return {
         wallHex,
         roofHex,
         wall: colorObj(wallHex),
-        wallShade: shadeColor(wallHex, 0.88),
-        wallDeep: shadeColor(wallHex, 0.78),
-        salmon: colorObj(0xd88c74),
-        salmonShade: colorObj(0xbc725c),
-        pier: colorObj(0xf1ede0),
-        pierShade: colorObj(0xded8c7),
-        soffit: colorObj(0xa69f8f),
-        plinth: colorObj(0x898476),
-        parapet: colorObj(0xe5dfd0),
-        coping: colorObj(0xf4f0e4),
-        glass: colorObj(0x243136),
+        wallShade: shadeColor(wallHex, 0.87),
+        wallDeep: shadeColor(wallHex, 0.76),
+        salmon: colorObj(0xd47f65),
+        salmonShade: colorObj(0xb4644d),
+        pier: colorObj(0xf4f0e4),
+        pierShade: colorObj(0xe0dac9),
+        soffit: colorObj(0xa29b8b),
+        plinth: colorObj(0x847f71),
+        parapet: colorObj(0xe8e2d3),
+        coping: colorObj(0xf7f3e8),
+        glass: colorObj(0x1c292f),
         mullion: colorObj(0xe0dacb),
-        rail: colorObj(0x3c4549),
-        tankBody: colorObj(0xcfcbc0),
-        tankDark: colorObj(0x2e3d47),
+        rail: colorObj(0x353f44),
+        tankBody: colorObj(0xd2cec3),
+        tankDark: colorObj(0x293842),
       };
     case RESIDENTIAL_HALL_IDS.SHAHID_ANAS:
       return {
         wallHex,
         roofHex,
         wall: colorObj(wallHex),
-        wallShade: shadeColor(wallHex, 0.87),
-        wallDeep: shadeColor(wallHex, 0.76),
-        pier: colorObj(0xf4f2eb),
-        pierShade: colorObj(0xe2dfd6),
-        soffit: colorObj(0xb0aba0),
-        plinth: colorObj(0x8a867c),
-        parapet: colorObj(0xeeece4),
-        coping: colorObj(0xf7f5ef),
-        glass: colorObj(0x243237),
+        wallShade: shadeColor(wallHex, 0.86),
+        wallDeep: shadeColor(wallHex, 0.74),
+        pier: colorObj(0xf7f6f1),
+        pierShade: colorObj(0xe5e2da),
+        soffit: colorObj(0xaba69b),
+        plinth: colorObj(0x848076),
+        parapet: colorObj(0xf2f0e9),
+        coping: colorObj(0xf9f8f3),
+        glass: colorObj(0x1c292f),
         mullion: colorObj(0xe7e4db),
-        rail: colorObj(0x353f42),
-        tankBody: colorObj(0xd4d0c7),
-        tankDark: colorObj(0x2e3d47),
+        rail: colorObj(0x2d373b),
+        tankBody: colorObj(0xd7d3ca),
+        tankDark: colorObj(0x293842),
       };
     case RESIDENTIAL_HALL_IDS.SADDAM_HOSSAIN:
       return {
         wallHex,
         roofHex,
         wall: colorObj(wallHex),
-        wallShade: shadeColor(wallHex, 0.88),
-        wallDeep: shadeColor(wallHex, 0.78),
-        pier: colorObj(0xded9cb),
-        pierShade: colorObj(0xc8c2b2),
-        soffit: colorObj(0x9b9587),
-        plinth: colorObj(0x847f73),
+        wallShade: shadeColor(wallHex, 0.87),
+        wallDeep: shadeColor(wallHex, 0.76),
+        pier: colorObj(0xe4dfd1),
+        pierShade: colorObj(0xcdc7b7),
+        soffit: colorObj(0x948d7e),
+        plinth: colorObj(0x7e796d),
         parapet: colorObj(wallHex),
-        coping: colorObj(0xe8e3d6),
-        glass: colorObj(0x263438),
+        coping: colorObj(0xede8db),
+        glass: colorObj(0x1e2b30),
         mullion: colorObj(0xcbc6b7),
-        rail: colorObj(0x3b4448),
-        gateMain: colorObj(0xdcd6c8),
+        rail: colorObj(0x313b40),
+        gateMain: colorObj(0xe2dccf),
         gateAccent: colorObj(0x9f6b56),
-        gateDeep: colorObj(0x7c7669),
-        tankBody: colorObj(0xc9c4b8),
-        tankDark: colorObj(0x2d3d46),
+        gateDeep: colorObj(0x787265),
+        tankBody: colorObj(0xccc7bb),
+        tankDark: colorObj(0x283841),
       };
     case RESIDENTIAL_HALL_IDS.LALON_SHAH:
       return {
         wallHex,
         roofHex,
         wall: colorObj(wallHex),
-        wallShade: shadeColor(wallHex, 0.88),
-        wallDeep: shadeColor(wallHex, 0.78),
-        pier: colorObj(0xe2e0d4),
-        pierShade: colorObj(0xcccbc0),
-        soffit: colorObj(0x9d9b90),
-        plinth: colorObj(0x838278),
+        wallShade: shadeColor(wallHex, 0.87),
+        wallDeep: shadeColor(wallHex, 0.76),
+        pier: colorObj(0xe8e5d8),
+        pierShade: colorObj(0xd0cfc3),
+        soffit: colorObj(0x969487),
+        plinth: colorObj(0x7d7c72),
         parapet: colorObj(wallHex),
-        coping: colorObj(0xebeadf),
-        glass: colorObj(0x26353a),
+        coping: colorObj(0xf0efe4),
+        glass: colorObj(0x1e2c32),
         mullion: colorObj(0xd0cfc2),
-        rail: colorObj(0x3d464a),
-        gateMain: colorObj(0xe0dfd3),
+        rail: colorObj(0x333d42),
+        gateMain: colorObj(0xe6e5d9),
         gateAccent: colorObj(0x7e837a),
-        gateDeep: colorObj(0x6b6d65),
-        tankBody: colorObj(0xcac9be),
-        tankDark: colorObj(0x2d3d46),
+        gateDeep: colorObj(0x666860),
+        tankBody: colorObj(0xcdccc1),
+        tankDark: colorObj(0x283841),
       };
     case RESIDENTIAL_HALL_IDS.KHALEDA_ZIA:
       return {
         wallHex,
         roofHex,
         wall: colorObj(wallHex),
-        wallShade: shadeColor(wallHex, 0.88),
-        wallDeep: shadeColor(wallHex, 0.78),
-        pier: colorObj(0xf3efeb),
-        pierShade: colorObj(0xe1dad6),
-        soffit: colorObj(0xa89d9b),
-        plinth: colorObj(0x8b8280),
-        parapet: colorObj(0xe7dad7),
-        coping: colorObj(0xf5f1ee),
-        glass: colorObj(0x273539),
+        wallShade: shadeColor(wallHex, 0.87),
+        wallDeep: shadeColor(wallHex, 0.76),
+        pier: colorObj(0xf6f2ee),
+        pierShade: colorObj(0xe4ddd9),
+        soffit: colorObj(0xa29795),
+        plinth: colorObj(0x857c7a),
+        parapet: colorObj(0xeaded9),
+        coping: colorObj(0xf8f4f1),
+        glass: colorObj(0x1f2d32),
         mullion: colorObj(0xe4ddda),
-        rail: colorObj(0x41494d),
-        gateMain: colorObj(0xf1ece6),
-        gateAccent: colorObj(0xc28581),
-        gateDeep: colorObj(0x9e6764),
-        iron: colorObj(0x22292c),
-        tankBody: colorObj(0xd4ccc9),
-        tankDark: colorObj(0x2e3d47),
+        rail: colorObj(0x384146),
+        gateMain: colorObj(0xf4efe9),
+        gateAccent: colorObj(0xc07c78),
+        gateDeep: colorObj(0x99605d),
+        iron: colorObj(0x1c2327),
+        tankBody: colorObj(0xd7cfcc),
+        tankDark: colorObj(0x293842),
       };
     case RESIDENTIAL_HALL_IDS.AISHA_SIDDIQA: {
       // Aisha Hall has gate-only photo in hall-observations.js; use warm rose-ivory
@@ -236,23 +237,23 @@ function resolveHallColors(id, callerPalette = {}) {
         wallHex: roseIvoryHex,
         roofHex,
         wall: colorObj(roseIvoryHex),
-        wallShade: shadeColor(roseIvoryHex, 0.89),
-        wallDeep: shadeColor(roseIvoryHex, 0.78),
-        pier: colorObj(0xf5f1ea),
-        pierShade: colorObj(0xe4dcd4),
-        soffit: colorObj(0xab9f97),
-        plinth: colorObj(0x8c827b),
-        parapet: colorObj(0xeadfd7),
-        coping: colorObj(0xf6f2ec),
-        glass: colorObj(0x273539),
+        wallShade: shadeColor(roseIvoryHex, 0.88),
+        wallDeep: shadeColor(roseIvoryHex, 0.77),
+        pier: colorObj(0xf7f3ec),
+        pierShade: colorObj(0xe6ded6),
+        soffit: colorObj(0xa59991),
+        plinth: colorObj(0x867c75),
+        parapet: colorObj(0xede2da),
+        coping: colorObj(0xf8f4ee),
+        glass: colorObj(0x1f2d32),
         mullion: colorObj(0xe6dfd8),
-        rail: colorObj(0x424a4e),
-        gateMain: colorObj(0xf3eee6),
+        rail: colorObj(0x394247),
+        gateMain: colorObj(0xf6f1e9),
         gateAccent: mixColor(accentHex, 0xc78d7e, 0.45),
-        gateDeep: shadeColor(accentHex, 0.78),
-        iron: colorObj(0x232a2d),
-        tankBody: colorObj(0xd5cec7),
-        tankDark: colorObj(0x2e3d47),
+        gateDeep: shadeColor(accentHex, 0.76),
+        iron: colorObj(0x1d2428),
+        tankBody: colorObj(0xd8d1ca),
+        tankDark: colorObj(0x293842),
       };
     }
     case RESIDENTIAL_HALL_IDS.JIA_HALL_MOSQUE:
@@ -260,16 +261,16 @@ function resolveHallColors(id, callerPalette = {}) {
       return {
         wallHex: 0xeee9dc,
         roofHex: 0xdad4c5,
-        domeShell: colorObj(0xf1ece0),
-        domeRib: colorObj(0xf8f5ec),
-        drumWall: colorObj(0xe6dfd0),
-        stoneLight: colorObj(0xf2ede1),
-        stoneMid: colorObj(0xe2dbca),
+        domeShell: colorObj(0xf4f0e5),
+        domeRib: colorObj(0xfaf8f1),
+        drumWall: colorObj(0xe9e2d3),
+        stoneLight: colorObj(0xf5f0e5),
+        stoneMid: colorObj(0xe5decb),
         stoneReveal: colorObj(0xbfb7a4),
-        soffit: colorObj(0xada592),
-        plinth: colorObj(0xcfc7b4),
-        sageAccent: colorObj(0x568b78),
-        glass: colorObj(0x2a3f44),
+        soffit: colorObj(0xa8a08d),
+        plinth: colorObj(0xcac2af),
+        sageAccent: colorObj(0x4e8370),
+        glass: colorObj(0x21353a),
         mullion: colorObj(0xded8c8),
         goldDark: colorObj(0xb89036),
         goldMid: colorObj(0xd8b14c),
@@ -2242,31 +2243,97 @@ export function buildResidentialHall(building, { entrances, palette, baseHeight 
       throw new TypeError(`Unsupported residential hall way/${id}`);
   }
 
-  const geometry = builder.toGeometry(colors.glass);
-  const material = new THREE.MeshStandardMaterial(MATERIAL_CONFIG);
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.name = `${meta.key}-architecture`;
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
+  const sourceGeometry = builder.toGeometry(colors.glass);
+  const metalColors = [
+    colors.rail,
+    colors.mullion,
+    colors.iron,
+    colors.tankDark,
+    colors.goldDark,
+    colors.goldMid,
+    colors.goldBright,
+  ].filter(Boolean);
+  const meshSet = buildLandmarkMeshSet(meta.key, sourceGeometry, {
+    partition: {
+      glassColors: [colors.glass],
+      metalColors,
+      useGlassAttr: true,
+      verticalGlassOnly: true,
+      bakePlinthAO: true,
+      aoFloorY: 0,
+      aoHeight: 0.9,
+      aoMin: 0.78,
+    },
+    materials: {
+      wallRoughness: 0.84,
+      wallMetalness: 0.0,
+      wallEnvMapIntensity: 0.34,
+      wallSide: THREE.FrontSide,
+      glassRoughness: 0.08,
+      glassMetalness: 0.25,
+      glassEnvMapIntensity: 1.35,
+      glassSide: THREE.FrontSide,
+      metalRoughness: 0.36,
+      metalMetalness: 0.62,
+      metalEnvMapIntensity: 0.88,
+      metalSide: THREE.DoubleSide,
+    },
+  });
+  sourceGeometry.dispose();
+
+  // Preserve Wave B lookup name (`${meta.key}-architecture`) on the primary wall mesh
+  if (meshSet.meshes.wall) {
+    meshSet.meshes.wall.name = `${meta.key}-architecture`;
+  }
 
   const group = new THREE.Group();
   group.name = `${meta.key}-landmark`;
-  group.add(mesh);
+  for (const m of meshSet.meshList) group.add(m);
+
+  // Bangla/English hall entrance signboard mounted above primary doorway (y = 3.55 m)
+  const extraGeometries = [];
+  const extraMaterials = [];
+  const extraTextures = [];
+  const primaryEntry = resolvedEntries[0];
+  const signTex = primaryEntry?.edge
+    ? createLandmarkSignboard({
+        title: meta.name.toUpperCase(),
+        subtitle: meta.nameBn,
+        bgColor: meta.signBg ?? '#1c3b2e',
+        textColor: '#f7f4eb',
+        accentColor: '#e2b963',
+      })
+    : null;
+  if (signTex && primaryEntry?.edge) {
+    extraTextures.push(signTex);
+    const signMat = new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.42, metalness: 0.08 });
+    extraMaterials.push(signMat);
+    const signW = Math.min(4.4, Math.max(2.4, primaryEntry.edge.length * 0.2));
+    const signGeo = new THREE.PlaneGeometry(signW, 0.52);
+    extraGeometries.push(signGeo);
+    const signMesh = new THREE.Mesh(signGeo, signMat);
+    signMesh.name = `${meta.key}-signboard`;
+    const pos = primaryEntry.edge.at(primaryEntry.distance, 3.55, 0.36);
+    signMesh.position.set(pos[0], pos[1], pos[2]);
+    signMesh.rotation.y = Math.atan2(primaryEntry.edge.nx, primaryEntry.edge.nz);
+    group.add(signMesh);
+  }
 
   const diagnostics = {
     osmType: 'way',
     osmId: id,
     name: meta.name,
+    nameBn: meta.nameBn,
     style: meta.style,
     baseHeight: height,
     wallColorHex: `#${colors.wallHex.toString(16).padStart(6, '0')}`,
-    vertexCount: geometry.getAttribute('position').count,
+    vertexCount: meshSet.vertexCount,
     entries: resolvedEntries.map(e => ({
       center: e.edge.at(e.distance, 0, 0),
       source: e.source,
       edgeLength: e.edge.length,
     })),
-    drawCalls: 1,
+    drawCalls: meshSet.drawCalls + extraGeometries.length,
     collisionObjects: 0,
     ...detailStats,
   };
@@ -2279,8 +2346,10 @@ export function buildResidentialHall(building, { entrances, palette, baseHeight 
     dispose() {
       if (disposed) return;
       disposed = true;
-      geometry.dispose();
-      material.dispose();
+      meshSet.dispose();
+      for (const g of extraGeometries) g.dispose();
+      for (const m of extraMaterials) m.dispose();
+      for (const t of extraTextures) t.dispose();
       group.removeFromParent();
       group.clear();
     },

@@ -394,13 +394,20 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
       const model = buildResidentialHall(building, { entrances: entries.length ? entries : undefined, palette, baseHeight: building.height });
       if (overhaulTextures.active) {
         model.group.traverse((o) => {
-          if (o.isMesh && o.material?.isMeshStandardMaterial) {
+          if (!o.isMesh || !o.material?.isMeshStandardMaterial || !o.material.vertexColors) return;
+          if (o.name.endsWith('-glass')) {
             attachVolumetricFogAndHooks(o.material, overhaulUniforms, {
               cacheKey: 'iu-landmark-glass',
               groundAO: true,
               weathering: true,
               interiorParallax: Boolean(qualityPreset.interiorParallax),
               useWindowMaskAttr: true,
+            });
+          } else {
+            attachVolumetricFogAndHooks(o.material, overhaulUniforms, {
+              cacheKey: 'iu-solid-weathered',
+              groundAO: true,
+              weathering: true,
             });
           }
         });

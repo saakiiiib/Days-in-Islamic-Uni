@@ -46,7 +46,7 @@ test('RESIDENTIAL_HALL_IDS is frozen and isResidentialHallLandmark strictly vali
   assert.equal(isResidentialHallLandmark(null), false);
 });
 
-test('all 8 residential halls and Jia Hall Mosque produce bounded single-draw-call geometry under 45,000 vertices', () => {
+test('all 8 residential halls and Jia Hall Mosque produce bounded PBR-split geometry under 45,000 vertices', () => {
   const obsSnapshot = JSON.stringify(HALL_OBSERVATIONS);
 
   for (const building of hallBuildings) {
@@ -58,32 +58,67 @@ test('all 8 residential halls and Jia Hall Mosque produce bounded single-draw-ca
     assert.equal(JSON.stringify(building), before, `source building way/${building.id} is never mutated`);
     assert.equal(model.diagnostics.osmType, 'way');
     assert.equal(model.diagnostics.osmId, building.id);
-    assert.equal(model.diagnostics.drawCalls, 1);
+    assert.ok(model.diagnostics.drawCalls >= 2 && model.diagnostics.drawCalls <= 3, `way/${building.id} uses 2-3 PBR draw calls`);
     assert.equal(model.diagnostics.collisionObjects, 0);
-    assert.equal(model.group.children.length, 1);
+    assert.equal(model.group.children.length, model.diagnostics.drawCalls);
 
-    const mesh = model.group.children[0];
-    const geometry = mesh.geometry;
-    const material = mesh.material;
+    const wallMesh = model.group.children.find(c => c.name.endsWith('-architecture'));
+    const glassMesh = model.group.children.find(c => c.name.endsWith('-glass'));
+    const metalMesh = model.group.children.find(c => c.name.endsWith('-metal'));
+    assert.ok(wallMesh, `way/${building.id} has primary -architecture wall mesh`);
+    assert.ok(glassMesh, `way/${building.id} has dedicated -glass mesh`);
+    assert.equal(wallMesh.material.side, THREE.FrontSide, `way/${building.id} wall uses FrontSide`);
+    assert.equal(wallMesh.material.roughness, 0.84);
+    assert.equal(wallMesh.material.envMapIntensity, 0.34);
+    assert.ok(glassMesh.material.roughness < wallMesh.material.roughness, `way/${building.id} glass is glossier than wall`);
+    if (metalMesh) {
+      assert.ok(metalMesh.material.metalness > wallMesh.material.metalness, `way/${building.id} metal has higher metalness`);
+    }
 
-    assert.equal(mesh.castShadow, true);
-    assert.equal(mesh.receiveShadow, true);
-    assert.equal(material.vertexColors, true);
-    assert.equal(material.roughness, 0.82);
-    assert.equal(material.envMapIntensity, 0.34);
+    let totalVerts = 0;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    const polygon = building.polygons[0];
+    const outerRing = polygon[0];
 
-    assert.equal(geometry.groups.length, 0, 'single vertex-colored batch');
-    assert.equal(geometry.index, null, 'non-indexed geometry');
-    const positions = geometry.getAttribute('position');
-    const normals = geometry.getAttribute('normal');
-    const colors = geometry.getAttribute('color');
-    assert.equal(positions.count, normals.count);
-    assert.equal(positions.count, colors.count);
-    assert.ok(positions.count > 4000, `way/${building.id} has substantial architectural geometry`);
-    assert.ok(positions.count < 45000, `way/${building.id} stays below 45,000 vertex budget (got ${positions.count})`);
-    assert.ok([...positions.array].every(Number.isFinite), `way/${building.id} positions are finite`);
-    assert.ok([...normals.array].every(Number.isFinite), `way/${building.id} normals are finite`);
-    assert.ok([...colors.array].every(Number.isFinite), `way/${building.id} colors are finite`);
+    for (const mesh of model.group.children) {
+      const geometry = mesh.geometry;
+      const material = mesh.material;
+
+      assert.equal(mesh.castShadow, true);
+      assert.equal(mesh.receiveShadow, true);
+      assert.equal(material.vertexColors, true);
+      assert.equal(geometry.groups.length, 0, 'single vertex-colored batch per PBR material');
+      assert.equal(geometry.index, null, 'non-indexed geometry');
+
+      const positions = geometry.getAttribute('position');
+      const normals = geometry.getAttribute('normal');
+      const colors = geometry.getAttribute('color');
+      assert.equal(positions.count, normals.count);
+      assert.equal(positions.count, colors.count);
+      assert.ok([...positions.array].every(Number.isFinite), `way/${building.id} positions are finite`);
+      assert.ok([...normals.array].every(Number.isFinite), `way/${building.id} normals are finite`);
+      assert.ok([...colors.array].every(Number.isFinite), `way/${building.id} colors are finite`);
+      totalVerts += positions.count;
+      minY = Math.min(minY, geometry.boundingBox.min.y);
+      maxY = Math.max(maxY, geometry.boundingBox.max.y);
+
+      // Geometry remains tightly bounded around the mapped OSM footprint (max gateway projection <= 3.5m)
+      for (let i = 0; i < positions.count; i++) {
+        const p = [positions.getX(i), positions.getZ(i)];
+        if (pointInPolygon(p, polygon)) continue;
+        let dist = Infinity;
+        for (let j = 1; j < outerRing.length; j++) {
+          const d = pointToSegmentDistance(p, outerRing[j - 1], outerRing[j]);
+          if (d < dist) dist = d;
+        }
+        assert.ok(dist <= 3.5, `way/${building.id} vertex stays within 3.5 m of footprint (got ${dist.toFixed(2)} m)`);
+      }
+    }
+
+    assert.equal(totalVerts, model.diagnostics.vertexCount);
+    assert.ok(totalVerts > 4000, `way/${building.id} has substantial architectural geometry`);
+    assert.ok(totalVerts < 45000, `way/${building.id} stays below 45,000 vertex budget (got ${totalVerts})`);
 
     // Strictly obeys observed hall-observations.js wall colors
     const observedWall = HALL_OBSERVATIONS[`way/${building.id}`]?.fields?.wallColor?.value;
@@ -91,22 +126,8 @@ test('all 8 residential halls and Jia Hall Mosque produce bounded single-draw-ca
       assert.equal(model.diagnostics.wallColorHex, observedWall, `way/${building.id} obeys hall-observations wallColor`);
     }
 
-    // Geometry remains tightly bounded around the mapped OSM footprint (max gateway projection <= 3.5m)
-    const polygon = building.polygons[0];
-    const outerRing = polygon[0];
-    for (let i = 0; i < positions.count; i++) {
-      const p = [positions.getX(i), positions.getZ(i)];
-      if (pointInPolygon(p, polygon)) continue;
-      let dist = Infinity;
-      for (let j = 1; j < outerRing.length; j++) {
-        const d = pointToSegmentDistance(p, outerRing[j - 1], outerRing[j]);
-        if (d < dist) dist = d;
-      }
-      assert.ok(dist <= 3.5, `way/${building.id} vertex stays within 3.5 m of footprint (got ${dist.toFixed(2)} m)`);
-    }
-
-    assert.ok(geometry.boundingBox.min.y >= -0.05, `way/${building.id} does not sink below ground`);
-    assert.ok(geometry.boundingBox.max.y > building.height + 0.5, `way/${building.id} has rooftop architecture`);
+    assert.ok(minY >= -0.05, `way/${building.id} does not sink below ground`);
+    assert.ok(maxY > building.height + 0.5, `way/${building.id} has rooftop architecture`);
     model.dispose();
   }
 
@@ -275,16 +296,18 @@ test('fallback defaults, idempotent disposal, and input validation work cleanly 
   // Default build without options works for all 9 buildings and disposes cleanly exactly once
   for (const building of hallBuildings) {
     const model = buildResidentialHall(building);
-    const mesh = model.group.children[0];
+    const meshes = [...model.group.children];
     const parent = new THREE.Group();
     parent.add(model.group);
     let gDisposed = 0, mDisposed = 0;
-    mesh.geometry.addEventListener('dispose', () => gDisposed++);
-    mesh.material.addEventListener('dispose', () => mDisposed++);
+    for (const mesh of meshes) {
+      mesh.geometry.addEventListener('dispose', () => gDisposed++);
+      mesh.material.addEventListener('dispose', () => mDisposed++);
+    }
     model.dispose();
     model.dispose();
-    assert.equal(gDisposed, 1, `way/${building.id} geometry disposed exactly once`);
-    assert.equal(mDisposed, 1, `way/${building.id} material disposed exactly once`);
+    assert.equal(gDisposed, meshes.length, `way/${building.id} geometries disposed exactly once`);
+    assert.equal(mDisposed, meshes.length, `way/${building.id} materials disposed exactly once`);
     assert.equal(model.group.children.length, 0);
     assert.equal(parent.children.length, 0);
   }
