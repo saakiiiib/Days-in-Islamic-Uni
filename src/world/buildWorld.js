@@ -621,7 +621,19 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
   const mainGate = buildMainGate({ mapData });
   group.add(mainGate.group);
   scenery.collisionGroup.add(mainGate.collisionGroup);
-  if (scenery.obstacles && mainGate.obstacles) scenery.obstacles.push(...mainGate.obstacles);
+  let trackedGateObstacles = [];
+  const syncMainGateColliders = () => {
+    if (!scenery.obstacles || !mainGate.obstacles) return;
+    if (trackedGateObstacles.length) {
+      const prev = new Set(trackedGateObstacles);
+      for (let i = scenery.obstacles.length - 1; i >= 0; i--) {
+        if (prev.has(scenery.obstacles[i])) scenery.obstacles.splice(i, 1);
+      }
+    }
+    trackedGateObstacles = [...mainGate.obstacles];
+    scenery.obstacles.push(...trackedGateObstacles);
+  };
+  syncMainGateColliders();
   const footprintDebug = new THREE.Group(); footprintDebug.name = 'osm-alignment-debug'; footprintDebug.visible = false;
   const debugLines = (rings, elevation, material) => {
     if (!rings.length) return;
@@ -654,7 +666,7 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
   let currentQuality = qualityPreset;
   const world = {
     group, collisionGroup, materials, scenery, bridgeMeshes: batches.bridgeMeshes, buildingMeshes: batches.buildingMeshes,
-    landmarkModels, academicFacadeProfiles, waterDetails, mainGate, monumentsPlaza, pondGhat,
+    landmarkModels, academicFacadeProfiles, waterDetails, mainGate, syncMainGateColliders, monumentsPlaza, pondGhat,
     auditoriumBodyGroup, auditoriumHeroSwap,
     centralLibraryBodyGroup, centralLibraryHeroSwap,
     administrationBodyGroup, administrationHeroSwap,

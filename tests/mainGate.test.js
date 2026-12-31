@@ -6,6 +6,9 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { parseOsm, buildMapData } from '../src/map/index.js';
 import { CampusQueries } from '../src/navigation/campusQueries.js';
 import { IUCampusAssetLoader } from '../src/assets/iuAssetLoader.js';
+import { buildWorld } from '../src/world/buildWorld.js';
+import { CampusSimulation } from '../src/game/simulation.js';
+import { CollisionWorld } from '../src/player/collision.js';
 import {
   buildMainGate,
   computeMainGateReturnWallHits,
@@ -234,20 +237,20 @@ test('real iu_main_gate_v4_optimized.glb loads with 21 meshes, single-sided Gate
   assert.deepEqual(disposeCounts, afterFirst);
 });
 
-test('Open right vehicular arch stays collider-free while piers, guardhouse, planter, and closed leaves block', () => {
+test('Both v4 vehicular arches stay collider-free while piers, guardhouse, planter, and pedestrian leaves block', () => {
   const gate = buildMainGate();
+  assert.equal(gate.colliderProfile, 'v4');
 
-  // Right vehicular arch [4.20..8.40] (4.20m wide x 5.60m tall) stays clear for player, van, shuttle & Red Bus
-  for (const x of [4.5, 5.2, 6.3, 7.4, 8.1]) {
+  // Both vehicular arches [-8.40..-4.20] (center -6.30) and [4.20..8.40] (center +6.30) stay clear
+  for (const x of [-8.1, -7.4, -6.3, -5.2, -4.5, 4.5, 5.2, 6.3, 7.4, 8.1]) {
     for (const y of [1.2, 2.5, 4.2, 5.2]) {
       const { colliderHits } = castThroughGate(gate, x, y);
-      assert.equal(colliderHits.length, 0, `open right arch at x=${x}, y=${y} must have zero collider hits`);
+      assert.equal(colliderHits.length, 0, `open v4 vehicular arch at x=${x}, y=${y} must have zero collider hits`);
     }
   }
 
-  // Closed left vehicular gate leaf, both pedestrian iron grilles, all piers & central guardhouse block rays
+  // Both pedestrian iron grilles, all 9 piers, central guardhouse & central brick planter block rays
   for (const [label, x, y] of [
-    ['closed-left-veh-leaf', -6.3, 1.5],
     ['closed-left-ped-leaf', -11.8, 1.5],
     ['closed-right-ped-leaf', 11.8, 1.5],
     ['pier-left-ped-outer', -13.3, 2.2],
@@ -298,16 +301,173 @@ test('Main Gate boundary walls start flush at 13.60 m and CampusQueries matches 
   for (const name of [
     'boundary-wall-left', 'boundary-wall-right', 'return-wall-left', 'return-wall-right',
     'main-gate-central-island', 'highway-boundary-barrier', 'gate-pillar-4',
-    'gate-leaf-closed-left', 'gate-leaf-ped-left', 'gate-leaf-ped-right',
+    'gate-leaf-ped-left', 'gate-leaf-ped-right',
   ]) {
     const o = gate.obstacles.find(item => item.id === name);
     assert.ok(o, `missing obstacle ${name}`);
     assert.equal(queries.discClear(o.x, o.z, 0.32), false, `${name} must block CampusQueries.discClear`);
   }
+  assert.equal(gate.obstacles.find(item => item.id === 'gate-leaf-closed-left'), undefined);
 
-  // Open right vehicular arch center (6.30) fits Red Bus halfWidth (1.35 m) cleanly
-  const openPortal = gateLocalToWorld(6.30, 0, 0);
-  assert.equal(queries.discClear(openPortal.x, openPortal.z, 1.35), true);
+  // Both open v4 vehicular arch centers (-6.30 and +6.30) fit Red Bus halfWidth (1.35 m) cleanly
+  for (const lx of [-6.30, 6.30]) {
+    const openPortal = gateLocalToWorld(lx, 0, 0);
+    assert.equal(queries.discClear(openPortal.x, openPortal.z, 1.35), true, `v4 arch at lx=${lx} must fit Red Bus`);
+  }
 
   gate.dispose();
+});
+
+test('bongo collider profile matches main-gate.glb COL_* bounds, leaves both arches (-4.55/+4.55) open, and blocks piers/planters', () => {
+  const bongoBuf = readFileSync(new URL('../public/assets/models/main-gate.glb', import.meta.url));
+  const jsonLen = bongoBuf.readUInt32LE(12);
+  const gltf = JSON.parse(bongoBuf.subarray(20, 20 + jsonLen).toString('utf8'));
+  const colBoxes = new Map();
+  const visit = (idx, parentMat) => {
+    const n = gltf.nodes[idx];
+    const m = new THREE.Matrix4();
+    if (n.matrix) m.fromArray(n.matrix);
+    else m.compose(
+      new THREE.Vector3(...(n.translation ?? [0, 0, 0])),
+      new THREE.Quaternion(...(n.rotation ?? [0, 0, 0, 1])),
+      new THREE.Vector3(...(n.scale ?? [1, 1, 1])),
+    );
+    const wm = parentMat.clone().multiply(m);
+    if (n.mesh !== undefined && /^COL_/.test(n.name || '')) {
+      const box = new THREE.Box3();
+      const corner = new THREE.Vector3();
+      for (const p of gltf.meshes[n.mesh].primitives) {
+        const acc = gltf.accessors[p.attributes.POSITION];
+        if (!acc?.min || !acc?.max) continue;
+        for (const x of [acc.min[0], acc.max[0]])
+          for (const y of [acc.min[1], acc.max[1]])
+            for (const z of [acc.min[2], acc.max[2]])
+              box.expandByPoint(corner.set(x, y, z).applyMatrix4(wm));
+      }
+      colBoxes.set(n.name, box);
+    }
+    for (const c of n.children ?? []) visit(c, wm);
+  };
+  for (const idx of gltf.scenes[0].nodes) visit(idx, new THREE.Matrix4());
+
+  const map = buildMapData(parseOsm(readFileSync(new URL('../public/data/map.osm', import.meta.url), 'utf8')), { trimToCampus: true });
+  const gate = buildMainGate({ mapData: map });
+  assert.equal(gate.setColliderProfile('bongo'), 'bongo');
+  assert.equal(gate.colliderProfile, 'bongo');
+  assert.equal(gate.collisionGroup.children.length, 16);
+  assert.equal(gate.obstacles.length, 16);
+
+  const queries = new CampusQueries(map, { obstacles: gate.obstacles });
+
+  // Every main-gate.glb COL_* box center must be blocked by the synced 'bongo' colliders
+  for (const [colName, box] of colBoxes.entries()) {
+    const center = box.getCenter(new THREE.Vector3());
+    const worldC = gateLocalToWorld(center.x, center.y, center.z);
+    assert.equal(queries.discClear(worldC.x, worldC.z, 0.05), false, `${colName} must be covered by bongo collider`);
+  }
+
+  // Both live vehicular arches [-6.37..-2.73] (center -4.55) and [2.73..6.37] (center +4.55) stay clear
+  for (const x of [-6.0, -5.3, -4.55, -3.8, -3.1, 3.1, 3.8, 4.55, 5.3, 6.0]) {
+    for (const y of [0.6, 1.2, 2.5, 4.0]) {
+      const { colliderHits } = castThroughGate(gate, x, y);
+      assert.equal(colliderHits.length, 0, `open bongo arch at x=${x}, y=${y} must have zero collider hits`);
+    }
+  }
+  for (const lx of [-4.55, 4.55]) {
+    const openPortal = gateLocalToWorld(lx, 0, 0);
+    assert.equal(queries.discClear(openPortal.x, openPortal.z, 1.35), true, `bongo arch at lx=${lx} must fit Red Bus`);
+  }
+
+  // Piers, central pavilion, front planter, and back planter all block rays
+  for (const [label, x, y] of [
+    ['bongo-ped-outer-L', -9.355, 2.0],
+    ['bongo-veh-outer-L', -6.895, 2.0],
+    ['bongo-veh-inner-L', -2.44, 2.0],
+    ['bongo-center-pavilion', 0.0, 2.2],
+    ['bongo-veh-inner-R', 2.44, 2.0],
+    ['bongo-veh-outer-R', 6.895, 2.0],
+    ['bongo-ped-outer-R', 9.355, 2.0],
+    ['bongo-front-planter', 0.0, 0.6],
+    ['bongo-back-planter', 0.0, 0.6],
+  ]) {
+    const { colliderHits } = castThroughGate(gate, x, y);
+    assert.ok(colliderHits.length > 0, `${label} at (${x}, ${y}) must block colliders`);
+  }
+
+  // Reverting back to v4 restores 19 colliders cleanly
+  assert.equal(gate.setColliderProfile('v4'), 'v4');
+  assert.equal(gate.collisionGroup.children.length, 19);
+  gate.dispose();
+  gate.dispose();
+});
+
+test('PlayerController capsule walks cleanly through both Main Gate vehicular arches in v4 and bongo profiles while piers/guardhouse block', () => {
+  const map = buildMapData(parseOsm(readFileSync(new URL('../public/data/map.osm', import.meta.url), 'utf8')), { trimToCampus: true });
+  const prepared = JSON.parse(readFileSync(new URL('../src/generated/campus-prepared.json', import.meta.url), 'utf8'));
+  const world = buildWorld(map, { preparedData: prepared });
+  const sim = new CampusSimulation(map, world.collisionGroup, { renderCrowd: false, scenery: world.scenery, preparedData: prepared });
+
+  const toLocal = (wx, wz) => {
+    const dx = wx - MAIN_GATE_CONFIG.position.x;
+    const dz = wz - MAIN_GATE_CONFIG.position.z;
+    const c = Math.cos(MAIN_GATE_CONFIG.yaw), s = Math.sin(MAIN_GATE_CONFIG.yaw);
+    return [dx * c - dz * s, dx * s + dz * c];
+  };
+  const walkLocal = (lx, fromZ, toZ) => {
+    const start = gateLocalToWorld(lx, 0, fromZ);
+    const target = gateLocalToWorld(lx, 0, toZ);
+    const dir = target.clone().sub(start).normalize();
+    const moveYaw = Math.atan2(-dir.x, -dir.z);
+    sim.player.teleport({ x: start.x, y: 0, z: start.z }, moveYaw);
+    for (let i = 0; i < 60 * 6; i++) {
+      sim.player.update(1 / 60, { forward: true, sprint: true }, moveYaw);
+      const [, curZ] = toLocal(sim.player.position.x, sim.player.position.z);
+      if ((toZ < fromZ && curZ < toZ) || (toZ > fromZ && curZ > toZ)) break;
+    }
+    return toLocal(sim.player.position.x, sim.player.position.z);
+  };
+
+  try {
+    // 1. v4 fallback profile: both -6.30 and +6.30 pass; piers, guardhouse, ped leaves block
+    for (const lx of [-6.3, 6.3]) {
+      const [endX, endZ] = walkLocal(lx, 13.5, -6.5);
+      assert.ok(endZ < -6.0, `v4 capsule at lx=${lx} must pass inside campus, ended at lz=${endZ.toFixed(2)}`);
+      assert.ok(Math.abs(endX - lx) < 0.05, `v4 capsule at lx=${lx} drifted to lx=${endX.toFixed(2)}`);
+    }
+    for (const [label, lx] of [
+      ['v4-ped-leaf-L', -11.8], ['v4-pier-2', -8.8], ['v4-pier-3', -3.8],
+      ['v4-guardhouse', 0.0], ['v4-pier-5', 3.8], ['v4-pier-6', 8.8], ['v4-ped-leaf-R', 11.8],
+    ]) {
+      const [, endZ] = walkLocal(lx, 13.5, -6.5);
+      assert.ok(endZ > 0.5, `${label} must block capsule from outside, ended at lz=${endZ.toFixed(2)}`);
+    }
+
+    // 2. Live bongo profile (main-gate.glb): sync obstacles + rebuild scenery octree
+    const baseSceneryCount = world.scenery.obstacles.length - world.mainGate.obstacles.length;
+    world.mainGate.setColliderProfile('bongo');
+    world.syncMainGateColliders();
+    assert.equal(world.scenery.obstacles.length, baseSceneryCount + world.mainGate.obstacles.length);
+    sim.queries.setSceneryObstacles(world.scenery.obstacles);
+    sim.player.sceneryWorld = new CollisionWorld(world.scenery.collisionGroup);
+
+    for (const lx of [-5.6, -4.55, -3.5, 3.5, 4.55, 5.6]) {
+      const [endX, endZ] = walkLocal(lx, 13.5, -6.5);
+      assert.ok(endZ < -6.0, `bongo capsule at lx=${lx} must pass inside campus, ended at lz=${endZ.toFixed(2)}`);
+      assert.ok(Math.abs(endX - lx) < 0.05, `bongo capsule at lx=${lx} drifted to lx=${endX.toFixed(2)}`);
+    }
+    for (const [label, lx] of [
+      ['bongo-ped-outer-L', -9.355], ['bongo-veh-outer-L', -6.895], ['bongo-veh-inner-L', -2.44],
+      ['bongo-pavilion-front-planter', 0.0], ['bongo-veh-inner-R', 2.44], ['bongo-veh-outer-R', 6.895],
+      ['bongo-ped-outer-R', 9.355],
+    ]) {
+      const [, endZ] = walkLocal(lx, 13.5, -6.5);
+      assert.ok(endZ > 0.5, `${label} must block capsule from outside, ended at lz=${endZ.toFixed(2)}`);
+    }
+    // Verify back planter blocks approach from inside campus (+Z direction)
+    const [, backEndZ] = walkLocal(0.0, -8.5, 6.0);
+    assert.ok(backEndZ < -2.9, `bongo back planter must block capsule from inside, ended at lz=${backEndZ.toFixed(2)}`);
+  } finally {
+    sim.dispose();
+    world.dispose();
+  }
 });

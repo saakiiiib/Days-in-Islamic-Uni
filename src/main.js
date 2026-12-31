@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { loadMap } from './map/index.js';
 import { buildWorld, bridgeHeightAt } from './world/index.js';
 import { InputController } from './player/index.js';
+import { CollisionWorld } from './player/collision.js';
 import { HUD } from './ui/hud.js';
 import { InspectionCamera, InspectionSession } from './player/inspection.js';
 import { PlaceLabels } from './ui/labels.js';
@@ -626,6 +627,14 @@ async function initialize() {
           if (status === 'loaded') {
             canvas.dataset.gateSource = 'bongo-glb';
             world.mainGate?.disposeProceduralMeshes?.();
+            world.syncMainGateColliders?.();
+            simulation?.queries?.setSceneryObstacles?.(world.scenery?.obstacles ?? []);
+            if (player) {
+              player.sceneryWorld = world.scenery?.collisionGroup
+                ? new CollisionWorld(world.scenery.collisionGroup)
+                : null;
+              if (visibility) visibility.worlds = [player.world, player.sceneryWorld].filter(Boolean);
+            }
             corridorPolish?.applyTimeOfDay?.(lightingConfig);
             if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
           } else if (status === 'failed' && typeof world.mainGate?.loadExternalModel === 'function') {
