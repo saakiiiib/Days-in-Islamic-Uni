@@ -7,7 +7,7 @@ import { createLanding } from './ui/startup.js';
 export const landing = createLanding(document);
 document.body.dataset.menuReadyMs = String(Math.round(performance.now()));
 // Let the small, usable menu paint before evaluating the heavy game module.
-// The poster and baked portraits are normal HTML images, independent of WebGL.
+// The poster and hero animation are normal HTML images, independent of WebGL.
 try {
   new PerformanceObserver(list => {
     for (const entry of list.getEntries()) if (entry.name === 'first-contentful-paint') {

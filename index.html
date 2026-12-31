@@ -22,135 +22,35 @@
     </header>
 
     <div class="page" id="landing">
-      <section class="landing-menu" aria-labelledby="heroTitle">
-        <header class="site-header">
-          <a class="brand" href="#landing" aria-label="Days in Islamic Uni — home">
-            <span class="brand__mark" aria-hidden="true">iu<span>↗</span></span>
-            <span class="brand__words">DAYS IN ISLAMIC UNI<small lang="bn">ইসলামী বিশ্ববিদ্যালয় · কুষ্টিয়া</small></span>
-          </a>
-        </header>
-
-        <div class="menu-body">
-          <div class="menu-eyebrow"><span aria-hidden="true"></span>175 ACRES · LIVING 3D CAMPUS</div>
-          <h1 id="heroTitle">Days in<br><em>Islamic Uni.</em></h1>
-          <div class="menu-rule" aria-hidden="true"></div>
-
-          <div class="character-select">
-            <div class="character-select__label"><span id="characterHeading">CHOOSE YOUR CHARACTER</span><span id="selectionNumber" aria-hidden="true">01 / 02</span></div>
-            <div class="character-pills" role="group" aria-labelledby="characterHeading">
-              <button type="button" class="char-pill active" data-char="hujur" aria-pressed="true" aria-label="Male">
-                <span class="char-pill__check" aria-hidden="true">✓</span>
-                <span class="char-pill__portrait"><img src="./src/assets/portrait-hujur.png" width="440" height="330" alt="" draggable="false"></span>
-                <span class="char-pill__name">Male</span><span class="char-pill__detail" aria-hidden="true">IU Scholar</span>
-              </button>
-              <button type="button" class="char-pill" data-char="niqab" aria-pressed="false" aria-label="Female">
-                <span class="char-pill__check" aria-hidden="true">✓</span>
-                <span class="char-pill__portrait"><img src="./src/assets/portrait-niqab.png" width="440" height="330" alt="" draggable="false"></span>
-                <span class="char-pill__name">Female</span><span class="char-pill__detail" aria-hidden="true">Niqab Student</span>
-              </button>
-              <button type="button" class="char-pill" data-char="student" aria-pressed="false" hidden disabled tabindex="-1" aria-hidden="true">
-                <span class="char-pill__icon">🎓</span>
-                <span class="char-pill__name">Campus Student</span>
-              </button>
-            </div>
-          </div>
-
-          <div class="session-options">
-            <div class="option-group">
-              <div class="option-group__label" id="timeOfDayHeading">ATMOSPHERE</div>
-              <div class="choice-pills choice-pills--time" id="landingTimeOfDay" role="group" aria-labelledby="timeOfDayHeading">
-                <button type="button" class="choice-pill active" data-time="golden" aria-pressed="true"><i class="time-dot time-dot--golden" aria-hidden="true"></i>Day</button>
-                <button type="button" class="choice-pill" data-time="night" aria-pressed="false"><i class="time-dot time-dot--night" aria-hidden="true"></i>Night</button>
-              </div>
-            </div>
-            <div class="option-group">
-              <div class="option-group__label" id="spawnHeading">START AT</div>
-              <div class="choice-pills choice-pills--spawn" id="landingSpawn" role="group" aria-labelledby="spawnHeading">
-                <button type="button" class="choice-pill active" data-spawn="main-gate" aria-pressed="true">Main Gate</button>
-                <button type="button" class="choice-pill" data-spawn="central-mosque" aria-pressed="false">Central Mosque</button>
-                <button type="button" class="choice-pill" data-spawn="central-library" aria-pressed="false">Central Library</button>
-                <button type="button" class="choice-pill" data-spawn="iu-lake" aria-pressed="false">IU Lake</button>
-              </div>
-            </div>
-          </div>
-
-          <div class="hero__actions">
-            <button class="primary-button" id="enterButton" type="button" disabled>
-              <span id="enterButtonLabel">Enter Campus</span>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5M8 5h11v11"/></svg>
-            </button>
-            <div class="loading" id="loadingPanel" aria-live="polite">
-              <div class="loading__caption"><span id="loadingMessage">Getting campus ready…</span><span id="loadingPercent"></span></div>
-              <div class="loading__track" id="loadingProgress" role="progressbar" aria-label="Current loading stage" aria-valuemin="0" aria-valuemax="100" data-indeterminate="true"><div class="loading__bar" id="loadingBar"></div></div>
-            </div>
-            <div class="hero__subactions">
-              <button class="text-button" id="controlsButton" type="button">How to play <span aria-hidden="true">↗</span></button>
-              <span class="hero__shortcut-hint" aria-hidden="true">WASD · E to Ride</span>
-            </div>
-          </div>
-          <span id="touch-instructions" class="touch-instructions" hidden>Left stick moves · Swipe right to look</span>
-          <div id="error-message" class="error" role="alert" hidden></div>
-          <button id="retry-loading" class="text-button" type="button" hidden>Retry loading ↻</button>
-        </div>
-        <footer class="menu-footer"><span>ISLAMIC UNIVERSITY · KUSHTIA</span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a></footer>
-      </section>
-
-      <section class="gate-scene" aria-label="Main Gate view">
-        <div id="landing-scene" aria-hidden="true"></div>
+      <img class="gate-backdrop" src="./src/assets/campus-story-bg.webp" alt="" aria-hidden="true">
+      <!-- The stage keeps the picture's own 4:3 shape, so the hero always stands on the same spot of road. -->
+      <div class="gate-stage">
         <img class="gate-poster" src="./src/assets/campus-story-bg.webp" alt="Islamic University Main Gate, framed by palms and red flowering krishnachura trees" fetchpriority="high" decoding="async">
-        <div class="gate-shade" aria-hidden="true"></div>
-        <div class="gate-top">
-          <div class="gate-badges">
-            <span class="gate-label"><i aria-hidden="true"></i>MAIN GATE · SHANTIDANGA</span>
-            <span class="gate-meta">57 BUILDINGS · LIVE 3D</span>
-          </div>
-          <button id="mainGateView" type="button" aria-label="Expand Main Gate view" aria-pressed="false" aria-controls="landing-scene"><span aria-hidden="true">↗</span></button>
-        </div>
-        <div class="gate-caption">
-          <span class="caption-line" aria-hidden="true"></span>
-          <div>
-            <span class="gate-eyebrow">YOUR STARTING POINT</span>
-            <h2>Through the gates of<br> 175 acres.</h2>
-            <p class="gate-subtitle">Walk, ride electric vans, or board the iconic IU Red Bus.</p>
-          </div>
-        </div>
-        <footer class="gate-footer"><span>MAIN GATE <i aria-hidden="true">—</i> ISLAMIC UNIVERSITY, KUSHTIA</span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a></footer>
-      </section>
+        <picture class="landing-hero">
+          <source media="(prefers-reduced-motion: reduce)" srcset="./src/assets/hujur-ready.webp">
+          <img src="./src/assets/hujur-walk.webp" width="549" height="626" alt="" draggable="false">
+        </picture>
+      </div>
 
-      <dialog class="modal" id="controlsDialog" aria-labelledby="controlsHeading">
-        <div class="modal__top"><span class="modal__eyebrow">DAYS IN ISLAMIC UNI · CONTROLS</span><button type="button" class="modal__close" data-close-dialog aria-label="Close">×</button></div>
-        <h2 id="controlsHeading">How to play</h2>
-        <div class="control-sections">
-          <section class="control-section" aria-label="On Foot controls">
-            <h3>On Foot</h3>
-            <div class="control-grid">
-              <div><span class="keycaps"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>Move around campus</span></div>
-              <div><span class="keycaps"><kbd>Mouse</kbd></span><span>Look around</span></div>
-              <div><span class="keycaps"><kbd>Shift</kbd></span><span>Sprint</span></div>
-              <div><span class="keycaps"><kbd>Space</kbd></span><span>Jump</span></div>
-            </div>
-          </section>
-          <section class="control-section" aria-label="Driving Vans and Red Bus controls">
-            <h3>Driving Vans &amp; Red Bus</h3>
-            <div class="control-grid">
-              <div><span class="keycaps"><kbd>E</kbd></span><span>Enter / Exit Van or Bus</span></div>
-              <div><span class="keycaps"><kbd>W</kbd><kbd>S</kbd></span><span>Drive / Reverse</span></div>
-              <div><span class="keycaps"><kbd>A</kbd><kbd>D</kbd></span><span>Steer</span></div>
-              <div><span class="keycaps"><kbd>Space</kbd><kbd>H</kbd></span><span>Brake · Horn</span></div>
-            </div>
-          </section>
-          <section class="control-section" aria-label="Exploration and Camera controls">
-            <h3>Exploration &amp; Camera</h3>
-            <div class="control-grid">
-              <div><span class="keycaps"><kbd>I</kbd></span><span>Inspect Campus</span></div>
-              <div><span class="keycaps"><kbd>L</kbd></span><span>Place Labels</span></div>
-              <div><span class="keycaps"><kbd>/</kbd><kbd>M</kbd></span><span>Find Place · Mute</span></div>
-              <div><span class="keycaps"><kbd>R</kbd><kbd>Tab</kbd><kbd>Esc</kbd></span><span>Reset · HUD · Pause</span></div>
-            </div>
-          </section>
+      <header class="landing-title">
+        <h1 id="heroTitle">Days in<br><em>Islamic Uni.</em></h1>
+        <p lang="bn">ইসলামী বিশ্ববিদ্যালয় · কুষ্টিয়া</p>
+      </header>
+
+      <div class="hero__actions">
+        <button class="primary-button" id="enterButton" type="button" disabled>
+          <span id="enterButtonLabel">Preparing campus…</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </button>
+        <div class="loading" id="loadingPanel" aria-live="polite">
+          <div class="loading__caption"><span id="loadingMessage">Getting campus ready…</span><span id="loadingPercent"></span></div>
+          <div class="loading__track" id="loadingProgress" role="progressbar" aria-label="Current loading stage" aria-valuemin="0" aria-valuemax="100" data-indeterminate="true"><div class="loading__bar" id="loadingBar"></div></div>
         </div>
-        <button class="modal__action" type="button" data-close-dialog>BACK TO MENU</button>
-      </dialog>
+        <div id="error-message" class="error" role="alert" hidden></div>
+        <button id="retry-loading" class="text-button" type="button" hidden>Retry loading ↻</button>
+      </div>
+
+      <footer class="landing-credit"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a></footer>
     </div>
 
     <!-- Hidden fallback hooks for legacy selectors -->

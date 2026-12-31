@@ -42,7 +42,6 @@ const $ = id => document.getElementById(id);
 const canvas = $('game');
 const device = deviceProfile(window);
 document.body.classList.toggle('touch-device', device.touch);
-$('touch-instructions').hidden = !device.touch;
 let state = 'loading', renderer, scene, camera, world, mapData, player, input, chase, hud, sun;
 let inspection, inspectionSession, labels, gameplayFog, hemisphere, atmosphere;
 let placeSearch, placeSearchOpen = false, landmarkPhotoCard;
@@ -62,7 +61,7 @@ let graphicsOverrides = { timeOfDay: null, weather: 'clear', wind: 0.35, fogScal
 let autoCycleElapsed = 0;
 const AUTO_CYCLE_ORDER = ['sunrise', 'morning', 'midday', 'golden', 'bluehour', 'night'];
 let lastDrawCalls = 0;
-let gateCamera, gateFrameDirty = true, liveLandingPreview = false;
+let gateCamera;
 const handoff = new CameraHandoff();
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 let assetPipeline, startupStage = 'map', latestAssetProgress;
@@ -70,14 +69,6 @@ let accumulator = 0, lastTime = performance.now(), fps = 60;
 const STEP = 1 / 60;
 const sunOffset = new THREE.Vector3();
 let lightingConfig = campusTimeOfDayLighting({ season: 'march', timeOfDay: 'golden', sky: 'clear' });
-
-const LANDMARK_SPAWNS = Object.freeze({
-  'main-gate': { ...MAIN_GATE_CONFIG.exteriorSpawn, label: 'Main Gate' },
-  'central-mosque': { x: -95.0, y: 0, z: -55.67, yaw: Math.PI / 2, pitch: 0.14, label: 'Central Mosque' },
-  'central-library': { x: -8.5, y: 0, z: -204.5, yaw: 1.843, pitch: 0.14, label: 'Central Library' },
-  'iu-lake': { x: -337.0, y: 0, z: -221.8, yaw: 1.422, pitch: 0.22, label: 'IU Lake' },
-});
-const selectedSpawn = () => LANDMARK_SPAWNS[landing.spawnLocation?.value] ?? LANDMARK_SPAWNS['main-gate'];
 
 const paint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 function progress(message, counts) { landing.progress(message, counts); }
@@ -103,7 +94,6 @@ function resize() {
   postProcessing?.resize?.(width, height, qRatio);
   camera.aspect = width / Math.max(1, height); camera.updateProjectionMatrix();
   inspection?.resize(width / Math.max(1, height));
-  gateFrameDirty = true;
   handoff.cancel(); document.body.classList.remove('entering-campus');
   input?.clear(); // Rotation/browser chrome changes cannot leave a captured stick held.
 }
@@ -146,26 +136,14 @@ async function play() {
   if (firstStart) {
     // Initialization already placed this unchanged campus. Rebuilding/resetting
     // its crowd a second time here adds a needless first-click stall.
-    const spawn = selectedSpawn();
-    const atGate = (landing.spawnLocation?.value ?? 'main-gate') === 'main-gate';
-    if (!atGate) {
-      player.teleport(spawn, spawn.yaw);
-      sun.target.position.set(spawn.x, 0, spawn.z);
-      sun.position.copy(sun.target.position).add(sunOffset);
-      sun.shadow.needsUpdate = true;
-    }
+    const spawn = MAIN_GATE_CONFIG.exteriorSpawn;
     chase.setDriving(false); chase.reset(spawn);
     if (Number.isFinite(spawn.pitch)) {
       chase.pitch = spawn.pitch;
       chase.update(0, player.position, { dx: 0, dy: 0 });
     }
-    if (atGate) {
-      handoff.begin(gateCamera.fit(window.innerWidth / Math.max(1, window.innerHeight)), camera, { reducedMotion: reducedMotion.matches });
-      document.body.classList.toggle('entering-campus', handoff.active);
-    } else {
-      handoff.cancel();
-      document.body.classList.remove('entering-campus');
-    }
+    handoff.begin(gateCamera.fit(window.innerWidth / Math.max(1, window.innerHeight)), camera, { reducedMotion: reducedMotion.matches });
+    document.body.classList.toggle('entering-campus', handoff.active);
     simulation.updateDistanceCulling?.(simulation.entity?.position ?? null);
     world?.update?.(0, simulation.entity?.position ?? null);
     simulation.animate(0);
@@ -182,10 +160,7 @@ async function play() {
   $('announcer').textContent = device.touch ? 'Use the left stick to move, swipe the right side to look, and approach a van to tap Enter.' : 'Explore campus. WASD moves, Shift sprints, Space jumps. Walk through the Main Gate and drive the IU Red Bus or vans.';
   if (inspectionSession.active) { syncView(); return; }
   const locked = await input.requestPointerLock();
-  const spawnInfo = selectedSpawn();
-  const firstMsg = (landing.spawnLocation?.value ?? 'main-gate') === 'main-gate'
-    ? 'Walk through the Main Gate into campus. The iconic IU Red Bus is parked ahead!'
-    : `Welcome to ${spawnInfo.label} · Days in Islamic Uni.`;
+  const firstMsg = 'Walk through the Main Gate into campus. The iconic IU Red Bus is parked ahead!';
   if (device.touch && state === 'playing') hud.toast(firstStart ? 'Left stick: move · Swipe right: look · Approach the van and tap Enter.' : 'Touch controls ready.', 5000);
   else if (!locked && state === 'playing') hud.toast(firstStart ? 'WASD to move. Move your mouse over the game to look. Approach a van and press E.' : 'Move your mouse over the game to look. Click the game to capture the pointer when supported.', 6500);
   else if (firstStart) hud.toast(firstMsg, 5500);
@@ -387,7 +362,7 @@ function applyLighting() {
       if (approachLight) approachLight.intensity = emissiveBoost * 4.8;
     }
   }
-  sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; gateFrameDirty = true;
+  sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true;
   canvas.dataset.solarAltitude = config.solar.altitude.toFixed(3);
   canvas.dataset.solarAzimuth = config.solar.azimuth.toFixed(3);
   canvas.dataset.lightingDate = config.solar.date;
@@ -513,13 +488,8 @@ function tick(t) {
     hud.update(elapsed, simulation.entity, renderer, fps, { inspection: true, simulation, visibility: visibility.sample(elapsed, simulation, simulation.entity.position), headingYaw: inspection.yaw });
   }
   if (renderer && scene && camera) {
-    // The normal landing uses its immediate poster until ready; expanding the gate
-    // or switching Atmosphere time-of-day draws the live 3D Main Gate scene cleanly.
-    if (state === 'ready') {
-      const wantsLive = $('landing').classList.contains('gate-expanded') || liveLandingPreview;
-      if (wantsLive && gateFrameDirty && !document.hidden) renderGatePreview();
-      requestAnimationFrame(tick); return;
-    }
+    // The landing is a still poster, so nothing needs drawing until Enter.
+    if (state === 'ready') { requestAnimationFrame(tick); return; }
     const shadowRefreshInterval = device.touch ? device.shadowInterval : 1 / 30;
     shadowElapsed += elapsed;
     if (shadowElapsed >= shadowRefreshInterval) { renderer.shadowMap.needsUpdate = true; shadowElapsed = 0; }
@@ -555,24 +525,6 @@ function tick(t) {
   requestAnimationFrame(tick);
 }
 
-function renderGatePreview() {
-  const rect = $('landing-scene').getBoundingClientRect();
-  if (!rect.width || !rect.height) return;
-  gateCamera.fit(rect.width / rect.height);
-  sun.target.position.set(MAIN_GATE_CONFIG.position.x, 0, MAIN_GATE_CONFIG.position.z);
-  sun.position.copy(sun.target.position).add(sunOffset);
-  sun.shadow.needsUpdate = true;
-  renderer.shadowMap.needsUpdate = true;
-  atmosphere?.follow(gateCamera.camera.position);
-  renderer.setViewport(rect.left, window.innerHeight - rect.bottom, rect.width, rect.height);
-  renderer.setScissor(rect.left, window.innerHeight - rect.bottom, rect.width, rect.height);
-  renderer.setScissorTest(true);
-  renderer.render(scene, gateCamera.camera);
-  renderer.setScissorTest(false); renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
-  $('landing').classList.add('gate-live');
-  gateFrameDirty = false;
-}
-
 async function initialize() {
   try {
     performance.mark('campus-start');
@@ -600,7 +552,7 @@ async function initialize() {
     performance.mark('campus-world-ready');
     progress('Starting traffic, characters and collision systems…');
     await paint();
-    simulation = new CampusSimulation(mapData, world.collisionGroup, { scenery: world.scenery, preparedData, characterType: landing.selection.value, touch: device.touch, riggedPedestrians: true, riggedOptions: { baseURL: import.meta.env.BASE_URL } }); player = simulation.player;
+    simulation = new CampusSimulation(mapData, world.collisionGroup, { scenery: world.scenery, preparedData, characterType: 'hujur', touch: device.touch, riggedPedestrians: true, riggedOptions: { baseURL: import.meta.env.BASE_URL } }); player = simulation.player;
     simulation.setSuspended(true);
     player.teleport(MAIN_GATE_CONFIG.exteriorSpawn, MAIN_GATE_CONFIG.exteriorSpawn.yaw);
     simulation.updateDistanceCulling?.(player.position);
@@ -675,7 +627,6 @@ async function initialize() {
             canvas.dataset.gateSource = 'bongo-glb';
             world.mainGate?.disposeProceduralMeshes?.();
             corridorPolish?.applyTimeOfDay?.(lightingConfig);
-            gateFrameDirty = true;
             if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
           } else if (status === 'failed' && typeof world.mainGate?.loadExternalModel === 'function') {
             canvas.dataset.gateSource = 'loading-fallback-v4';
@@ -683,7 +634,6 @@ async function initialize() {
               baseURL: import.meta.env.BASE_URL,
               onLoad: () => {
                 canvas.dataset.gateSource = 'glb-v4';
-                gateFrameDirty = true;
                 if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
               },
               onError: () => {
@@ -696,7 +646,6 @@ async function initialize() {
             status === 'loaded' ? 'bongo-glb' : status === 'failed' ? 'procedural-fallback' : 'loading';
           if (status === 'loaded') {
             corridorPolish?.applyTimeOfDay?.(lightingConfig);
-            gateFrameDirty = true;
             if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
           }
         }
@@ -813,7 +762,6 @@ async function initialize() {
         baseURL: import.meta.env.BASE_URL,
         onLoad: () => {
           canvas.dataset.gateSource = 'glb-v4';
-          gateFrameDirty = true;
           if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
         },
         onError: () => {
@@ -832,7 +780,6 @@ async function initialize() {
         onLoad: ({ transform }) => {
           canvas.dataset.mosqueSource = 'glb-v2';
           canvas.dataset.mosqueRotationY = transform.rotationY.toFixed(4);
-          gateFrameDirty = true;
           if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
         },
         onError: () => {
@@ -861,7 +808,6 @@ async function initialize() {
       baseURL: import.meta.env.BASE_URL,
       onLoad: ({ count }) => {
         canvas.dataset.shuttleSource = `glb:${count}`;
-        gateFrameDirty = true;
         if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
       },
       onError: () => {
@@ -871,12 +817,7 @@ async function initialize() {
     await assetPipeline.applyEssential(world, { camera, renderer });
     startupStage = 'shaders';
     progress('Preparing the first playable frame…');
-    do {
-      player.setCharacterType(landing.selection.value);
-      const selected = landing.selection.value;
-      await warmOpeningFrame();
-      if (selected === landing.selection.value) break;
-    } while (true);
+    await warmOpeningFrame();
     performance.mark('campus-ready');
     performance.measure('campus-startup', 'campus-start', 'campus-ready');
     canvas.dataset.readyMs = Math.round(performance.now());
@@ -886,10 +827,9 @@ async function initialize() {
     $('start-label').textContent = 'STEP INTO CAMPUS'; $('start-button').disabled = false;
     landing.setReady(true);
     state = 'ready'; document.body.dataset.gameState = state;
-    gateFrameDirty = true;
     $('announcer').textContent = 'Campus ready. Select Enter Campus to play.';
     startupStage = 'background';
-    assetPipeline.startBackground(world, { renderer }).then(() => { gateFrameDirty = true; }).catch(error => console.warn('Optional campus detail:', error));
+    assetPipeline.startBackground(world, { renderer }).catch(error => console.warn('Optional campus detail:', error));
     console.info('Campus data loaded', mapData.diagnostics.counts);
     if (mapData.diagnostics.repairs.length) console.info('Documented source geometry repairs', mapData.diagnostics.repairs);
     // DOM diagnostics support QA without exposing or changing game controls.
@@ -933,24 +873,7 @@ async function initialize() {
 $('start-button').addEventListener('click', play);
 const enterButton = $('enterButton');
 if (enterButton) enterButton.addEventListener('click', play);
-$('mainGateView').addEventListener('click', () => { gateFrameDirty = true; });
-new ResizeObserver(() => { gateFrameDirty = true; }).observe($('landing-scene'));
 
-let selectionVersion = 0, selectionWarmup = Promise.resolve();
-landing.selection.subscribe(type => {
-  if (!player) return;
-  player.setCharacterType(type);
-  muralMission?.syncHeroVisibility?.();
-  gateFrameDirty = true;
-  canvas.dataset.character = player.characterType;
-  if (state !== 'ready') return;
-  const version = ++selectionVersion;
-  landing.setReady(false);
-  progress('Preparing your selected character…');
-  selectionWarmup = selectionWarmup.then(warmOpeningFrame).then(() => {
-    if (version === selectionVersion && state === 'ready') landing.setReady(true);
-  }).catch(error => { state = 'error'; landing.fail(error); });
-});
 $('resume-button').addEventListener('click', play);
 $('pause-button').addEventListener('click', () => pause());
 $('reset-button').addEventListener('click', () => { resetPlayer(); play(); });
@@ -972,10 +895,6 @@ landing.timeOfDay?.subscribe((val) => {
   graphicsOverrides.timeOfDay = val;
   graphicsPanel?.setState?.({ timeOfDay: val });
   applyLighting();
-  if (state === 'ready') {
-    liveLandingPreview = true;
-    gateFrameDirty = true;
-  }
 });
 $('alignment-button')?.addEventListener('click', toggleAlignment);
 function saveAudioPreferences() { try { localStorage.setItem('iu-reaction-audio', JSON.stringify({ muted: reactions.muted, volume: reactions.volume })); } catch { /* Storage is optional. */ } }
