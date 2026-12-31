@@ -509,10 +509,24 @@ function buildSolidStreetscapeGeometry() {
   // --- 4. Opposite-side 7 untrimmed OSM buildings + roadside Bangladeshi shopfront row ---
   for (const b of GATE_OPPOSITE_OSM_BUILDINGS) {
     parts.push(buildExtrudedBuildingGeo(b.pts, b.h, b.wall, b.roof));
-    // Parapet lip & occasional black rooftop water tank
+    // Perimeter roof parapet wall along every footprint edge
+    for (let i = 0; i < b.pts.length; i++) {
+      const [ax, az] = b.pts[i];
+      const [bx, bz] = b.pts[(i + 1) % b.pts.length];
+      const edgeLen = Math.hypot(bx - ax, bz - az);
+      if (edgeLen < 0.8) continue;
+      const edgeYaw = -Math.atan2(bz - az, bx - ax);
+      pushBox(edgeLen + 0.14, 0.56, 0.28, (ax + bx) * 0.5, b.h + 0.28, (az + bz) * 0.5, 0x8f887c, edgeYaw);
+    }
+    // Rooftop water tank + compact stairhead (mumty) on taller structures
     const cx = b.pts.reduce((a, p) => a + p[0], 0) / b.pts.length;
     const cz = b.pts.reduce((a, p) => a + p[1], 0) / b.pts.length;
-    pushCyl(0.58, 0.58, 1.05, 8, cx + 0.8, b.h + 0.52, cz, 0x1d2329);
+    pushCyl(0.58, 0.58, 1.05, 8, cx + 1.1, b.h + 0.52, cz, 0x1d2329);
+    if (b.h >= 5.5) {
+      const stairYaw = -Math.atan2(b.pts[1][1] - b.pts[0][1], b.pts[1][0] - b.pts[0][0]);
+      pushBox(3.1, 2.2, 2.6, cx - 1.4, b.h + 1.1, cz - 0.5, b.wall, stairYaw);
+      pushBox(3.35, 0.18, 2.85, cx - 1.4, b.h + 2.29, cz - 0.5, b.roof, stairYaw);
+    }
   }
   const shopWallPalette = [0xd8ccb8, 0xc9b59c, 0xc6d1cb, 0xd4c2b8, 0xdfd8c7, 0xbec7ce];
   const awningPalette = [0x1f5c41, 0x8b2f24, 0x2b4e70, 0x5c646a, 0x9c6e2d];
@@ -535,8 +549,13 @@ function buildSolidStreetscapeGeometry() {
       continue;
     }
     pushBox(w - 0.18, h, d, cx, h * 0.5, cz, wallHex, tangentYaw);
-    // Roof parapet cap + slab overhang
+    // Roof parapet cap + slab overhang + raised rim edges
     pushBox(w + 0.15, 0.24, d + 0.25, cx, h + 0.12, cz, 0x736c62, tangentYaw);
+    const sinT = Math.sin(tangentYaw), cosT = Math.cos(tangentYaw);
+    for (const side of [-1, 1]) {
+      const oz = side * (d * 0.5 - 0.14);
+      pushBox(w - 0.18, 0.42, 0.22, cx + oz * sinT, h + 0.45, cz + oz * cosT, 0x8f887d, tangentYaw);
+    }
     // Front facing (-lz) corrugated awning + recessed steel shutter bays
     const frontZ = cz - d * 0.5;
     pushBox(w - 0.4, 0.12, 1.55, cx, 2.75, frontZ - 0.65, awningHex, tangentYaw, 0.18);
@@ -545,10 +564,11 @@ function buildSolidStreetscapeGeometry() {
       const bx = cx + ((b + 0.5) / bays - 0.5) * (w - 1.4);
       pushBox((w - 1.8) / bays - 0.35, 2.45, 0.16, bx, 1.24, frontZ - 0.04, b % 2 === 0 ? 0x454e54 : 0x5c666d, tangentYaw);
     }
-    // Second-floor window band on taller shops + rooftop water tank
+    // Second-floor window band on taller shops (front + rear) + rooftop water tank
     if (h > 5.5) {
       pushBox(w - 1.6, 0.95, 0.14, cx, 4.7, frontZ - 0.05, 0x26343c, tangentYaw);
-      pushCyl(0.45, 0.45, 0.9, 8, cx - w * 0.22, h + 0.66, cz + 0.8, 0x1a1f24);
+      pushBox(w - 2.0, 0.85, 0.14, cx, 4.7, cz + d * 0.5 + 0.04, 0x26343c, tangentYaw);
+      pushCyl(0.45, 0.45, 0.9, 6, cx - w * 0.22, h + 0.66, cz + 0.8, 0x1a1f24);
     }
     cursor += w;
     shopIdx++;
