@@ -254,3 +254,40 @@ test('Run and HammerRun timeScale follows ground speed at sprintSpeed 5.0 m/s', 
   assert.ok(Math.abs(rig.actions.get('HammerRun').getEffectiveTimeScale() - 5.0 / 3.12) < 0.01);
   rig.dispose();
 });
+
+test('Jump holds clamped end frame during long falls, Land triggers at low speed, and Walk/Run sync phase', () => {
+  const scene = new THREE.Group();
+  const mk = (name, dur) => new THREE.AnimationClip(name, dur, [
+    new THREE.NumberKeyframeTrack('Root.position[y]', [0, dur], [0, 1]),
+  ]);
+  const rig = buildSkinnedHujurHeroRig({
+    scene,
+    animations: [mk('Idle', 2.4), mk('Walk', 1.0), mk('Run', 0.73), mk('Jump', 0.64), mk('Land', 0.30)],
+  });
+
+  // Walk -> Run preserves normalized gait phase
+  rig.update(0.05, { speed: 1.52, grounded: true });
+  rig.update(0.45, { speed: 1.52, grounded: true }); // walk phase ~ 0.5
+  const walkPhase = rig.actions.get('Walk').time / 1.0;
+  rig.update(0.05, { speed: 3.21, grounded: true });
+  assert.equal(rig.activeClipName, 'Run');
+  const expectedRunTime = walkPhase * 0.73 + 0.05;
+  assert.ok(Math.abs(rig.actions.get('Run').time - expectedRunTime) < 0.02,
+    `expected phase-synced Run time ~ ${expectedRunTime.toFixed(3)}, got ${rig.actions.get('Run').time.toFixed(3)}`);
+
+  // Long fall (> 0.64s) must hold clamped Jump end frame without restarting from 0
+  let prevT = -1;
+  for (let i = 0; i < 20; i++) {
+    rig.update(0.05, { speed: 2.0, grounded: false, verticalSpeed: i < 5 ? 4.0 : -4.0 });
+    assert.equal(rig.activeClipName, 'Jump');
+    const curT = rig.actions.get('Jump').time;
+    assert.ok(curT >= prevT - 1e-6, `Jump restarted mid-fall: ${prevT} -> ${curT}`);
+    prevT = curT;
+  }
+  assert.ok(Math.abs(rig.actions.get('Jump').time - 0.64) < 1e-6);
+
+  // Touchdown at low speed transitions to Land
+  rig.update(0.05, { speed: 0.1, grounded: true, motionState: 'land' });
+  assert.equal(rig.activeClipName, 'Land');
+  rig.dispose();
+});

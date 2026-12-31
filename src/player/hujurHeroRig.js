@@ -206,7 +206,7 @@ export function buildSkinnedHujurHeroRig(gltf) {
     const next = actions.get(name);
     if (!next) return false;
     next.setEffectiveTimeScale(timeScale);
-    if (next === activeAction && next.isRunning()) return true;
+    if (next === activeAction && (next.isRunning() || (next.clampWhenFinished && next.paused))) return true;
     const prev = activeAction;
     activeAction = next;
     activeClipName = name;
