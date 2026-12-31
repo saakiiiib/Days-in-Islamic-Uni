@@ -411,6 +411,7 @@ const CORRIDOR_GLBS = new Set([
   'main-gate.glb',
   'main-gate-surroundings.glb',
   'diana-chattar.glb',
+  'auditorium-hero.glb',
 ]);
 
 const HERO_GLBS = new Set([

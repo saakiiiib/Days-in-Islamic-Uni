@@ -787,6 +787,22 @@ async function initialize() {
         },
       });
     }
+    if (world.auditoriumHeroSwap) {
+      canvas.dataset.auditoriumSource = 'loading';
+      world.auditoriumHeroSwap.load({
+        baseURL: import.meta.env.BASE_URL,
+        overhaulUniforms: world?.overhaul?.textures?.active ? world.overhaul.uniforms : null,
+        interiorParallax: Boolean(currentQualityPreset.interiorParallax),
+        onLoad: () => {
+          canvas.dataset.auditoriumSource = 'glb-hero';
+          gateFrameDirty = true;
+          if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
+        },
+        onError: () => {
+          canvas.dataset.auditoriumSource = 'procedural-fallback';
+        },
+      });
+    }
     canvas.dataset.shuttleSource = 'loading';
     simulation.loadShuttleModels?.({
       baseURL: import.meta.env.BASE_URL,
