@@ -16,6 +16,13 @@
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
 const TIME_OF_DAY_PROFILES = Object.freeze({
+  sunrise: Object.freeze({
+    birdGain: 1.05,
+    birdMinInterval: 3.6,
+    birdMaxInterval: 7.5,
+    breezeScale: 0.96,
+    hubScale: 0.85,
+  }),
   morning: Object.freeze({
     birdGain: 1.0,
     birdMinInterval: 4.0,
@@ -50,6 +57,13 @@ const TIME_OF_DAY_PROFILES = Object.freeze({
     birdMaxInterval: 15.0,
     breezeScale: 0.82,
     hubScale: 0.65,
+  }),
+  bluehour: Object.freeze({
+    birdGain: 0.16,
+    birdMinInterval: 10.5,
+    birdMaxInterval: 16.5,
+    breezeScale: 0.8,
+    hubScale: 0.55,
   }),
   night: Object.freeze({
     birdGain: 0.14,
