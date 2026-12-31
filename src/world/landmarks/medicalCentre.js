@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { wallEdges } from '../facades.js';
 import { pointInPolygon, pointToSegmentDistance } from '../../map/geometry.js';
+import { buildLandmarkMeshSet, createLandmarkSignboard } from './landmarkMaterials.js';
 
 export const MEDICAL_CENTRE_ID = '1468680463';
 
@@ -84,7 +85,25 @@ class MedicalMeshBuilder {
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.norm, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((this.pos.length / 3) * 2), 2));
+    const count = this.pos.length / 3;
+    const uvs = new Float32Array(count * 2);
+    for (let i = 0; i < count; i += 3) {
+      const nx = this.norm[i * 3], ny = this.norm[i * 3 + 1], nz = this.norm[i * 3 + 2];
+      const horizontal = Math.abs(ny) > 0.6;
+      const us = [0, 0, 0], vs = [0, 0, 0];
+      for (let k = 0; k < 3; k++) {
+        const px = this.pos[(i + k) * 3], py = this.pos[(i + k) * 3 + 1], pz = this.pos[(i + k) * 3 + 2];
+        us[k] = horizontal ? px * 0.25 : (px * nz - pz * nx) * 0.40;
+        vs[k] = horizontal ? pz * 0.25 : py * 0.38;
+      }
+      const cu = Math.floor((us[0] + us[1] + us[2]) / 3);
+      const cv = Math.floor((vs[0] + vs[1] + vs[2]) / 3);
+      for (let k = 0; k < 3; k++) {
+        uvs[(i + k) * 2] = Math.max(0, Math.min(1, us[k] - cu));
+        uvs[(i + k) * 2 + 1] = Math.max(0, Math.min(1, vs[k] - cv));
+      }
+    }
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     g.setAttribute('aGlass', new THREE.Float32BufferAttribute(this.glass, 1));
     g.setAttribute('aWinSeed', new THREE.Float32BufferAttribute(this.seed, 2));
     g.computeBoundingBox();
@@ -106,7 +125,7 @@ export function isMedicalCentreLandmark(building) {
  * - Projecting slate-blue entrance portico canopy (clear ground aperture y=0..2.75 m)
  * - Zero extra collision volumes and 1 batchable vertex-colored mesh (0 extra draws in buildWorld).
  */
-export function buildMedicalCentre(building, { entrances, baseHeight } = {}) {
+export function buildMedicalCentre(building, { entrances, baseHeight, wallMaps = null } = {}) {
   const polygon = building?.polygons?.[0];
   if (!Array.isArray(polygon) || !polygon.length) {
     throw new TypeError('Medical Centre requires a valid mapped polygon');
@@ -127,6 +146,7 @@ export function buildMedicalCentre(building, { entrances, baseHeight } = {}) {
 
   const b = new MedicalMeshBuilder();
   let archCount = 0;
+  const signboardAnchors = [];
 
   for (const [edgeIdx, edge] of allEdges.entries()) {
     const len = edge.length;
@@ -219,6 +239,7 @@ export function buildMedicalCentre(building, { entrances, baseHeight } = {}) {
       for (const cd of [d0 + 0.24, d1 - 0.24]) {
         b.edgeBox(edge, cd - 0.18, cd + 0.18, 0.02, 2.75, 1.98, 2.34, PALETTE.wallMain, { sideHex: PALETTE.wallRecess });
       }
+      signboardAnchors.push({ edge, center: (d0 + d1) * 0.5, width: Math.min(4.6, (d1 - d0) * 0.72) });
     }
   }
 
@@ -241,22 +262,55 @@ export function buildMedicalCentre(building, { entrances, baseHeight } = {}) {
     b.quad([cx - s, height + 2.3, cz - s], [cx + s, height + 2.3, cz - s], [cx + s, height + 2.3, cz + s], [cx - s, height + 2.3, cz + s], [0, 1, 0], PALETTE.slateParapet);
   }
 
-  const geometry = b.toGeometry();
-  const material = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    vertexColors: true,
-    roughness: 0.80,
-    envMapIntensity: 0.34,
-    side: THREE.DoubleSide,
+  const rawGeometry = b.toGeometry();
+  const meshSet = buildLandmarkMeshSet('medical-centre', rawGeometry, {
+    partition: {
+      glassColors: [PALETTE.glass],
+      metalColors: [PALETTE.mullion, PALETTE.acUnit],
+      bakePlinthAO: true,
+      aoFloorY: 0,
+      aoHeight: 0.85,
+      aoMin: 0.8,
+    },
+    materials: {
+      wallRoughness: 0.84,
+      wallMaps,
+    },
   });
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.name = 'medical-centre-architecture';
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
+  rawGeometry.dispose();
 
   const group = new THREE.Group();
   group.name = 'medical-centre-landmark';
-  group.add(mesh);
+  for (const m of meshSet.meshList) group.add(m);
+
+  // Photo-faithful blue institutional portico fascia signboard (matches 1468680463-medical-centre-01.jpg)
+  const extraGeometries = [];
+  const extraMaterials = [];
+  const extraTextures = [];
+  const signTex = signboardAnchors.length
+    ? createLandmarkSignboard({
+        title: 'IU MEDICAL CENTRE',
+        subtitle: 'চিকিৎসা কেন্দ্র · ইসলামী বিশ্ববিদ্যালয়',
+        bgColor: '#194a7a',
+        textColor: '#ffffff',
+        accentColor: '#e2eef8',
+      })
+    : null;
+  if (signTex) {
+    extraTextures.push(signTex);
+    const signMat = new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.42, metalness: 0.08 });
+    extraMaterials.push(signMat);
+    for (const [idx, anchor] of signboardAnchors.entries()) {
+      const signGeo = new THREE.PlaneGeometry(anchor.width, 0.56);
+      extraGeometries.push(signGeo);
+      const signMesh = new THREE.Mesh(signGeo, signMat);
+      signMesh.name = `medical-centre-signboard-${idx}`;
+      const pos = anchor.edge.at(anchor.center, 3.12, 2.47);
+      signMesh.position.set(pos[0], pos[1], pos[2]);
+      signMesh.rotation.y = Math.atan2(anchor.edge.nx, anchor.edge.nz);
+      group.add(signMesh);
+    }
+  }
 
   const diagnostics = {
     osmType: 'way',
@@ -264,8 +318,9 @@ export function buildMedicalCentre(building, { entrances, baseHeight } = {}) {
     archCount,
     floors,
     height,
+    drawCalls: meshSet.drawCalls + extraGeometries.length,
     collisionObjects: 0,
-    vertexCount: geometry.getAttribute('position').count,
+    vertexCount: meshSet.vertexCount,
   };
   group.userData.medicalCentre = diagnostics;
 
@@ -276,8 +331,10 @@ export function buildMedicalCentre(building, { entrances, baseHeight } = {}) {
     dispose() {
       if (disposed) return;
       disposed = true;
-      geometry.dispose();
-      material.dispose();
+      meshSet.dispose();
+      for (const g of extraGeometries) g.dispose();
+      for (const m of extraMaterials) m.dispose();
+      for (const t of extraTextures) t.dispose();
       group.removeFromParent();
       group.clear();
     },

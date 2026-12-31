@@ -336,6 +336,26 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
     }
     if (isMedicalCentre) {
       const model = buildMedicalCentre(building, { entrances: entries.length ? entries : undefined, baseHeight: building.height });
+      if (overhaulTextures.active) {
+        model.group.traverse((o) => {
+          if (!o.isMesh || !o.material?.isMeshStandardMaterial || !o.material.vertexColors) return;
+          if (o.name.endsWith('-glass')) {
+            attachVolumetricFogAndHooks(o.material, overhaulUniforms, {
+              cacheKey: 'iu-landmark-glass',
+              groundAO: true,
+              weathering: true,
+              interiorParallax: Boolean(qualityPreset.interiorParallax),
+              useWindowMaskAttr: true,
+            });
+          } else {
+            attachVolumetricFogAndHooks(o.material, overhaulUniforms, {
+              cacheKey: 'iu-solid-weathered',
+              groundAO: true,
+              weathering: true,
+            });
+          }
+        });
+      }
       landmarkModels.push(model); group.add(model.group);
     }
     if (isAcademic) {

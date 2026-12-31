@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { pointInPolygon, pointToSegmentDistance } from '../../map/geometry.js';
 import { wallEdges, tintGeometry } from '../facades.js';
 import { attachVolumetricFogAndHooks } from '../shaders/parallaxRelief.js';
+import { buildLandmarkMeshSet } from './landmarkMaterials.js';
 
 export const MIR_MOSHARRAF_ID = '1317423240';
 
@@ -58,7 +59,7 @@ function findSafeCenter(polygon) {
  * Kept separate from `academicLandmarks.js` so `tests/academicLandmarks.test.js`
  * (`matched.length === 5`) stays untouched and green. Zero added colliders.
  */
-export function buildMirMosharrafLandmark(building, { baseHeight, uniforms = null, preset = {} } = {}) {
+export function buildMirMosharrafLandmark(building, { baseHeight, uniforms = null, preset = {}, wallMaps = null } = {}) {
   if (!building || String(building.id) !== MIR_MOSHARRAF_ID || (building.osmType && building.osmType !== 'way')) {
     throw new TypeError('Mir Mosharraf landmark requires OSM way/1317423240');
   }
@@ -154,39 +155,58 @@ export function buildMirMosharrafLandmark(building, { baseHeight, uniforms = nul
   geo.computeBoundingBox();
   geo.computeBoundingSphere();
 
-  const mat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    vertexColors: true,
-    roughness: 0.80,
-    envMapIntensity: 0.35,
-    side: THREE.DoubleSide,
+  const meshSet = buildLandmarkMeshSet('mir-mosharraf-pinwheel', geo, {
+    partition: {
+      glassColors: [PALETTE.glass],
+      metalColors: [PALETTE.louver],
+      bakePlinthAO: true,
+      aoFloorY: 0,
+      aoHeight: 0.85,
+      aoMin: 0.8,
+    },
+    materials: {
+      wallRoughness: 0.84,
+      wallMaps,
+    },
   });
-  if (uniforms) {
-    attachVolumetricFogAndHooks(mat, uniforms, {
-      cacheKey: 'iu-landmark-glass',
-      groundAO: true,
-      weathering: true,
-      interiorParallax: preset.interiorParallax !== false,
-      useWindowMaskAttr: true,
-    });
-  }
+  geo.dispose();
 
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.name = 'mir-mosharraf-pinwheel-landmark';
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
+  if (uniforms) {
+    if (meshSet.meshes.wall) {
+      attachVolumetricFogAndHooks(meshSet.meshes.wall.material, uniforms, {
+        cacheKey: 'iu-solid-weathered',
+        groundAO: true,
+        weathering: true,
+      });
+    }
+    if (meshSet.meshes.glass) {
+      attachVolumetricFogAndHooks(meshSet.meshes.glass.material, uniforms, {
+        cacheKey: 'iu-landmark-glass',
+        groundAO: true,
+        weathering: true,
+        interiorParallax: preset.interiorParallax !== false,
+        useWindowMaskAttr: true,
+      });
+    }
+    if (meshSet.meshes.metal) {
+      attachVolumetricFogAndHooks(meshSet.meshes.metal.material, uniforms, {
+        cacheKey: 'iu-solid-weathered',
+        groundAO: true,
+      });
+    }
+  }
 
   const group = new THREE.Group();
   group.name = 'mir-mosharraf-hossain-academic';
-  group.add(mesh);
+  for (const m of meshSet.meshList) group.add(m);
 
   const diagnostics = {
     osmType: 'way',
     osmId: MIR_MOSHARRAF_ID,
     center: [cx, cz],
-    drawCalls: 1,
+    drawCalls: meshSet.drawCalls,
     collisionObjects: 0,
-    vertexCount: pos.length / 3,
+    vertexCount: meshSet.vertexCount,
   };
   group.userData.mirMosharraf = diagnostics;
 
@@ -197,8 +217,7 @@ export function buildMirMosharrafLandmark(building, { baseHeight, uniforms = nul
     dispose() {
       if (disposed) return;
       disposed = true;
-      geo.dispose();
-      mat.dispose();
+      meshSet.dispose();
       group.removeFromParent();
       group.clear();
     },

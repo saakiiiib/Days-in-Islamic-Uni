@@ -54,18 +54,21 @@ test('iuArchKit builds <= 6 draw calls with strictly roof-contained tanks/masts 
   assert.equal(kit.group.children.length, 0);
 });
 
-test('mirMosharraf standalone landmark builds 1 draw call with aGlass parallax attributes and zero colliders', () => {
+test('mirMosharraf standalone landmark builds 3-material PBR set with aGlass parallax attributes and zero colliders', () => {
   const b = map.buildings.find(x => x.osmType === 'way' && x.id === MIR_MOSHARRAF_ID);
   assert.ok(b, 'Mir Mosharraf way/1317423240 exists');
   const uniforms = createOverhaulUniforms();
   const model = buildMirMosharrafLandmark(b, { uniforms, preset: QUALITY_PRESETS.high });
-  assert.equal(model.diagnostics.drawCalls, 1);
+  assert.ok(model.diagnostics.drawCalls >= 2 && model.diagnostics.drawCalls <= 3, `expected 2..3 PBR draw calls, got ${model.diagnostics.drawCalls}`);
   assert.equal(model.diagnostics.collisionObjects, 0);
-  const mesh = model.group.children[0];
-  assert.ok(mesh.geometry.getAttribute('aGlass').count > 0);
-  assert.ok(mesh.geometry.getAttribute('aWinSeed').count > 0);
-  assert.ok(mesh.geometry.getAttribute('uv').count > 0);
-  assert.ok([...mesh.geometry.getAttribute('aGlass').array].some(v => v > 0.5), 'contains glass parallax panes');
+  const meshes = model.group.children.filter(c => c.geometry?.getAttribute('aGlass'));
+  assert.ok(meshes.length >= 2, 'wall/glass PBR meshes present');
+  for (const mesh of meshes) {
+    assert.ok(mesh.geometry.getAttribute('aGlass').count > 0);
+    assert.ok(mesh.geometry.getAttribute('aWinSeed').count > 0);
+    assert.ok(mesh.geometry.getAttribute('uv').count > 0);
+  }
+  assert.ok(meshes.some(m => [...m.geometry.getAttribute('aGlass').array].some(v => v > 0.5)), 'contains glass parallax panes');
   model.dispose();
 });
 

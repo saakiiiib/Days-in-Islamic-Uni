@@ -19,14 +19,21 @@ test('Medical Centre renders 3-storey stacked segmental arches with zero collide
   assert.equal(model.diagnostics.collisionObjects, 0);
   assert.equal(model.diagnostics.floors, 3);
   assert.ok(model.diagnostics.archCount >= 12, `expected stacked segmental arches, got ${model.diagnostics.archCount}`);
-  const mesh = model.group.children[0];
-  assert.ok(mesh.isMesh);
-  for (const attr of ['position', 'normal', 'color', 'uv', 'aGlass', 'aWinSeed']) {
-    assert.ok(mesh.geometry.getAttribute(attr), `missing attribute ${attr}`);
+  assert.equal(model.diagnostics.drawCalls, 3);
+  const wallMesh = model.group.getObjectByName('medical-centre-wall');
+  const glassMesh = model.group.getObjectByName('medical-centre-glass');
+  const metalMesh = model.group.getObjectByName('medical-centre-metal');
+  assert.ok(wallMesh?.isMesh && glassMesh?.isMesh && metalMesh?.isMesh, 'expected wall, glass, and metal meshes');
+  assert.ok(glassMesh.material.roughness < wallMesh.material.roughness, 'glass must be glossier than masonry wall');
+  assert.ok(metalMesh.material.metalness > wallMesh.material.metalness, 'metal trim must have higher metalness');
+  for (const m of [wallMesh, glassMesh, metalMesh]) {
+    for (const attr of ['position', 'normal', 'color', 'uv', 'aGlass', 'aWinSeed']) {
+      assert.ok(m.geometry.getAttribute(attr), `missing attribute ${attr} on ${m.name}`);
+    }
+    const pos = m.geometry.getAttribute('position').array;
+    const norm = m.geometry.getAttribute('normal').array;
+    assert.ok(pos.every(Number.isFinite) && norm.every(Number.isFinite));
   }
-  const pos = mesh.geometry.getAttribute('position').array;
-  const norm = mesh.geometry.getAttribute('normal').array;
-  assert.ok(pos.every(Number.isFinite) && norm.every(Number.isFinite));
 
   model.dispose();
   model.dispose();
