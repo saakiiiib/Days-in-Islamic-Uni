@@ -157,7 +157,7 @@ function createStreetscapeTextures(size = 512) {
   let plazaMap = null;
   if (plazaSurf) {
     const { canvas, ctx } = plazaSurf;
-    ctx.fillStyle = '#5a554e';
+    ctx.fillStyle = '#403c37';
     ctx.fillRect(0, 0, size, size);
     for (let i = 0; i < 90; i++) {
       const px = rng() * size;
@@ -771,7 +771,7 @@ export function createGateStreetscape({ textureSize = 512 } = {}) {
   // 1. Forecourt plaza (1 draw call)
   const plazaGeo = buildForecourtPolygonGeometry(GATE_FORECOURT_POLYGON, GATE_PLAZA_Y);
   const plazaMat = new THREE.MeshStandardMaterial({
-    color: textures.plazaMap ? 0xffffff : 0x5a554e,
+    color: textures.plazaMap ? 0x9a938a : 0x403c37,
     map: textures.plazaMap ?? null,
     roughness: 0.94,
     metalness: 0.0,
