@@ -43,9 +43,9 @@ export function academicFacadeGeometry(building, palette = {}, entries = []) {
   let triangleCount = 0, budgetClipped = false;
   const isArtsFaculty = key === 'relation/18079381';
   const isFastScience = key === 'relation/18079379';
-  const pale = new Color(isFastScience ? 0xf2eee3 : 0xdcd8c6);
-  const bandColor = new Color(isFastScience ? 0xe0be5c : isArtsFaculty ? 0xcab98b : (palette.accent ?? 0xc3c2ac));
-  const brickStairAccent = new Color(0x8a3d31);
+  const pale = new Color(isFastScience ? 0xf2eee3 : 0xe4dfd0);
+  const bandColor = new Color(isFastScience ? 0xe0be5c : isArtsFaculty ? 0xcbb275 : (palette.accent ?? 0xc3c2ac));
+  const brickStairAccent = new Color(0x944032);
   let activeWindowBox = { minD: 0, spanD: 1, minY: 0, spanY: 1, seedA: 0, seedB: 0 };
   const triangle = (target, edge, a, b, c, color) => {
     // All input points are (distance along wall, height), never courtyard spans.
@@ -136,7 +136,10 @@ export function academicFacadeGeometry(building, palette = {}, entries = []) {
       }
       // Slender pale piers and a curved rim create a tall arcade rhythm. Only
       // the existing source wall plane carries these details, including holes.
-      const stairBrickAccent = isArtsFaculty && !edge.ringIndex && (bay === 0 || bay === count - 1) && edge.length > 16;
+      const stairBrickAccent = !edge.ringIndex && (
+        (isArtsFaculty && (bay === 0 || bay === count - 1) && edge.length > 16) ||
+        (isFastScience && bay === Math.floor(count * 0.5) && edge.length > 24)
+      );
       const pierTint = stairBrickAccent ? brickStairAccent : pale;
       quad(edge, doors, center - radius - thickness, center - radius, .3, spring, pierTint);
       quad(edge, doors, center + radius, center + radius + thickness, .3, spring, pierTint);
