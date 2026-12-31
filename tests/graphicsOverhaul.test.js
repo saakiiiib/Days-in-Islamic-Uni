@@ -150,11 +150,12 @@ test('postProcessing falls back cleanly in Node and weatherEffects updates rain 
   fx.dispose();
 });
 
-test('livingCampus builds bicycles, sitting students, and glowing IU sign cleanly', () => {
+test('livingCampus builds bicycles and sitting students cleanly, IU sign removed', () => {
   const lc = buildLivingCampus({}, { preset: QUALITY_PRESETS.high });
   assert.ok(lc.diagnostics.bicycles > 0);
   assert.ok(lc.diagnostics.sittingStudents > 0);
   assert.ok(lc.diagnostics.drawCalls <= 8);
+  assert.equal(lc.group.getObjectByName('campus-glowing-iu-sign'), undefined);
   lc.applyTimeOfDay({ timeOfDay: 'night', emissiveBoost: 1.0 }, true);
   lc.update({ x: 286, y: 0, z: -41.5 }, { playerPos: { x: 286, y: 0, z: -41.5 }, agents: [] });
   lc.dispose();
