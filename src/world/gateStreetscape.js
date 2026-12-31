@@ -548,27 +548,27 @@ function buildSolidStreetscapeGeometry() {
       shopIdx++;
       continue;
     }
-    pushBox(w - 0.18, h, d, cx, h * 0.5, cz, wallHex, tangentYaw);
-    // Roof parapet cap + slab overhang + raised rim edges
-    pushBox(w + 0.15, 0.24, d + 0.25, cx, h + 0.12, cz, 0x736c62, tangentYaw);
     const sinT = Math.sin(tangentYaw), cosT = Math.cos(tangentYaw);
+    const shopAt = (sx, sy, sz) => [cx + sx * cosT + sz * sinT, sy, cz - sx * sinT + sz * cosT];
+    pushBox(w - 0.18, h, d, cx, h * 0.5, cz, wallHex, tangentYaw);
+    // Roof parapet cap + slab overhang + full 4-sided raised rim edges
+    pushBox(w + 0.15, 0.24, d + 0.25, cx, h + 0.12, cz, 0x736c62, tangentYaw);
     for (const side of [-1, 1]) {
-      const oz = side * (d * 0.5 - 0.14);
-      pushBox(w - 0.18, 0.42, 0.22, cx + oz * sinT, h + 0.45, cz + oz * cosT, 0x8f887d, tangentYaw);
+      pushBox(w - 0.18, 0.42, 0.22, ...shopAt(0, h + 0.45, side * (d * 0.5 - 0.14)), 0x8f887d, tangentYaw);
+      pushBox(0.22, 0.42, d - 0.18, ...shopAt(side * (w * 0.5 - 0.18), h + 0.45, 0), 0x8f887d, tangentYaw);
     }
-    // Front facing (-lz) corrugated awning + recessed steel shutter bays
-    const frontZ = cz - d * 0.5;
-    pushBox(w - 0.4, 0.12, 1.55, cx, 2.75, frontZ - 0.65, awningHex, tangentYaw, 0.18);
+    // Front facing (-lz) corrugated awning + recessed steel shutter bays aligned to highway tangent
+    pushBox(w - 0.4, 0.12, 1.55, ...shopAt(0, 2.75, -d * 0.5 - 0.65), awningHex, tangentYaw, 0.18);
     const bays = w > 9.0 ? 3 : 2;
     for (let b = 0; b < bays; b++) {
-      const bx = cx + ((b + 0.5) / bays - 0.5) * (w - 1.4);
-      pushBox((w - 1.8) / bays - 0.35, 2.45, 0.16, bx, 1.24, frontZ - 0.04, b % 2 === 0 ? 0x454e54 : 0x5c666d, tangentYaw);
+      const sx = ((b + 0.5) / bays - 0.5) * (w - 1.4);
+      pushBox((w - 1.8) / bays - 0.35, 2.45, 0.16, ...shopAt(sx, 1.24, -d * 0.5 - 0.04), b % 2 === 0 ? 0x454e54 : 0x5c666d, tangentYaw);
     }
     // Second-floor window band on taller shops (front + rear) + rooftop water tank
     if (h > 5.5) {
-      pushBox(w - 1.6, 0.95, 0.14, cx, 4.7, frontZ - 0.05, 0x26343c, tangentYaw);
-      pushBox(w - 2.0, 0.85, 0.14, cx, 4.7, cz + d * 0.5 + 0.04, 0x26343c, tangentYaw);
-      pushCyl(0.45, 0.45, 0.9, 6, cx - w * 0.22, h + 0.66, cz + 0.8, 0x1a1f24);
+      pushBox(w - 1.6, 0.95, 0.14, ...shopAt(0, 4.7, -d * 0.5 - 0.05), 0x26343c, tangentYaw);
+      pushBox(w - 2.0, 0.85, 0.14, ...shopAt(0, 4.7, d * 0.5 + 0.04), 0x26343c, tangentYaw);
+      pushCyl(0.45, 0.45, 0.9, 6, ...shopAt(-w * 0.22, h + 0.66, 0.8), 0x1a1f24);
     }
     cursor += w;
     shopIdx++;
