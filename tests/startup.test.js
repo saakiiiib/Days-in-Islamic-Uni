@@ -110,23 +110,23 @@ test('landing exposes reactive timeOfDay and spawnLocation stores synced with UI
 
   assert.equal(menu.timeOfDay.value, 'golden');
   assert.equal(nodes.get('lighting-time').value, 'golden');
-  assert.equal(timePills[2].classList.contains('active'), true);
-  assert.equal(timePills[2].getAttribute('aria-pressed'), 'true');
+  assert.equal(timePills[0].classList.contains('active'), true);
+  assert.equal(timePills[0].getAttribute('aria-pressed'), 'true');
   assert.equal(menu.spawnLocation.value, 'main-gate');
   assert.equal(spawnPills[0].classList.contains('active'), true);
   assert.equal(spawnPills[0].getAttribute('aria-pressed'), 'true');
 
-  timePills[0].fire('click'); // morning
-  assert.equal(menu.timeOfDay.value, 'morning');
-  assert.equal(nodes.get('lighting-time').value, 'morning');
-  assert.equal(timePills[0].classList.contains('active'), true);
-  assert.equal(timePills[2].classList.contains('active'), false);
+  timePills[1].fire('click'); // night
+  assert.equal(menu.timeOfDay.value, 'night');
+  assert.equal(nodes.get('lighting-time').value, 'night');
+  assert.equal(timePills[1].classList.contains('active'), true);
+  assert.equal(timePills[0].classList.contains('active'), false);
   assert.equal(menu.timeOfDay.select('midnight'), false);
 
-  nodes.get('lighting-time').value = 'dusk';
+  nodes.get('lighting-time').value = 'golden';
   nodes.get('lighting-time').fire('change', { target: nodes.get('lighting-time') });
-  assert.equal(menu.timeOfDay.value, 'dusk');
-  assert.equal(timePills[3].getAttribute('aria-pressed'), 'true');
+  assert.equal(menu.timeOfDay.value, 'golden');
+  assert.equal(timePills[0].getAttribute('aria-pressed'), 'true');
 
   spawnPills[1].fire('click'); // central-mosque
   spawnPills[3].fire('click'); // iu-lake
@@ -135,7 +135,7 @@ test('landing exposes reactive timeOfDay and spawnLocation stores synced with UI
   assert.equal(spawnPills[0].getAttribute('aria-pressed'), 'false');
   assert.equal(menu.spawnLocation.select('unknown-spot'), false);
 
-  assert.deepEqual(times, ['morning', 'dusk']);
+  assert.deepEqual(times, ['night', 'golden']);
   assert.deepEqual(spawns, ['central-mosque', 'iu-lake']);
   unsubTime(); unsubSpawn();
   menu.timeOfDay.select('midday');
