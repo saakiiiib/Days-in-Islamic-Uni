@@ -8,6 +8,7 @@ import { AUDITORIUM_ID } from './landmarks/auditorium.js';
 import { CENTRAL_LIBRARY_ID } from './landmarks/centralLibrary.js';
 import { ACADEMIC_LANDMARK_IDS } from './landmarks/academicLandmarks.js';
 import { RESIDENTIAL_HALL_IDS } from './landmarks/residentialHalls.js';
+import { createLandmarkSignboard } from './landmarks/landmarkMaterials.js';
 
 const ACADEMIC_OSM_IDS = Object.freeze({
   BBA: ACADEMIC_LANDMARK_IDS.businessAdmin,
@@ -51,8 +52,13 @@ async function safeLoadDecalTex(assetLoader, stem, { paceUpload = true } = {}) {
   }
 }
 
+function isNonWallLandmarkMesh(mesh) {
+  const name = String(mesh?.name ?? '');
+  return name.endsWith('-glass') || name.endsWith('-metal') || name.endsWith('-signboard');
+}
+
 function attachPBRMapsToMesh(mesh, maps, uvScale = 4.5, normalStrength = 0.4) {
-  if (!mesh?.geometry || !mesh?.material) return false;
+  if (!mesh?.geometry || !mesh?.material || isNonWallLandmarkMesh(mesh)) return false;
   if (!maps?.normal && !maps?.roughness) return false;
   ensureTriplanarUVs(mesh.geometry, uvScale);
   if (maps.normal) {
@@ -215,6 +221,61 @@ function makeFramedWallDecal(name, tex, edge, distance, y, offset, width, height
   return { group, geometries: createdGeometries, materials: createdMaterials };
 }
 
+function makeFramedSignboardPlaque(name, signSpec, edge, distance, y, offset, width, height, opts = {}) {
+  const { frameColor = 0xebe7d8, frameMargin = 0.05, frameDepth = 0.035 } = opts;
+  const group = new THREE.Group();
+  group.name = name;
+  const pt = edge.at(distance, y, offset);
+  group.position.set(pt[0], pt[1], pt[2]);
+  group.rotation.y = Math.atan2(edge.nx, edge.nz);
+
+  const createdGeometries = [];
+  const createdMaterials = [];
+  const createdTextures = [];
+
+  if (frameColor !== null) {
+    const fGeo = new THREE.BoxGeometry(width + frameMargin * 2, height + frameMargin * 2, frameDepth);
+    fGeo.translate(0, 0, -frameDepth * 0.52);
+    const fMat = new THREE.MeshStandardMaterial({
+      color: frameColor,
+      roughness: 0.72,
+      metalness: 0.08,
+    });
+    const frameMesh = new THREE.Mesh(fGeo, fMat);
+    frameMesh.name = `${name}-frame`;
+    group.add(frameMesh);
+    createdGeometries.push(fGeo);
+    createdMaterials.push(fMat);
+  }
+
+  const signTex = createLandmarkSignboard({
+    title: signSpec.title,
+    subtitle: signSpec.subtitle ?? '',
+    bgColor: signSpec.bgColor ?? '#1c3b2e',
+    textColor: signSpec.textColor ?? '#f7f4eb',
+    accentColor: signSpec.accentColor ?? '#e2b963',
+  });
+  if (signTex) createdTextures.push(signTex);
+
+  const pGeo = new THREE.PlaneGeometry(width, height);
+  const pMat = new THREE.MeshStandardMaterial({
+    color: signTex ? 0xffffff : (signSpec.bgColor ?? '#1c3b2e'),
+    map: signTex ?? null,
+    roughness: 0.44,
+    metalness: 0.08,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const planeMesh = new THREE.Mesh(pGeo, pMat);
+  planeMesh.name = `${name}-face`;
+  group.add(planeMesh);
+  createdGeometries.push(pGeo);
+  createdMaterials.push(pMat);
+
+  return { group, geometries: createdGeometries, materials: createdMaterials, textures: createdTextures };
+}
+
 function boundaryDistanceXZ(point, polygon) {
   let minD = Infinity;
   for (const ring of polygon) {
@@ -284,6 +345,7 @@ export async function applyWaveBPhotoEnhancements(world, assetLoader, options = 
 
   const ownedGeometries = new Set();
   const ownedMaterials = new Set();
+  const ownedTextures = new Set();
   const track = (mesh) => {
     if (mesh?.geometry) ownedGeometries.add(mesh.geometry);
     if (mesh?.material) ownedMaterials.add(mesh.material);
@@ -292,9 +354,19 @@ export async function applyWaveBPhotoEnhancements(world, assetLoader, options = 
   const trackFramed = (item) => {
     for (const g of item.geometries) ownedGeometries.add(g);
     for (const m of item.materials) ownedMaterials.add(m);
+    for (const t of item.textures ?? []) ownedTextures.add(t);
     overlayGroup.add(item.group);
     return item.group;
   };
+
+  const plasterMapsPromise = Promise.all([
+    assetLoader
+      .loadTexture('assets/textures/landmarks/campus_plaster_normal.webp', { isSRGB: false, repeat: [2, 2], paceUpload: true })
+      .catch(() => null),
+    assetLoader
+      .loadTexture('assets/textures/landmarks/campus_plaster_roughness.webp', { isSRGB: false, repeat: [2, 2], paceUpload: true })
+      .catch(() => null),
+  ]).then(([normal, roughness]) => (normal || roughness ? { normal, roughness } : null));
 
   const buildings = mapData?.buildings ?? [];
   const roads = mapData?.roads ?? [];
@@ -306,7 +378,7 @@ export async function applyWaveBPhotoEnhancements(world, assetLoader, options = 
       const m = model.group?.getObjectByName?.(meshName);
       if (m) return m;
     }
-    return null;
+    return world.group?.getObjectByName?.(meshName) ?? null;
   };
 
   // =========================================================================
@@ -338,16 +410,14 @@ export async function applyWaveBPhotoEnhancements(world, assetLoader, options = 
     ]);
     if (assetLoader.disposed) return;
 
-    // 1A. Dedicated 3D Landmark Meshes (BBA Brick, Auditorium Brick, Central Library Concrete + Campus Plaster)
-    attachPBRMapsToMesh(findLandmarkMesh('academic-landmark-businessAdmin-architecture'), bbaMaps, 4.5, 0.42);
-    attachPBRMapsToMesh(findLandmarkMesh('auditorium-layered-roof-and-arches'), audiMaps, 4.5, 0.42);
-    attachPBRMapsToMesh(findLandmarkMesh('central-library-architecture'), libMaps, 4.5, 0.36);
-    const [plasterNormal, plasterRough] = await Promise.all([
-      assetLoader.loadTexture('assets/textures/landmarks/campus_plaster_normal.webp', { isSRGB: false, repeat: [2, 2], paceUpload: true }).catch(() => null),
-      assetLoader.loadTexture('assets/textures/landmarks/campus_plaster_roughness.webp', { isSRGB: false, repeat: [2, 2], paceUpload: true }).catch(() => null),
-    ]);
-    if (!assetLoader.disposed && (plasterNormal || plasterRough)) {
-      const plasterMaps = { normal: plasterNormal, roughness: plasterRough };
+    // 1A. Dedicated 3D Landmark Wall Meshes (Brick, Concrete, and Campus Plaster — never glass/metal)
+    const plasterMaps = await plasterMapsPromise;
+    if (assetLoader.disposed) return;
+    attachPBRMapsToMesh(findLandmarkMesh('academic-landmark-businessAdmin-architecture'), bbaMaps?.normal ? bbaMaps : plasterMaps, 4.5, 0.42);
+    attachPBRMapsToMesh(findLandmarkMesh('auditorium-layered-roof-and-arches'), audiMaps?.normal ? audiMaps : plasterMaps, 4.5, 0.42);
+    attachPBRMapsToMesh(findLandmarkMesh('central-library-architecture'), libMaps?.normal ? libMaps : plasterMaps, 4.5, 0.36);
+    attachPBRMapsToMesh(findLandmarkMesh('mir-mosharraf-pinwheel-wall'), mmhMaps?.normal ? mmhMaps : plasterMaps, 4.5, 0.38);
+    if (plasterMaps) {
       for (const key of ['administration', 'rabindraNazrul', 'ibnSina']) {
         attachPBRMapsToMesh(findLandmarkMesh(`academic-landmark-${key}-architecture`), plasterMaps, 4.5, 0.34);
       }
@@ -467,7 +537,7 @@ export async function applyWaveBPhotoEnhancements(world, assetLoader, options = 
     // 1D. New Administrative Building (way/929202651): PBR concrete + Scaffolding + Architectural Render Billboard
     const newAdminBuilding = findBuilding('way', ACADEMIC_OSM_IDS.NEW_ADMIN);
     const newAdminMesh = findLandmarkMesh('academic-landmark-newAdministration-architecture');
-    attachPBRMapsToMesh(newAdminMesh, newAdminMaps, 4.5, 0.45);
+    attachPBRMapsToMesh(newAdminMesh, newAdminMaps?.normal ? newAdminMaps : plasterMaps, 4.5, 0.45);
 
     if (newAdminBuilding) {
       const naEntries = chooseEntries(newAdminBuilding, roads, entrances);
@@ -663,7 +733,7 @@ export async function applyWaveBPhotoEnhancements(world, assetLoader, options = 
     if (direct) return direct;
     for (const model of world.landmarkModels ?? []) {
       if (String(model.diagnostics?.osmId) === String(osmId) && model.diagnostics?.osmType === 'way') {
-        const found = model.group?.children?.find?.((c) => c.isMesh);
+        const found = model.group?.children?.find?.((c) => c.isMesh && !isNonWallLandmarkMesh(c));
         if (found) return found;
       }
     }
@@ -671,7 +741,7 @@ export async function applyWaveBPhotoEnhancements(world, assetLoader, options = 
   };
 
   // =========================================================================
-  // 3. RESIDENTIAL HALLS — 2026 UPDATED NAMEPLATES & FACADES (8 HALLS)
+  // 3. RESIDENTIAL HALLS — 2026 UPDATED NAMEPLATES & FACADES (ALL 9 LANDMARKS)
   // =========================================================================
   const applyResidentialHallUpgrades = async () => {
     const hallSpecs = [
@@ -686,6 +756,8 @@ export async function applyWaveBPhotoEnhancements(world, assetLoader, options = 
         width: 3.72,
         height: 1.82,
         frameColor: null,
+        uvScale: 4.5,
+        normalStrength: 0.36,
       },
       {
         id: RESIDENTIAL_HALL_IDS.LALON_SHAH,
@@ -698,6 +770,8 @@ export async function applyWaveBPhotoEnhancements(world, assetLoader, options = 
         width: 3.20,
         height: 0.78,
         frameColor: 0xebe7d8,
+        uvScale: 4.5,
+        normalStrength: 0.36,
       },
       {
         id: RESIDENTIAL_HALL_IDS.SHAHID_ZIAUR,
@@ -710,20 +784,38 @@ export async function applyWaveBPhotoEnhancements(world, assetLoader, options = 
         width: 3.85,
         height: 0.92,
         frameColor: 0xeae5d6,
+        uvScale: 4.5,
+        normalStrength: 0.36,
       },
       {
         id: RESIDENTIAL_HALL_IDS.SADDAM_HOSSAIN,
         meshName: 'saddam-hossain-architecture',
         facadeStem: 'saddam-hossain-hall__albedo-facade__05',
         decalStem: null,
+        decalName: 'hall-signboard-saddam-hossain',
+        signboard: { title: 'SADDAM HOSSAIN HALL', subtitle: 'সাদ্দাম হোসেন হল', bgColor: '#243a2e' },
         y: 4.95,
         offset: 2.74,
+        width: 3.45,
+        height: 0.88,
+        frameColor: 0xe6e1d3,
+        uvScale: 4.5,
+        normalStrength: 0.36,
       },
       {
         id: RESIDENTIAL_HALL_IDS.KHALEDA_ZIA,
         meshName: 'khaleda-zia-architecture',
         facadeStem: 'khaleda-zia-hall__albedo-facade__07',
         decalStem: null,
+        decalName: 'hall-signboard-khaleda-zia',
+        signboard: { title: 'KHALEDA ZIA HALL', subtitle: 'খালেদা জিয়া হল', bgColor: '#4d2732' },
+        y: 5.02,
+        offset: 3.02,
+        width: 3.45,
+        height: 0.92,
+        frameColor: 0xf4eff0,
+        uvScale: 4.5,
+        normalStrength: 0.36,
       },
       {
         id: RESIDENTIAL_HALL_IDS.JULY_36,
@@ -736,6 +828,8 @@ export async function applyWaveBPhotoEnhancements(world, assetLoader, options = 
         width: 3.60,
         height: 0.90,
         frameColor: null,
+        uvScale: 4.5,
+        normalStrength: 0.36,
       },
       {
         id: RESIDENTIAL_HALL_IDS.SHAHID_ANAS,
@@ -748,6 +842,8 @@ export async function applyWaveBPhotoEnhancements(world, assetLoader, options = 
         width: 3.30,
         height: 1.25,
         frameColor: 0xf1eee6,
+        uvScale: 4.2,
+        normalStrength: 0.38,
       },
       {
         id: RESIDENTIAL_HALL_IDS.AISHA_SIDDIQA,
@@ -760,46 +856,90 @@ export async function applyWaveBPhotoEnhancements(world, assetLoader, options = 
         width: 3.45,
         height: 1.15,
         frameColor: 0xf4eff0,
+        uvScale: 4.5,
+        normalStrength: 0.36,
+      },
+      {
+        id: RESIDENTIAL_HALL_IDS.JIA_HALL_MOSQUE,
+        meshName: 'jia-hall-mosque-architecture',
+        facadeStem: null,
+        usePlasterMaps: true,
+        decalStem: null,
+        decalName: 'hall-signboard-jia-hall-mosque',
+        signboard: { title: 'JIA HALL MOSQUE', subtitle: 'জিয়া হল মসজিদ', bgColor: '#1c3b2e' },
+        y: 3.65,
+        offset: 0.42,
+        width: 2.95,
+        height: 0.64,
+        frameColor: 0xf2ede1,
+        uvScale: 4.5,
+        normalStrength: 0.34,
       },
     ];
 
-    const loaded = await Promise.all(
-      hallSpecs.map(async (spec) => ({
-        spec,
-        facadeMaps: spec.facadeStem
-          ? await safeLoadPBRMaps(assetLoader, spec.facadeStem, { includeAlbedo: false, repeat: [2, 2] })
-          : null,
-        decalTex: spec.decalStem ? await safeLoadDecalTex(assetLoader, spec.decalStem) : null,
-      }))
-    );
+    const [plasterMaps, loaded] = await Promise.all([
+      plasterMapsPromise,
+      Promise.all(
+        hallSpecs.map(async (spec) => ({
+          spec,
+          facadeMaps: spec.facadeStem
+            ? await safeLoadPBRMaps(assetLoader, spec.facadeStem, { includeAlbedo: false, repeat: [2, 2] })
+            : null,
+          decalTex: spec.decalStem ? await safeLoadDecalTex(assetLoader, spec.decalStem) : null,
+        }))
+      ),
+    ]);
     if (assetLoader.disposed) return;
 
     for (const { spec, facadeMaps, decalTex } of loaded) {
       const hallMesh = findHallMesh(spec.id, spec.meshName);
-      attachPBRMapsToMesh(hallMesh, facadeMaps, 4.5, 0.36);
+      const effectiveMaps = spec.usePlasterMaps
+        ? plasterMaps
+        : (facadeMaps?.normal || facadeMaps?.roughness ? facadeMaps : plasterMaps);
+      attachPBRMapsToMesh(hallMesh, effectiveMaps, spec.uvScale ?? 4.5, spec.normalStrength ?? 0.36);
 
-      if (spec.decalName && decalTex) {
+      if (spec.decalName) {
         const b = findBuilding('way', spec.id);
         const primary = b ? chooseEntries(b, roads, entrances)[0] : null;
         if (primary) {
-          trackFramed(
-            makeFramedWallDecal(
-              spec.decalName,
-              decalTex,
-              primary.edge,
-              primary.distance,
-              spec.y,
-              spec.offset,
-              spec.width,
-              spec.height,
-              {
-                alphaTest: 0.10,
-                frameColor: spec.frameColor,
-                frameMargin: 0.05,
-                frameDepth: 0.035,
-              }
-            )
-          );
+          if (decalTex) {
+            trackFramed(
+              makeFramedWallDecal(
+                spec.decalName,
+                decalTex,
+                primary.edge,
+                primary.distance,
+                spec.y,
+                spec.offset,
+                spec.width,
+                spec.height,
+                {
+                  alphaTest: 0.10,
+                  frameColor: spec.frameColor,
+                  frameMargin: 0.05,
+                  frameDepth: 0.035,
+                }
+              )
+            );
+          } else if (spec.signboard) {
+            trackFramed(
+              makeFramedSignboardPlaque(
+                spec.decalName,
+                spec.signboard,
+                primary.edge,
+                primary.distance,
+                spec.y,
+                spec.offset,
+                spec.width,
+                spec.height,
+                {
+                  frameColor: spec.frameColor,
+                  frameMargin: 0.05,
+                  frameDepth: 0.035,
+                }
+              )
+            );
+          }
         }
       }
     }
@@ -814,6 +954,7 @@ export async function applyWaveBPhotoEnhancements(world, assetLoader, options = 
   if (assetLoader.disposed) {
     for (const geo of ownedGeometries) geo.dispose();
     for (const mat of ownedMaterials) mat.dispose();
+    for (const tex of ownedTextures) tex.dispose();
     overlayGroup.clear();
     return null;
   }
@@ -830,8 +971,10 @@ export async function applyWaveBPhotoEnhancements(world, assetLoader, options = 
       assetLoader.dispose();
       for (const geo of ownedGeometries) geo.dispose();
       for (const mat of ownedMaterials) mat.dispose();
+      for (const tex of ownedTextures) tex.dispose();
       ownedGeometries.clear();
       ownedMaterials.clear();
+      ownedTextures.clear();
       overlayGroup.removeFromParent();
       overlayGroup.clear();
     },
