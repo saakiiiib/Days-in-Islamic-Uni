@@ -448,7 +448,7 @@ function classifyTreeSpecies(point, greenKind) {
   return 'mango';
 }
 
-function populateInstances(mesh, items, { scaleMin, scaleMax, yScaleSpread = 0.08, tintRange = [0.9, 1.04] }) {
+function populateInstances(mesh, items, { scaleMin, scaleMax, yScaleSpread = 0.08, tintRange = [0.9, 1.04], speciesKey = '' }) {
   const transform = new THREE.Object3D();
   const color = new THREE.Color();
   for (let i = 0; i < items.length; i++) {
@@ -466,8 +466,36 @@ function populateInstances(mesh, items, { scaleMin, scaleMax, yScaleSpread = 0.0
     mesh.setMatrixAt(i, transform.matrix);
 
     const tone = tintRange[0] + v3 * (tintRange[1] - tintRange[0]);
-    const warmShift = (v1 - 0.5) * 0.05;
-    color.setRGB(tone + warmShift, tone, tone - warmShift * 0.5);
+    let r = tone, g = tone, b = tone;
+    if (speciesKey === 'mango') {
+      // Bangladeshi seasonal mango/rain-tree variety: young golden-green flush vs deep mature emerald
+      const flush = v1 > 0.78 ? 0.09 : v1 < 0.22 ? -0.05 : 0;
+      r = tone + flush + (v2 - 0.5) * 0.04;
+      g = tone + flush * 0.55;
+      b = tone - flush * 0.75 - 0.02;
+    } else if (speciesKey === 'krishnachura') {
+      // Natural scarlet -> orange-vermilion bloom variance
+      r = tone + 0.03 + (v1 - 0.5) * 0.06;
+      g = tone - 0.03 + (v2 - 0.5) * 0.12;
+      b = tone - 0.04;
+    } else if (speciesKey === 'debdaru') {
+      r = tone - 0.03 + (v1 - 0.5) * 0.04;
+      g = tone + 0.02;
+      b = tone + (v2 - 0.5) * 0.05;
+    } else if (speciesKey === 'banyan') {
+      r = tone - 0.02 + (v1 - 0.5) * 0.04;
+      g = tone + 0.01;
+      b = tone - 0.03;
+    } else {
+      const warmShift = (v1 - 0.5) * 0.05;
+      r = tone + warmShift;
+      b = tone - warmShift * 0.5;
+    }
+    color.setRGB(
+      Math.max(0.7, Math.min(1.15, r)),
+      Math.max(0.7, Math.min(1.15, g)),
+      Math.max(0.7, Math.min(1.15, b)),
+    );
     mesh.setColorAt(i, color);
   }
   mesh.instanceMatrix.needsUpdate = true;
@@ -803,7 +831,7 @@ export function addCampusFoliage(mapData = {}, group, materials, decoration = {}
       mesh.receiveShadow = spec.receiveShadow;
       if (depthMaterial && spec.castShadow) mesh.customDepthMaterial = depthMaterial;
       if (spec.includesTrunksAndShrubs) mesh.userData.includesTrunksAndShrubs = true;
-      populateInstances(mesh, spec.items, spec);
+      populateInstances(mesh, spec.items, { ...spec, speciesKey: spec.key });
       group.add(mesh);
       meshes.push(mesh);
       if (built.bark) {
@@ -822,7 +850,7 @@ export function addCampusFoliage(mapData = {}, group, materials, decoration = {}
       mesh.castShadow = spec.castShadow;
       mesh.receiveShadow = spec.receiveShadow;
       if (spec.includesTrunksAndShrubs) mesh.userData.includesTrunksAndShrubs = true;
-      populateInstances(mesh, spec.items, spec);
+      populateInstances(mesh, spec.items, { ...spec, speciesKey: spec.key });
       group.add(mesh);
       meshes.push(mesh);
     }
