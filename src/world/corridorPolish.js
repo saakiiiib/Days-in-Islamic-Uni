@@ -1113,6 +1113,7 @@ export function createCorridorPolish({
           mainGateStatus = 'failed';
           mainGateFailedAt = elapsedTime;
           world?.mainGate?.setProceduralVisualsVisible?.(true);
+          world?.mainGate?.setColliderProfile?.('v4');
           onStatusChange?.('main-gate', 'failed', {
             gateError: gateRes.status === 'rejected' ? gateRes.reason : null,
             surroundingsError: surrRes.status === 'rejected' ? surrRes.reason : null,
@@ -1149,6 +1150,7 @@ export function createCorridorPolish({
         attachKalima2026(mainGateRoot);
         trackSprayables(surrBatch.sprayableMeshes);
         world?.mainGate?.setProceduralVisualsVisible?.(false);
+        world?.mainGate?.setColliderProfile?.('bongo');
 
         mainGateStatus = 'loaded';
         onStatusChange?.('main-gate', 'loaded', {
@@ -1414,6 +1416,7 @@ export function createCorridorPolish({
     }
 
     world?.mainGate?.setProceduralVisualsVisible?.(true);
+    if (!world?.mainGate?.proceduralDisposed) world?.mainGate?.setColliderProfile?.('v4');
     world?.scenery?.setDianaChattarVisualsSuppressed?.(false);
 
     for (const [mat, backup] of materialBackups) {

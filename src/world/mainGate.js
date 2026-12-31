@@ -1701,11 +1701,12 @@ export function buildMainGate(options = {}) {
 
   const colliderMat = new THREE.MeshBasicMaterial({ visible: false });
   trackedMaterials.add(colliderMat);
+  const colliderGeometries = new Set();
 
   const addBoxCollider = (name, kind, lx, ly, lz, w, h, d, pushObstacle = true) => {
     const worldP = new THREE.Vector3(lx, ly, lz).applyAxisAngle(upAxis, gateYaw).add(gateCenter);
     const geo = new THREE.BoxGeometry(w, h, d);
-    trackedGeometries.add(geo);
+    colliderGeometries.add(geo);
     const mesh = new THREE.Mesh(geo, colliderMat);
     mesh.position.copy(worldP);
     mesh.rotation.y = gateYaw;
@@ -2204,10 +2205,15 @@ export function buildMainGate(options = {}) {
 
   // ==========================================================================
   // 11. LIGHTWEIGHT WORLD-SPACE BOX COLLIDERS & OBSTACLES (never collide vs GLB tris)
-  // Open right vehicular arch [4.20..8.40] (4.20 m x 5.60 m) stays 100% clear for
-  // players, electric vans, 4-wheel shuttle, and Red Bus (2.70 m wide).
+  // Supports two synced profiles matching the active visual GLB:
+  // - 'v4': iu_main_gate_v4_optimized.glb (27.60 m wide; both vehicular arches
+  //   [-8.40..-4.20] center -6.30 and [4.20..8.40] center +6.30 stay open;
+  //   pedestrian leaves remain solid).
+  // - 'bongo': public/assets/models/main-gate.glb (19.36 m wide; exact COL_* /
+  //   kickplate bounds; both vehicular arches [-6.37..-2.73] center -4.55 and
+  //   [2.73..6.37] center +4.55 stay open, matching the folded iron leaves).
   // ==========================================================================
-  const pierColliders = [
+  const v4PierColliders = [
     { x: -13.30, z: -0.42, w: 0.66, h: 5.60, d: 3.92 }, // 0: Far-left pedestrian outer pier
     { x: -10.40, z: -0.42, w: 0.48, h: 5.60, d: 3.92 }, // 1: Left pedestrian inner pier
     { x:  -8.80, z:  0.00, w: 0.84, h: 6.90, d: 5.20 }, // 2: Left vehicular outer pier
@@ -2218,44 +2224,80 @@ export function buildMainGate(options = {}) {
     { x:  10.40, z: -0.42, w: 0.48, h: 5.60, d: 3.92 }, // 7: Right pedestrian inner pier
     { x:  13.30, z: -0.42, w: 0.66, h: 5.60, d: 3.92 }, // 8: Far-right pedestrian outer pier
   ];
-  for (let i = 0; i < pierColliders.length; i++) {
-    const p = pierColliders[i];
-    addBoxCollider(`gate-pillar-${i}`, 'gate-pillar', p.x, p.h * 0.5, p.z, p.w, p.h, p.d, true);
-  }
-
-  // Closed iron gate leaves: left vehicular arch + both side pedestrian arches
-  // (Right vehicular arch [4.20..8.40] intentionally has NO gate-leaf collider.)
-  addBoxCollider('gate-leaf-closed-left', 'gate-leaf', -6.30, 1.61, 1.50, 4.20, 3.22, 0.24, true);
-  addBoxCollider('gate-leaf-ped-left', 'gate-leaf', -11.80, 1.61, 1.20, 2.40, 3.22, 0.24, true);
-  addBoxCollider('gate-leaf-ped-right', 'gate-leaf', 11.80, 1.61, 1.20, 2.40, 3.22, 0.24, true);
-
-  // Central terracotta brick planter box collider (clamped inside |x| <= 4.00 so open arch [4.20..8.40] is clear)
-  addBoxCollider('main-gate-central-island', 'gate-island', 0.00, 0.525, 2.55, 8.00, 1.05, 4.20, true);
-
-  // Left & Right perimeter boundary wall colliders flush with v4 outer piers (|x| = 13.60..35.33)
+  const bongoPierColliders = [
+    { x: -9.355, z: 0.00, w: 0.65, h: 4.00, d: 3.04 }, // 0: COL_pillar_PL_out [-9.68..-9.03]
+    { x: -6.895, z: 0.00, w: 1.05, h: 6.62, d: 3.10 }, // 1: Ped_L_in + Veh_L_out + folded IronGate_L_Outer [-7.42..-6.37]
+    { x: -2.440, z: 0.00, w: 0.58, h: 6.62, d: 3.10 }, // 2: Veh_L_in + folded IronGate_L_Inner [-2.73..-2.15]
+    { x:  0.000, z: 0.00, w: 4.30, h: 4.20, d: 2.40 }, // 3: COL_center_pavilion [-2.15..2.15]
+    { x:  2.440, z: 0.00, w: 0.58, h: 6.62, d: 3.10 }, // 4: Veh_R_in + folded IronGate_R_Inner [2.15..2.73]
+    { x:  6.895, z: 0.00, w: 1.05, h: 6.62, d: 3.10 }, // 5: Veh_R_out + Ped_R_in + folded IronGate_R_Outer [6.37..7.42]
+    { x:  9.355, z: 0.00, w: 0.65, h: 4.00, d: 3.04 }, // 6: COL_pillar_PR_out [9.03..9.68]
+  ];
   const wallOuterEnd = wallEnd + 0.33;
   const wallLen = wallOuterEnd - wallStart;
   const wallMidAbsX = (wallStart + wallOuterEnd) * 0.5;
-  addBoxCollider('boundary-wall-left', 'boundary-wall', -wallMidAbsX, 1.37, 0, wallLen, 2.74, 0.65, true);
-  addBoxCollider('boundary-wall-right', 'boundary-wall', wallMidAbsX, 1.37, 0, wallLen, 2.74, 0.65, true);
 
-  // Return wall colliders connecting Main Gate terminal piers to OSM way/237819447
-  for (const rw of returnWallColliders) {
-    addBoxCollider(rw.name, 'boundary-wall', rw.lx, 1.37, (rw.z0 + rw.z1) * 0.5, 0.66, 2.74, rw.z1 - rw.z0, true);
+  let activeColliderProfile = null;
+  let disposed = false;
+
+  function setColliderProfile(profile = 'v4') {
+    if (profile !== 'v4' && profile !== 'bongo') {
+      throw new Error(`Unknown mainGate collider profile: ${profile}`);
+    }
+    if (disposed) return activeColliderProfile;
+    if (activeColliderProfile === profile && collisionGroup.children.length > 0) {
+      return activeColliderProfile;
+    }
+
+    for (const geo of colliderGeometries) geo.dispose();
+    colliderGeometries.clear();
+    collisionGroup.clear();
+    obstacles.length = 0;
+
+    if (profile === 'bongo') {
+      for (let i = 0; i < bongoPierColliders.length; i++) {
+        const p = bongoPierColliders[i];
+        addBoxCollider(`gate-pillar-${i}`, 'gate-pillar', p.x, p.h * 0.5, p.z, p.w, p.h, p.d, true);
+      }
+      // Exact main-gate.glb COL_front_planter and COL_back_planter (stay within |x| <= 2.47 < 2.73)
+      addBoxCollider('main-gate-central-island', 'gate-island', 0.00, 0.55, 2.05, 4.94, 1.10, 1.80, true);
+      addBoxCollider('main-gate-back-planter', 'gate-island', 0.00, 0.55, -2.045, 4.84, 1.10, 1.85, true);
+    } else {
+      for (let i = 0; i < v4PierColliders.length; i++) {
+        const p = v4PierColliders[i];
+        addBoxCollider(`gate-pillar-${i}`, 'gate-pillar', p.x, p.h * 0.5, p.z, p.w, p.h, p.d, true);
+      }
+      // Closed pedestrian iron grilles remain solid; both vehicular arches ([-8.40..-4.20] and [4.20..8.40]) stay open.
+      addBoxCollider('gate-leaf-ped-left', 'gate-leaf', -11.80, 1.61, 1.20, 2.40, 3.22, 0.24, true);
+      addBoxCollider('gate-leaf-ped-right', 'gate-leaf', 11.80, 1.61, 1.20, 2.40, 3.22, 0.24, true);
+      // Central terracotta brick planter box collider (clamped inside |x| <= 4.00 so both arches stay clear)
+      addBoxCollider('main-gate-central-island', 'gate-island', 0.00, 0.525, 2.55, 8.00, 1.05, 4.20, true);
+    }
+
+    // Left & Right perimeter boundary wall colliders flush with v4 outer piers (|x| = 13.60..35.33)
+    addBoxCollider('boundary-wall-left', 'boundary-wall', -wallMidAbsX, 1.37, 0, wallLen, 2.74, 0.65, true);
+    addBoxCollider('boundary-wall-right', 'boundary-wall', wallMidAbsX, 1.37, 0, wallLen, 2.74, 0.65, true);
+
+    // Return wall colliders connecting Main Gate terminal piers to OSM way/237819447
+    for (const rw of returnWallColliders) {
+      addBoxCollider(rw.name, 'boundary-wall', rw.lx, 1.37, (rw.z0 + rw.z1) * 0.5, 0.66, 2.74, rw.z1 - rw.z0, true);
+    }
+
+    // Highway boundary limit barrier collider & obstacle matching concrete Jersey base + guardrail height
+    addBoxCollider('highway-boundary-barrier', 'highway-barrier', barrierCenterX, 0.73, barrierZ, barrierWidth, 1.46, 0.68, true);
+
+    // Satellite-aligned forecourt Krishnachura island (-2.19, 21.23) & white-roofed stall (5.35, 26.5) colliders
+    // Sized conservatively so pedestrian node 688 [2.04, 20.07], spawn [0, 13.5], and open vehicular arches stay clear.
+    addBoxCollider('forecourt-krishnachura-island', 'gate-island', -2.19, 0.45, 21.23, 5.8, 0.90, 5.8, true);
+    addBoxCollider('forecourt-white-stall', 'gate-stall', 5.35, 1.35, 26.50, 2.3, 2.70, 6.4, true);
+
+    activeColliderProfile = profile;
+    collisionGroup.updateMatrixWorld(true);
+    return activeColliderProfile;
   }
 
-  // Highway boundary limit barrier collider & obstacle matching concrete Jersey base + guardrail height
-  addBoxCollider('highway-boundary-barrier', 'highway-barrier', barrierCenterX, 0.73, barrierZ, barrierWidth, 1.46, 0.68, true);
-
-  // Satellite-aligned forecourt Krishnachura island (-2.19, 21.23) & white-roofed stall (5.35, 26.5) colliders
-  // Sized conservatively so pedestrian node 688 [2.04, 20.07], spawn [0, 13.5], and open arch [4.2..8.4] stay clear.
-  addBoxCollider('forecourt-krishnachura-island', 'gate-island', -2.19, 0.45, 21.23, 5.8, 0.90, 5.8, true);
-  addBoxCollider('forecourt-white-stall', 'gate-stall', 5.35, 1.35, 26.50, 2.3, 2.70, 6.4, true);
-
+  setColliderProfile('v4');
   group.updateMatrixWorld(true);
-  collisionGroup.updateMatrixWorld(true);
-
-  let disposed = false;
   let glbRoot = null;
   let kalimaMesh = null;
   let kalimaMaterial = null;
@@ -2441,6 +2483,8 @@ export function buildMainGate(options = {}) {
     get kalimaMaterial() { return kalimaMaterial; },
     get proceduralVisualsVisible() { return proceduralVisualsVisible; },
     get proceduralDisposed() { return proceduralDisposed; },
+    get colliderProfile() { return activeColliderProfile; },
+    setColliderProfile,
     setProceduralVisualsVisible,
     disposeProceduralMeshes,
     configureLoadedGlb,
@@ -2455,9 +2499,11 @@ export function buildMainGate(options = {}) {
         light.dispose?.();
       }
       trackedLights.length = 0;
+      for (const geo of colliderGeometries) geo.dispose();
       for (const geo of trackedGeometries) geo.dispose();
       for (const mat of trackedMaterials) mat.dispose();
       for (const tex of trackedTextures) tex.dispose();
+      colliderGeometries.clear();
       trackedGeometries.clear();
       trackedMaterials.clear();
       trackedTextures.clear();

@@ -372,7 +372,8 @@ test('Procedural fallback, partial failure rollback, single-flight dedupe, retry
   const mgRes = await p1;
   assert.equal(mgRes.status, 'loaded');
   assert.equal(mainGate.proceduralVisualsVisible, false);
-  assert.equal(mainGate.collisionGroup.children.length, gateColliderCount);
+  assert.equal(mainGate.colliderProfile, 'bongo');
+  assert.equal(mainGate.collisionGroup.children.length, 16);
   assert.equal(polish.glbMainGateGroup.children.length, 2);
 
   // After cooldown passes (stepped in clamped <=0.25s frames), update() loads Diana Chattar lazily
@@ -391,9 +392,11 @@ test('Procedural fallback, partial failure rollback, single-flight dedupe, retry
   assert.equal(plaza.setZeroPointMuralSuppressed(false), false);
   assert.equal(plaza.group.getObjectByName('zero-point-mural').visible, true);
 
-  // Dispose restores fallback visibility and unregisters sprayables
+  // Dispose restores fallback visibility, v4 colliders, and unregisters sprayables
   polish.dispose();
   assert.equal(mainGate.proceduralVisualsVisible, true);
+  assert.equal(mainGate.colliderProfile, 'v4');
+  assert.equal(mainGate.collisionGroup.children.length, gateColliderCount);
   assert.equal(scenery.dianaChattarSuppressed, false);
   assert.equal(sprayables.size, 0);
 });
