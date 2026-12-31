@@ -81,7 +81,7 @@ export function createWorldAssetPipeline({
       const texture = await bounded(pending, path);
       if (disposed) { texture.dispose(); throw new Error('Disposed visual pipeline'); }
       texture.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-      texture.wrapS = texture.wrapT = THREE.RepeatWrapping; texture.anisotropy = mobile ? 2 : 4;
+      texture.wrapS = texture.wrapT = THREE.RepeatWrapping; texture.anisotropy = mobile ? 2 : 8;
       textures.add(texture); return texture;
     } finally { finished = true; URL.revokeObjectURL(url); }
   };
@@ -191,7 +191,7 @@ export function createWorldAssetPipeline({
       geometry.translate(-center.x, -box.min.y, -center.z); geometry.scale(scale, scale, scale);
       const material = sourceMaterial.clone(); material.color.multiplyScalar(.92); material.roughness = .95;
       const benchTextures = new Set();
-      for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) if (material[key]) { material[key].anisotropy = mobile ? 2 : 4; textures.add(material[key]); benchTextures.add(material[key]); }
+      for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) if (material[key]) { material[key].anisotropy = mobile ? 2 : 8; textures.add(material[key]); benchTextures.add(material[key]); }
       await warm(benchTextures, renderer);
       if (disposed) { geometry.dispose(); material.dispose(); return; }
       world.scenery?.replaceBenchGeometry(geometry, material); loaded.push(name);

@@ -84,13 +84,13 @@ function freeze(value) {
 export const LIGHTING_PRESETS = freeze({
   clear: { skyColor: 0xb3d5e6, sun: { color: 0xfff1dc, intensity: 2.15 },
     hemisphere: { skyColor: 0xe4edf2, groundColor: 0x829272, intensity: 1.6 },
-    fog: { color: 0xb3d5e6, near: 300, far: 1000 } },
+    fog: { color: 0xb3d5e6, near: 95, far: 820 } },
   hazy: { skyColor: 0xc5d2d5, sun: { color: 0xffead1, intensity: 1.8 },
     hemisphere: { skyColor: 0xe6e8e1, groundColor: 0x8c9278, intensity: 1.7 },
-    fog: { color: 0xc5d2d5, near: 260, far: 850 } },
+    fog: { color: 0xc5d2d5, near: 75, far: 680 } },
   overcast: { skyColor: 0xc7cdcc, sun: { color: 0xf2f0e9, intensity: .55 },
     hemisphere: { skyColor: 0xe2e4e0, groundColor: 0x8b927f, intensity: 1.9 },
-    fog: { color: 0xc7cdcc, near: 220, far: 700 } },
+    fog: { color: 0xc7cdcc, near: 60, far: 540 } },
 });
 
 /** Deterministic render configuration; returned colors/intensities/fog are art choices. */
@@ -147,7 +147,7 @@ export const TIME_OF_DAY_PRESETS = freeze({
     skyColor: 0xe6a88c,
     sun: { color: 0xffb184, intensity: 1.75 },
     hemisphere: { skyColor: 0xdba9a0, groundColor: 0x4b513e, intensity: 0.78 },
-    fog: { color: 0xe6bfa6, near: 220, far: 900 },
+    fog: { color: 0xe6bfa6, near: 65, far: 680 },
     sky: {
       turbidity: 6.4,
       rayleigh: 2.3,
@@ -172,7 +172,7 @@ export const TIME_OF_DAY_PRESETS = freeze({
     skyColor: 0x9ec8eb,
     sun: { color: 0xfff0d4, intensity: 2.35 },
     hemisphere: { skyColor: 0x9ec8eb, groundColor: 0x566945, intensity: 0.78 },
-    fog: { color: 0xb7d4e6, near: 340, far: 1200 },
+    fog: { color: 0xb7d4e6, near: 90, far: 850 },
     sky: {
       turbidity: 2.6,
       rayleigh: 1.45,
@@ -197,7 +197,7 @@ export const TIME_OF_DAY_PRESETS = freeze({
     skyColor: 0x9bc7e6,
     sun: { color: 0xfff5e4, intensity: 2.55 },
     hemisphere: { skyColor: 0xa4cee8, groundColor: 0x5c6e4b, intensity: 0.82 },
-    fog: { color: 0xbfd8e6, near: 360, far: 1250 },
+    fog: { color: 0xbfd8e6, near: 100, far: 900 },
     sky: {
       turbidity: 3.0,
       rayleigh: 1.35,
@@ -222,7 +222,7 @@ export const TIME_OF_DAY_PRESETS = freeze({
     skyColor: 0x9bb8d6,
     sun: { color: 0xffcf87, intensity: 2.45 },
     hemisphere: { skyColor: 0x93b7db, groundColor: 0x5b5d44, intensity: 0.85 },
-    fog: { color: 0xd8c3a5, near: 300, far: 1100 },
+    fog: { color: 0xd8c3a5, near: 80, far: 780 },
     sky: {
       turbidity: 4.8,
       rayleigh: 2.15,
@@ -247,7 +247,7 @@ export const TIME_OF_DAY_PRESETS = freeze({
     skyColor: 0x4b587d,
     sun: { color: 0xff8f4c, intensity: 1.05 },
     hemisphere: { skyColor: 0x6f87bd, groundColor: 0x4f5650, intensity: 1.25 },
-    fog: { color: 0x6a708c, near: 240, far: 900 },
+    fog: { color: 0x6a708c, near: 65, far: 640 },
     sky: {
       turbidity: 7.2,
       rayleigh: 2.8,
@@ -272,7 +272,7 @@ export const TIME_OF_DAY_PRESETS = freeze({
     skyColor: 0x1e3564,
     sun: { color: 0x6f92cc, intensity: 0.55 },
     hemisphere: { skyColor: 0x3f619e, groundColor: 0x2a3442, intensity: 0.92 },
-    fog: { color: 0x2b416e, near: 200, far: 800 },
+    fog: { color: 0x2b416e, near: 55, far: 560 },
     sky: {
       turbidity: 4.0,
       rayleigh: 2.2,
@@ -297,7 +297,7 @@ export const TIME_OF_DAY_PRESETS = freeze({
     skyColor: 0x0b152a,
     sun: { color: 0x8eaee6, intensity: 0.22 },
     hemisphere: { skyColor: 0x243860, groundColor: 0x0c111a, intensity: 0.54 },
-    fog: { color: 0x0d172c, near: 210, far: 820 },
+    fog: { color: 0x0d172c, near: 55, far: 580 },
     sky: {
       turbidity: 1.8,
       rayleigh: 0.65,
