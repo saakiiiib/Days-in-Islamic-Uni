@@ -38,7 +38,7 @@ const SIGN_LABELS = Object.freeze({
   '532464097': { bn: 'কেন্দ্রীয় গ্রন্থাগার', en: 'CENTRAL LIBRARY', bg: '#6b1d24' },
   '532464636': { bn: 'কেন্দ্রীয় ক্যাফেটেরিয়া', en: 'CENTRAL CAFETERIA', bg: '#7a3326' },
   '970122772': { bn: 'কেন্দ্রীয় জিমনেসিয়াম', en: 'CENTRAL GYMNASIUM', bg: '#1d4c5c' },
-  '1468680463': { bn: 'মেডিকেল সেন্টার', en: 'IU MEDICAL CENTRE', bg: '#12544a' },
+  '1468680463': { bn: 'মেডিকেল সেন্টার', en: 'IU MEDICAL CENTRE', bg: '#4c6278' },
   '1317423241': { bn: 'আইআইইআর ভবন', en: 'IIER BUILDING', bg: '#1c445c' },
   '1317423257': { bn: 'উপাচার্যের বাসভবন', en: 'VC RESIDENCY', bg: '#164538' },
   '929434313': { bn: 'অতিথি ভবন', en: 'IU GUEST HOUSE', bg: '#1d4942' },
