@@ -114,3 +114,40 @@ test('the departing driver yields to the dismounted player and releases a reboar
   assert.ok(van.position.equals(position));
   s.dispose();
 });
+
+test('scheduled shuttle hub-stop dwell resets blockedTime instead of triggering reroute', () => {
+  const s = scene([road([[0, 60], [0, -60]], 10)], [{ x: 0, z: 20, yaw: 0 }]);
+  const shuttle = s.vans[0];
+  shuttle.isShuttle = true;
+  shuttle.role = 'service';
+  shuttle.autonomous = true;
+  const circuit = {
+    id: 'shuttle-loop-test',
+    closed: false,
+    length: 60,
+    points: [[0, 40], [0, 20], [0, -20]],
+    stations: [0, 20, 60],
+    hubStops: [{ hubId: 'main-gate', s: 20 }],
+  };
+  s.driver.customRoutes = [circuit];
+  s.driver.hubPauseSeconds = 5.0;
+  s.driver.hubPauseCooldown = 25.0;
+  const state = {
+    circuit,
+    index: 1,
+    progress: 20,
+    travelled: 0,
+    laps: 0,
+    blockedTime: 6.5,
+    retryAt: 8,
+    status: 'driving',
+    service: true,
+    hubDwell: 3.0,
+    lastHubStopAt: new Map(),
+  };
+  s.driver.active.set(shuttle, state);
+  run(s, 2.5);
+  assert.equal(state.blockedTime, 0, 'hub-stop dwell must not accumulate blockedTime');
+  assert.equal(state.circuit, circuit, 'shuttle must remain on its assigned service circuit');
+  s.dispose();
+});
