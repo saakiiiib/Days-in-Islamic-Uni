@@ -12,7 +12,7 @@ import {
   smoothVehicleCircuit,
   sweptRouteClear,
 } from './routes.js';
-import { pedestrianContact, touchesPedestrian, vansOverlap } from './contacts.js';
+import { pedestrianContact, touchesPedestrian, vansOverlap, limitSteer, overlapBound } from './contacts.js';
 import {
   SHUTTLE_CONFIG,
   createShuttlePlaceholderModel,
@@ -166,7 +166,7 @@ export class ElectricShuttle {
     const steer = Number.isFinite(input.steer)
       ? MathUtils.clamp(input.steer, -1, 1)
       : Number(!!input.left) - Number(!!input.right);
-    const steeringTarget = steer * cfg.maxSteer / (1 + Math.abs(this.speed) * 0.06);
+    const steeringTarget = limitSteer(steer * cfg.maxSteer / (1 + Math.abs(this.speed) * 0.06), this.speed, cfg);
     this.steering = approach(this.steering, steeringTarget, 1.55 * dt);
 
     const yawRate = (this.speed / cfg.wheelbase) * Math.tan(this.steering);
@@ -181,7 +181,7 @@ export class ElectricShuttle {
         y: this.position.y,
       };
       const contacts = pedestrians.filter(p => touchesPedestrian(candidate, nextYaw, cfg, p));
-      const other = vans.find(v => v !== this && Math.hypot(v.position.x - candidate.x, v.position.z - candidate.z) < 7.5 && vansOverlap(candidate, nextYaw, cfg, v));
+      const other = vans.find(v => v !== this && Math.hypot(v.position.x - candidate.x, v.position.z - candidate.z) < overlapBound(cfg, v.config) && vansOverlap(candidate, nextYaw, cfg, v));
       const worldBlocked = !this.queries.rectangleClear(candidate, nextYaw, cfg);
       if (worldBlocked || other || contacts.length) {
         const impactSpeed = Math.abs(this.speed);
@@ -216,7 +216,7 @@ export class ElectricShuttle {
     this.position.y = (frontY + rearY) * 0.5;
     const rebound = Math.sin(this.impactAge * 20) * Math.exp(-this.impactAge * 5);
     const targetLean = MathUtils.clamp(
-      this.speed * this.speed * Math.tan(this.steering) * 0.003 + this.impactRoll * rebound,
+      -this.speed * this.speed * Math.tan(this.steering) * 0.003 + this.impactRoll * rebound,
       -0.06,
       0.06
     );

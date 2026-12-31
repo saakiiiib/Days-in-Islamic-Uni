@@ -91,11 +91,11 @@ test('SHUTTLE_CONFIG matches spec and VAN_CONFIG remains untouched', () => {
   assert.equal(SHUTTLE_CONFIG.height, 2.05);
   assert.equal(SHUTTLE_CONFIG.wheelRadius, 0.295);
   assert.equal(SHUTTLE_CONFIG.wheelbase, 2.60);
-  assert.equal(SHUTTLE_CONFIG.maxSpeed, 9.5);
-  assert.equal(SHUTTLE_CONFIG.reverseSpeed, 3.0);
+  assert.equal(SHUTTLE_CONFIG.maxSpeed, 6.9);
+  assert.equal(SHUTTLE_CONFIG.reverseSpeed, 2.0);
 
-  assert.equal(VAN_CONFIG.maxSpeed, 8);
-  assert.equal(VAN_CONFIG.reverseSpeed, 2.5);
+  assert.equal(VAN_CONFIG.maxSpeed, 4.5);
+  assert.equal(VAN_CONFIG.reverseSpeed, 1.5);
   assert.equal(VAN_CONFIG.halfWidth, 0.82);
   assert.equal(VAN_CONFIG.wheelRadius, 0.4);
 });
@@ -295,18 +295,18 @@ test('ElectricShuttle physics caps, damage, oriented collision, VehicleSession b
   const shuttle3 = new ElectricShuttle({ queries: flatQueries, spawn: { x: 40, z: 0, yaw: 0 } });
   shuttle3.id = 2;
 
-  // Forward speed cap <= 9.5 m/s (even with sprint held)
+  // Forward speed cap <= 6.9 m/s (even with sprint held)
   shuttle.occupied = true;
   for (let i = 0; i < 600; i++) shuttle.update(1 / 60, { forward: true, sprint: true });
-  assert.ok(shuttle.speed > 8.5 && shuttle.speed <= 9.5 + 1e-6, `Forward cap violated: ${shuttle.speed}`);
+  assert.ok(shuttle.speed > 6 && shuttle.speed <= 6.9 + 1e-6, `Forward cap violated: ${shuttle.speed}`);
 
   // Brake to stop
   for (let i = 0; i < 180; i++) shuttle.update(1 / 60, { brake: true });
   assert.equal(shuttle.speed, 0);
 
-  // Reverse cap <= 3.0 m/s
+  // Reverse cap <= 2.0 m/s
   for (let i = 0; i < 360; i++) shuttle.update(1 / 60, { back: true });
-  assert.ok(shuttle.speed < -2.5 && shuttle.speed >= -3.0 - 1e-6, `Reverse cap violated: ${shuttle.speed}`);
+  assert.ok(shuttle.speed < -1.6 && shuttle.speed >= -2.0 - 1e-6, `Reverse cap violated: ${shuttle.speed}`);
 
   shuttle.reset();
   assert.equal(shuttle.speed, 0);

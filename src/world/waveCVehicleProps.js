@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { createShellGeometry, createSidePanel, createCrossPane, createRoadWheel } from '../vehicle/bodyShell.js';
 
 function createVertexColorBuilder() {
   const positions = [];
@@ -518,8 +520,6 @@ export function createParkedCampusCoachProp({ liveryTex = null, name = 'iu-white
   const ownedMaterials = [];
 
   const box = new THREE.BoxGeometry(1, 1, 1);
-  const cyl = new THREE.CylinderGeometry(1, 1, 1, 12);
-  const tireGeo = new THREE.TorusGeometry(0.45, 0.13, 8, 22);
 
   const b = createVertexColorBuilder();
   const WHITE = 0xf4f4f0;
@@ -527,35 +527,70 @@ export function createParkedCampusCoachProp({ liveryTex = null, name = 'iu-white
   const BLACK = 0x1b1e23;
   const CHROME = 0xcfd5db;
 
-  // Dimensions: W = 2.48m, L = 9.4m (-4.7 front to +4.7 rear), H = 3.05m
-  b.add(box, ORANGE, [0, 0.70, 0], [0, 0, 0], [2.46, 0.56, 9.30]);
-  b.add(box, WHITE, [0, 1.32, 0], [0, 0, 0], [2.48, 0.72, 9.32]);
-  b.add(box, WHITE, [0, 2.74, 0], [0, 0, 0], [2.46, 0.44, 9.28]);
-  // Twin orange horizontal pinstripes along the waist
-  b.add(box, ORANGE, [0, 1.18, 0], [0, 0, 0], [2.50, 0.08, 9.34]);
-  b.add(box, ORANGE, [0, 1.34, 0], [0, 0, 0], [2.50, 0.05, 9.34]);
-  // Corner pillars & window dividers
-  for (const sz of [-4.58, -3.0, -1.5, 0, 1.5, 3.0, 4.58]) {
-    for (const sx of [-1.20, 1.20]) {
-      b.add(box, WHITE, [sx, 2.12, sz], [0, 0, 0], [0.09, 0.88, 0.12]);
+  // Dimensions: W = 2.48m, L ≈ 9.4m, H ≈ 3.05m, with real wheel arches.
+  const R = 0.52, AXLES = [-2.75, 2.45];
+  const arches = AXLES.map(z => ({ z, y: R, r: R + 0.1 }));
+  const shell = createShellGeometry({
+    top: [[-4.6, 0.45], [-4.7, 0.9], [-4.66, 1.35], [-4.42, 2.66], [-4.1, 3.0], [4.45, 3.0], [4.65, 2.8], [4.7, 0.5]],
+    sill: 0.45, width: 2.48, arches, bevel: 0.1,
+  });
+  b.add(shell, WHITE);
+  b.add(box, BLACK, [0, 0.62, 0], [0, 0, 0], [1.9, 0.42, 9.0]);
+  for (const sign of [-1, 1]) {
+    // Orange skirt follows the arches tightly; twin waist pinstripes.
+    for (const [z0, z1] of [[-4.64, AXLES[0] - 0.63], [AXLES[0] + 0.63, AXLES[1] - 0.63], [AXLES[1] + 0.63, 4.66]]) {
+      b.add(box, ORANGE, [sign * 1.243, 0.76, (z0 + z1) / 2], [0, 0, 0], [0.012, 0.6, z1 - z0]);
     }
+    b.add(box, ORANGE, [sign * 1.243, 1.22, 0], [0, 0, 0], [0.012, 0.08, 9.2]);
+    b.add(box, ORANGE, [sign * 1.243, 1.36, 0], [0, 0, 0], [0.012, 0.05, 9.2]);
+    // Passenger door, mirrors, lamps
+    for (const z of [-3.95, -3.5, -3.05]) b.add(box, BLACK, [sign * 1.244, 1.5, z], [0, 0, 0], [0.012, 1.9, 0.03]);
+    b.add(box, BLACK, [sign * 1.34, 2.35, -4.62], [0, 0, 0], [0.22, 0.05, 0.05]);
+    b.add(box, BLACK, [sign * 1.46, 2.14, -4.64], [0, 0, 0], [0.1, 0.42, 0.18]);
+    b.add(box, 0xfef4d0, [sign * 0.86, 0.9, -4.71], [0, 0, 0], [0.3, 0.14, 0.04]);
+    b.add(box, 0xf28c1f, [sign * 1.08, 0.9, -4.7], [0, 0, 0], [0.12, 0.14, 0.04]);
+    b.add(box, 0xb01818, [sign * 0.98, 1.0, 4.71], [0, 0, 0], [0.18, 0.4, 0.03]);
   }
-  // Roof ventilation mushroom domes (5 along spine)
-  for (let i = -2; i <= 2; i++) {
-    b.add(cyl, WHITE, [0, 2.98, i * 1.6], [0, 0, 0], [0.16, 0.09, 0.16]);
+  b.add(box, BLACK, [0, 0.92, -4.71], [0, 0, 0], [1.2, 0.26, 0.03]);
+  b.add(box, BLACK, [0, 0.56, -4.64], [0, 0, 0], [2.46, 0.26, 0.2]);
+  b.add(box, BLACK, [0, 0.56, 4.66], [0, 0, 0], [2.46, 0.26, 0.16]);
+  shell.dispose();
+
+  const tyreMat = new THREE.MeshStandardMaterial({ color: 0x17181a, roughness: 0.9 });
+  const rimMat = new THREE.MeshStandardMaterial({ color: CHROME, roughness: 0.3, metalness: 0.75 });
+  ownedMaterials.push(tyreMat, rimMat);
+  const tyreParts = [];
+  const rimParts = [];
+  for (const z of AXLES) for (const sign of [-1, 1]) {
+    const wheel = createRoadWheel(R, 0.34, tyreMat, rimMat);
+    wheel.position.set(sign * 1.04, R, z);
+    wheel.updateMatrixWorld(true);
+    wheel.traverse(o => {
+      if (!o.isMesh) return;
+      const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+      g.applyMatrix4(o.matrixWorld);
+      g.deleteAttribute('uv');
+      (o.material === rimMat ? rimParts : tyreParts).push(g);
+      o.geometry.dispose();
+    });
   }
-  // Front bumper, Hino grille badge & headlights
-  b.add(box, ORANGE, [0, 0.55, -4.69], [0, 0, 0], [2.42, 0.36, 0.14]);
-  b.add(box, BLACK, [0, 0.86, -4.67], [0, 0, 0], [1.26, 0.32, 0.06]);
-  b.add(cyl, CHROME, [0, 0.86, -4.71], [Math.PI / 2, 0, 0], [0.12, 0.03, 0.12]);
-  for (const sx of [-1, 1]) {
-    b.add(box, 0xfef4d0, [sx * 0.90, 0.86, -4.70], [0, 0, 0], [0.28, 0.13, 0.04]);
-    b.add(box, 0xf28c1f, [sx * 1.12, 0.86, -4.69], [0, 0, 0], [0.14, 0.13, 0.04]);
-    // 4 heavy tires
-    for (const wz of [-2.45, 2.35]) {
-      b.add(tireGeo, BLACK, [sx * 1.06, 0.48, wz], [0, Math.PI / 2, 0]);
-      b.add(cyl, CHROME, [sx * 1.14, 0.48, wz], [0, 0, Math.PI / 2], [0.22, 0.10, 0.22]);
-    }
+  const mergedTyres = mergeGeometries(tyreParts, false);
+  const mergedRims = mergeGeometries(rimParts, false);
+  for (const g of tyreParts) g.dispose();
+  for (const g of rimParts) g.dispose();
+  if (mergedTyres) {
+    const tyreMesh = new THREE.Mesh(mergedTyres, tyreMat);
+    tyreMesh.name = 'iu-coach-tyres';
+    tyreMesh.castShadow = true;
+    group.add(tyreMesh);
+    ownedGeometries.push(mergedTyres);
+  }
+  if (mergedRims) {
+    const rimMesh = new THREE.Mesh(mergedRims, rimMat);
+    rimMesh.name = 'iu-coach-rims';
+    rimMesh.castShadow = true;
+    group.add(rimMesh);
+    ownedGeometries.push(mergedRims);
   }
 
   const bodyGeo = b.toGeometry();
@@ -572,10 +607,16 @@ export function createParkedCampusCoachProp({ liveryTex = null, name = 'iu-white
   ownedGeometries.push(bodyGeo);
   ownedMaterials.push(bodyMat);
 
-  // Dark tinted window belt + curved front windshield
+  // Individual tinted windows, windscreen and rear glass
   const glassBuilder = createVertexColorBuilder();
-  glassBuilder.add(box, 0x1e2730, [0, 2.12, 0], [0, 0, 0], [2.41, 0.84, 9.08]);
-  glassBuilder.add(box, 0x243340, [0, 2.02, -4.67], [-0.08, 0, 0], [2.28, 1.04, 0.08]);
+  const panes = [createCrossPane([-4.63, 1.55], [-4.43, 2.6], 2.24), createCrossPane([4.68, 1.6], [4.66, 2.55], 1.9)];
+  for (const sign of [-1, 1]) {
+    for (let z = -2.95; z < 3.9; z += 1.16) {
+      panes.push(createSidePanel([[z, 1.62], [z, 2.58], [z + 1.02, 2.58], [z + 1.02, 1.62]], 1.246, sign));
+    }
+    panes.push(createSidePanel([[-4.44, 1.62], [-4.3, 2.55], [-3.1, 2.55], [-3.1, 1.62]], 1.246, sign));
+  }
+  for (const pane of panes) { glassBuilder.add(pane, 0x1e2730); pane.dispose(); }
   const glassGeo = glassBuilder.toGeometry();
   const glassMat = new THREE.MeshStandardMaterial({
     color: 0x24323f,
@@ -613,7 +654,7 @@ export function createParkedCampusCoachProp({ liveryTex = null, name = 'iu-white
     }
   }
 
-  for (const tmp of [box, cyl, tireGeo]) tmp.dispose();
+  box.dispose();
 
   return {
     group,

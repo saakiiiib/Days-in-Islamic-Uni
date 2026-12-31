@@ -1,3 +1,8 @@
+import { buildActivityHubs } from '../activity/hubs.js';
+import { routeSample } from '../vehicle/routes.js';
+import { vansOverlap, overlapBound } from '../vehicle/contacts.js';
+import { VAN_CONFIG } from '../vehicle/controller.js';
+import { SHUTTLE_CONFIG } from '../vehicle/shuttleModel.js';
 import * as THREE from 'three';
 import { LAND_COLORS } from './appearance.js';
 import { wallEdges, chooseEntries } from './facades.js';
@@ -8,7 +13,6 @@ import { AUDITORIUM_ID } from './landmarks/auditorium.js';
 import { CENTRAL_LIBRARY_ID } from './landmarks/centralLibrary.js';
 import { createCroppedPBRTextureSet, forceTriplanarUVs } from './waveAVisuals.js';
 import {
-  createElectricCampusShuttleProp,
   createBangladeshiCycleVanProp,
   createParkedCampusCoachProp,
 } from './waveCVehicleProps.js';
@@ -140,7 +144,10 @@ async function safeLoadPBR(assetLoader, stem, opts = {}) {
   return { albedo, normal, roughness };
 }
 
-function selectRoadsideProps(mapData, queries, occupiedSpots, count, { minDistToOccupied = 9.0, shoulderInset = false } = {}) {
+const PARKED_COACH = Object.freeze({ halfWidth: 1.26, front: 4.75, rear: 4.75, height: 3 });
+const PARKED_CYCLE_VAN = Object.freeze({ halfWidth: 0.76, front: 1.55, rear: 1.3, height: 1.2 });
+
+function selectRoadsideProps(mapData, queries, occupiedSpots, count, { minDistToOccupied = 9.0, shoulderInset = false, fits = () => true, near = null } = {}) {
   const selected = [];
   const clearOfAll = (x, z, minD) =>
     occupiedSpots.every((s) => Math.hypot(s.x - x, s.z - z) >= minD) &&
@@ -148,10 +155,11 @@ function selectRoadsideProps(mapData, queries, occupiedSpots, count, { minDistTo
 
   if (queries && mapData) {
     const candidates = findPickupCandidates(mapData, queries);
+    if (near) candidates.sort((a, b) => Math.hypot(a.x - near.x, a.z - near.z) - Math.hypot(b.x - near.x, b.z - near.z));
     for (const c of candidates) {
       if (selected.length >= count) break;
       const distGate = Math.hypot(c.x - MAIN_GATE_CONFIG.position.x, c.z - MAIN_GATE_CONFIG.position.z);
-      if (distGate < 18) continue;
+      if (distGate < 18 || !fits(c)) continue;
       if (clearOfAll(c.x, c.z, minDistToOccupied)) {
         selected.push({ x: c.x, z: c.z, yaw: c.yaw });
       }
@@ -178,7 +186,7 @@ function selectRoadsideProps(mapData, queries, occupiedSpots, count, { minDistTo
             if (queries && !queries.rectangleClear({ x, z }, Math.atan2(-dx, -dz), { halfWidth: 0.65, front: 1.25, rear: 1.3 }, 0.12)) continue;
             if (Math.hypot(x - MAIN_GATE_CONFIG.position.x, z - MAIN_GATE_CONFIG.position.z) < 16) continue;
             if ((mapData.buildings ?? []).some((bl) => bl.polygons?.[0]?.[0]?.some((pt) => pointToSegmentDistance([x, z], pt, pt) < 3.5))) continue;
-            if (clearOfAll(x, z, minDistToOccupied)) {
+            if (clearOfAll(x, z, minDistToOccupied) && fits({ x, z, yaw: Math.atan2(-dx, -dz) })) {
               selected.push({ x, z, yaw: Math.atan2(-dx, -dz) });
               break;
             }
@@ -379,6 +387,7 @@ export async function applyWaveCPhotoEnhancements(world, assetLoader, options = 
     const occupied = [
       ...(bus?.position ? [{ x: bus.position.x, z: bus.position.z }] : []),
       ...((simulation?.vans ?? []).map((v) => ({ x: v.position.x, z: v.position.z }))),
+      ...((simulation?.shuttles ?? []).map((v) => ({ x: v.position.x, z: v.position.z }))),
       ...(simulation?.ambulance?.position
         ? [{ x: simulation.ambulance.position.x, z: simulation.ambulance.position.z }]
         : []),
@@ -386,8 +395,32 @@ export async function applyWaveCPhotoEnhancements(world, assetLoader, options = 
 
     const queries = simulation?.queries ?? null;
 
+    // Parked props must be solid, clear of walls and off every traffic circuit (sized per lane vehicle).
+    const lanes = queries && simulation.driverController
+      ? [
+          ...simulation.driverController.network.routes.map((route) => ({ route, vehicleConfig: VAN_CONFIG })),
+          ...(simulation.shuttleServiceRoute ? [{ route: simulation.shuttleServiceRoute, vehicleConfig: SHUTTLE_CONFIG }] : []),
+        ]
+      : [];
+    const fitsAs = (config) => (spot) => {
+      if (!queries) return true;
+      if (!queries.rectangleClear(spot, spot.yaw, config, 0.1)) return false;
+      const parked = { position: spot, yaw: spot.yaw, config };
+      return lanes.every(({ route, vehicleConfig }) => {
+        const bound = overlapBound(vehicleConfig, config, 0.5);
+        for (let s = 0; s < route.length; s += 1) {
+          const { point, yaw } = routeSample(route, s);
+          if (Math.hypot(point[0] - spot.x, point[1] - spot.z) < bound
+            && vansOverlap({ x: point[0], z: point[1] }, yaw, vehicleConfig, parked, 0.25)) return false;
+        }
+        return true;
+      });
+    };
+
     // 1B. Parked White/Orange Single-Decker IU Coach (__06)
-    const coachSpots = selectRoadsideProps(mapData, queries, occupied, 1, { minDistToOccupied: 13.0 });
+    const coachSpots = selectRoadsideProps(mapData, queries, occupied, 1, {
+      minDistToOccupied: 13.0, fits: fitsAs(PARKED_COACH), near: MAIN_GATE_CONFIG.busParking,
+    });
     const coachSpawn = coachSpots[0] ?? (queries ? null : { x: 252, z: -32, yaw: -0.78 });
     if (coachSpawn) {
       occupied.push(coachSpawn);
@@ -398,28 +431,8 @@ export async function applyWaveCPhotoEnhancements(world, assetLoader, options = 
       coach.group.position.set(coachSpawn.x, 0, coachSpawn.z);
       coach.group.rotation.y = coachSpawn.yaw;
       trackProp(coach, overlayGroup);
+      simulation?.addParkedVehicle?.(coachSpawn, PARKED_COACH);
     }
-
-    // 1C. Three 5-View Turnaround Electric Campus Shuttles along pickup corridors
-    const shuttleSpots = selectRoadsideProps(mapData, queries, occupied, 3, { minDistToOccupied: 10.5 });
-    const fallbackShuttles = queries
-      ? []
-      : [
-          { x: 238, z: -42, yaw: 1.85 },
-          { x: -12, z: -186, yaw: 0.45 },
-          { x: -115, z: -135, yaw: 2.1 },
-        ];
-    const finalShuttleSpots = shuttleSpots.length ? shuttleSpots : fallbackShuttles;
-    finalShuttleSpots.forEach((spot, idx) => {
-      occupied.push(spot);
-      const shuttle = createElectricCampusShuttleProp({
-        liveryTex: idx % 2 === 0 ? ev02Tex : (ev05Tex ?? ev02Tex),
-        name: `electric-campus-shuttle-${idx + 1}`,
-      });
-      shuttle.group.position.set(spot.x, 0, spot.z);
-      shuttle.group.rotation.y = spot.yaw;
-      trackProp(shuttle, overlayGroup);
-    });
 
     // Subtle "EV · নিরাপদ ক্যাম্পাস বাহন" front/side livery badges synced to the 8 drivable vans
     if (ev05Tex && simulation?.vans?.length) {
@@ -446,10 +459,21 @@ export async function applyWaveCPhotoEnhancements(world, assetLoader, options = 
     }
 
     // 1D. Four 5-View Turnaround Bangladeshi Cycle Vans with Van Puller & Passenger
-    const cycleSpots = selectRoadsideProps(mapData, queries, occupied, 4, {
-      minDistToOccupied: 8.5,
-      shoulderInset: true,
-    });
+    // One cycle van waits at each place people actually gather.
+    const hubs = queries && mapData ? buildActivityHubs(mapData) : [];
+    const anchors = queries
+      ? [mapData.spawn, ...['library', 'cafeteria', 'administration'].map((kind) => hubs.find((h) => h.kind === kind))].filter(Boolean)
+      : [];
+    const cycleSpots = [];
+    for (const near of anchors) {
+      const [spot] = selectRoadsideProps(mapData, queries, [...occupied, ...cycleSpots], 1, {
+        minDistToOccupied: 8.5,
+        shoulderInset: true,
+        fits: fitsAs(PARKED_CYCLE_VAN),
+        near,
+      });
+      if (spot) cycleSpots.push(spot);
+    }
     const fallbackCycles = queries
       ? []
       : [
@@ -467,6 +491,7 @@ export async function applyWaveCPhotoEnhancements(world, assetLoader, options = 
       cv.group.position.set(spot.x, 0, spot.z);
       cv.group.rotation.y = spot.yaw;
       trackProp(cv, overlayGroup);
+      simulation?.addParkedVehicle?.(spot, PARKED_CYCLE_VAN);
     });
   };
 

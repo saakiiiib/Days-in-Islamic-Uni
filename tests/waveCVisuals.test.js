@@ -215,7 +215,8 @@ test('applyWaveCPhotoEnhancements attaches transit props, skybox, dusk/night mod
   assert.ok(resources.overlayGroup.getObjectByName('bus-wave-c-banner-left'));
   assert.ok(resources.overlayGroup.getObjectByName('bus-wave-c-banner-right'));
   assert.ok(resources.overlayGroup.getObjectByName('iu-white-orange-coach-01'));
-  assert.ok(resources.overlayGroup.getObjectByName('electric-campus-shuttle-1'));
+  assert.equal(resources.overlayGroup.getObjectByName('electric-campus-shuttle-1'), undefined, 'no look-alike shuttles that cannot be boarded');
+  assert.equal(simulation.parkedVehicles.length, 5, 'coach and four cycle vans are solid');
   assert.ok(resources.overlayGroup.getObjectByName('bangladeshi-cycle-van-1'));
 
   // Verify skybox & daytime mode (Main Gate v4 GLB drives its own night glow via mainGate.applyTimeOfDay)
@@ -242,4 +243,14 @@ test('applyWaveCPhotoEnhancements attaches transit props, skybox, dusk/night mod
   for (const tex of createdTextures) {
     assert.equal(tex.userData.disposeCount, 1, `Expected single dispose for ${tex.userData.url}`);
   }
+});
+
+test('Parked campus coach batches its 4 road wheels into low draw-call meshes', async () => {
+  const { createParkedCampusCoachProp } = await import('../src/world/waveCVehicleProps.js');
+  const coach = createParkedCampusCoachProp();
+  let meshes = 0;
+  coach.group.traverse((o) => { if (o.isMesh) meshes++; });
+  assert.ok(meshes <= 6, `expected <= 6 batched meshes on parked coach, got ${meshes}`);
+  for (const g of coach.geometries) g.dispose();
+  for (const m of coach.materials) m.dispose();
 });

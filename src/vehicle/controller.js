@@ -1,9 +1,9 @@
 import { Vector3, MathUtils, Group, Mesh, BoxGeometry, MeshBasicMaterial } from 'three';
 import { localToWorld, rectangleFootprint, worldToLocal } from '../navigation/campusQueries.js';
 import { createElectricVanModel } from './model.js';
-import { pedestrianContact, touchesPedestrian, vansOverlap } from './contacts.js';
+import { pedestrianContact, touchesPedestrian, vansOverlap, limitSteer, overlapBound } from './contacts.js';
 
-export const VAN_CONFIG = Object.freeze({ maxSpeed: 8, reverseSpeed: 2.5, acceleration: 2.6, reverseAcceleration: 1.7, braking: 5.4,
+export const VAN_CONFIG = Object.freeze({ maxSpeed: 4.5, sprintSpeed: 6.5, reverseSpeed: 1.5, acceleration: 1.5, sprintAcceleration: 2.2, reverseAcceleration: 1, braking: 3.5, lateralAccel: 2.5,
   rolling: .25, drag: .018, wheelbase: 2.22, maxSteer: .52, wheelRadius: .4, halfWidth: .82, front: 1.7, rear: 1.82 });
 const approach = (value, target, delta) => value < target ? Math.min(target, value + delta) : Math.max(target, value - delta);
 
@@ -53,8 +53,8 @@ export class ElectricVan {
   step(dt, input, emergencyBrake, pedestrians, vans, onImpact) {
     const cfg = this.config, before = this.speed;
     const isSprint = this.occupied && !!input.sprint;
-    const maxSpeed = isSprint ? 16.0 : cfg.maxSpeed;
-    const acceleration = isSprint ? 5.2 : cfg.acceleration;
+    const maxSpeed = isSprint ? cfg.sprintSpeed : cfg.maxSpeed;
+    const acceleration = isSprint ? cfg.sprintAcceleration : cfg.acceleration;
     const brake = input.brake || input.jump || emergencyBrake;
     const force = input.forward && !input.back ? acceleration : input.back && !input.forward ? -cfg.reverseAcceleration : 0;
     this.driveAcceleration = MathUtils.lerp(this.driveAcceleration, force, 1 - Math.exp(-14 * dt));
@@ -64,7 +64,7 @@ export class ElectricVan {
     else this.speed = approach(this.speed, 0, (cfg.rolling + cfg.drag * this.speed * this.speed) * dt);
     if (Math.abs(this.speed) < .01 && (!input.forward && !input.back || brake)) this.speed = 0;
     const steer = Number.isFinite(input.steer) ? MathUtils.clamp(input.steer, -1, 1) : Number(!!input.left) - Number(!!input.right);
-    const steeringTarget = steer * cfg.maxSteer / (1 + Math.abs(this.speed) * .065);
+    const steeringTarget = limitSteer(steer * cfg.maxSteer / (1 + Math.abs(this.speed) * .065), this.speed, cfg);
     this.steering = approach(this.steering, steeringTarget, 1.65 * dt);
     const yawRate = this.speed / cfg.wheelbase * Math.tan(this.steering);
     const steps = Math.max(1, Math.ceil((Math.abs(this.speed) + Math.abs(yawRate) * 2.1) * dt / .065));
@@ -73,7 +73,7 @@ export class ElectricVan {
       const nextYaw = this.yaw + yawRate * subDt, midYaw = (this.yaw + nextYaw) / 2;
       const candidate = { x: this.position.x - Math.sin(midYaw) * this.speed * subDt, z: this.position.z - Math.cos(midYaw) * this.speed * subDt, y: this.position.y };
       const contacts = pedestrians.filter(p => touchesPedestrian(candidate, nextYaw, cfg, p));
-      const other = vans.find(v => v !== this && Math.hypot(v.position.x - candidate.x, v.position.z - candidate.z) < 6 && vansOverlap(candidate, nextYaw, cfg, v));
+      const other = vans.find(v => v !== this && Math.hypot(v.position.x - candidate.x, v.position.z - candidate.z) < overlapBound(cfg, v.config) && vansOverlap(candidate, nextYaw, cfg, v));
       const worldBlocked = !this.queries.rectangleClear(candidate, nextYaw, cfg);
       if (worldBlocked || other || contacts.length) {
         const impactSpeed = Math.abs(this.speed);
@@ -95,7 +95,7 @@ export class ElectricVan {
     const frontY = this.queries.groundHeight(...front), rearY = this.queries.groundHeight(...rear);
     this.position.y = (frontY + rearY) / 2;
     const rebound = Math.sin(this.impactAge * 22) * Math.exp(-this.impactAge * 5);
-    const targetLean = MathUtils.clamp(this.speed * this.speed * Math.tan(this.steering) * .004 + this.impactRoll * rebound, -.075, .075);
+    const targetLean = MathUtils.clamp(-this.speed * this.speed * Math.tan(this.steering) * .004 + this.impactRoll * rebound, -.075, .075);
     const targetPitch = MathUtils.clamp(Math.atan2(frontY - rearY, this.config.wheelbase) + this.acceleration * .009, -.19, .19);
     const blend = dt > 0 ? 1 - Math.exp(-8 * Math.min(dt, .1)) : 1;
     this.visualLean = MathUtils.lerp(this.visualLean, targetLean, blend); this.visualPitch = MathUtils.lerp(this.visualPitch, targetPitch, blend);

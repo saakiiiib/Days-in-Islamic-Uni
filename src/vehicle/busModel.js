@@ -2,16 +2,19 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { batchStaticGlb } from '../world/batchStaticGlb.js';
 import { localToWorld, worldToLocal, rectangleFootprint } from '../navigation/campusQueries.js';
-import { pedestrianContact, touchesPedestrian, vansOverlap } from './contacts.js';
+import { pedestrianContact, touchesPedestrian, vansOverlap, limitSteer, overlapBound } from './contacts.js';
 
 export const BUS_CONFIG = Object.freeze({
-  maxSpeed: 24.0,            // ~86.4 km/h top speed
-  reverseSpeed: 6.5,
-  acceleration: 5.5,          // Heavy bus torque
-  reverseAcceleration: 3.2,
-  braking: 8.5,              // Responsive pneumatic brakes
+  maxSpeed: 12.5,
+  reverseSpeed: 3.0,
+  acceleration: 1.6,
+  reverseAcceleration: 1.1,
+  braking: 4.5,
   rolling: 0.18,
   drag: 0.015,
+  sprintSpeed: 16.5,
+  sprintAcceleration: 2.2,
+  lateralAccel: 2.5,          // cornering limit, m/s²
   wheelbase: 5.4,
   maxSteer: 0.44,
   wheelRadius: 0.54,
@@ -542,9 +545,9 @@ export function createDoubleDeckerBusModel() {
         const ay = wheelR + Math.sin(am) * axle.r;
         const az = axle.z - Math.cos(am) * axle.r;
         // Dark arch liner ceiling
-        batch.addBox('bus-dark-trim', 0.46, 0.05, segLen, sign * 1.09, ay, az, { rx: Math.PI / 2 - am });
+        batch.addBox('bus-dark-trim', 0.46, 0.05, segLen, sign * 1.09, ay, az, { rx: am - Math.PI / 2 });
         // Proud outer rubber wheel-well flare lip
-        batch.addBox('bus-dark-trim', 0.055, 0.075, segLen + 0.015, sign * (HW + 0.014), ay + 0.01, az, { rx: Math.PI / 2 - am });
+        batch.addBox('bus-dark-trim', 0.055, 0.075, segLen + 0.015, sign * (HW + 0.014), ay + 0.01, az, { rx: am - Math.PI / 2 });
       }
       // Mudflap behind each wheel arch
       batch.addBox('bus-dark-trim', 0.34, 0.26, 0.035, sign * 1.12, 0.34, axle.z + axle.r + 0.02);
@@ -1210,8 +1213,8 @@ export class DoubleDeckerBus {
     const cfg = this.config;
     const before = this.speed;
     const isSprint = !!input.sprint;
-    const maxSpeed = isSprint ? 32.0 : cfg.maxSpeed;
-    const acceleration = isSprint ? 8.0 : cfg.acceleration;
+    const maxSpeed = isSprint ? cfg.sprintSpeed : cfg.maxSpeed;
+    const acceleration = isSprint ? cfg.sprintAcceleration : cfg.acceleration;
     const brake = input.brake || input.jump || emergencyBrake;
     const force =
       input.forward && !input.back
@@ -1243,7 +1246,7 @@ export class DoubleDeckerBus {
     const steer = Number.isFinite(input.steer)
       ? THREE.MathUtils.clamp(input.steer, -1, 1)
       : Number(!!input.left) - Number(!!input.right);
-    const steeringTarget = (steer * cfg.maxSteer) / (1 + Math.abs(this.speed) * 0.05);
+    const steeringTarget = limitSteer((steer * cfg.maxSteer) / (1 + Math.abs(this.speed) * 0.05), this.speed, cfg);
     this.steering = approach(this.steering, steeringTarget, 1.4 * dt);
 
     const yawRate = (this.speed / cfg.wheelbase) * Math.tan(this.steering);
@@ -1261,7 +1264,7 @@ export class DoubleDeckerBus {
 
       const contacts = pedestrians.filter(p => touchesPedestrian(candidate, nextYaw, cfg, p));
       const other = vans.find(
-        v => v !== this && Math.hypot(v.position.x - candidate.x, v.position.z - candidate.z) < 8 && vansOverlap(candidate, nextYaw, cfg, v)
+        v => v !== this && Math.hypot(v.position.x - candidate.x, v.position.z - candidate.z) < overlapBound(cfg, v.config) && vansOverlap(candidate, nextYaw, cfg, v)
       );
       const worldBlocked = this.queries ? !this.queries.rectangleClear(candidate, nextYaw, cfg) : false;
 
@@ -1310,7 +1313,7 @@ export class DoubleDeckerBus {
 
     const rebound = Math.sin(this.impactAge * 18) * Math.exp(-this.impactAge * 4.5);
     const targetLean = THREE.MathUtils.clamp(
-      this.speed * this.speed * Math.tan(this.steering) * 0.005 + this.impactRoll * rebound,
+      -this.speed * this.speed * Math.tan(this.steering) * 0.005 + this.impactRoll * rebound,
       -0.08,
       0.08
     );

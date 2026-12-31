@@ -26,3 +26,17 @@ export function touchesPedestrian(position, yaw, dimensions, pedestrian, radius 
   const [x, z] = worldToLocal(pedestrian.position.x, pedestrian.position.z, position, yaw);
   return Math.hypot(Math.max(0, Math.abs(x) - dimensions.halfWidth), Math.max(0, -dimensions.front - z, z - dimensions.rear)) < radius;
 }
+
+/** Cap the steering angle so cornering never exceeds cfg.lateralAccel (no effect at walking pace). */
+export function limitSteer(target, speed, { wheelbase, lateralAccel = 3 }) {
+  if (Math.abs(speed) < 1) return target;
+  const limit = Math.atan(lateralAccel * wheelbase / (speed * speed));
+  return Math.max(-limit, Math.min(limit, target));
+}
+
+/** Conservative center-to-center broadphase radius for two vehicle configs before OBB overlap checks. */
+export function overlapBound(aCfg, bCfg, pad = 0.5) {
+  const rA = Math.hypot(Math.max(aCfg?.front ?? 2, aCfg?.rear ?? 2), aCfg?.halfWidth ?? 1);
+  const rB = Math.hypot(Math.max(bCfg?.front ?? 2, bCfg?.rear ?? 2), bCfg?.halfWidth ?? 1);
+  return rA + rB + pad;
+}
