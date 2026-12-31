@@ -51,12 +51,12 @@ export const WORLD_PLACEMENTS = {
     scale: 1.0,
     portraitBaseY: 2.50, // exact bottom of frame opening inside mural-structure.glb (2.50..10.42 = 7.92 m)
   },
-  // Parked cleanly beside the south-east plaza apron of Diana Chattar, facing toward the mural portrait
+  // Close to back side of mural, far from red bus (Boss 2026-12-31)
   excavator: {
-    x: 272.2,
+    x: 253.0,
     y: 0.015, // GLB min.y is -0.015 so tracks rest flush at y = 0
-    z: -49.6,
-    yaw: Math.atan2(MURAL.frontX - 272.2, MURAL.frontZ - (-49.6)), // local +Z boom points toward mural
+    z: -54.0,
+    yaw: Math.atan2(MURAL.frontX - 253.0, MURAL.frontZ - (-54.0)), // local +Z boom points toward mural
     scale: 1.0,
   },
 } as const;

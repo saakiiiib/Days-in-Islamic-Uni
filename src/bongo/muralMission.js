@@ -46,11 +46,11 @@ export const EXCAVATOR_ATTACK_ORDER = Object.freeze(['wall_smash', 'high_rip', '
 export const EXCAVATOR_SHATTER_PARAMS = Object.freeze({ radiusM: 1.05, forceScale: 1.55, baseDamage: 320 });
 export const EXCAVATOR_HIGH_RIP_SHATTER_PARAMS = Object.freeze({ radiusM: 1.25, forceScale: 1.75, baseDamage: 360 });
 export const EXCAVATOR_START_POS = Object.freeze({
-  x: 272.2,
+  x: 253.0,
   y: 0.015,
-  z: -49.6,
-  yaw: Math.atan2(MURAL_FRONT.x - 272.2, MURAL_FRONT.z - (-49.6)),
-});
+  z: -54.0,
+  yaw: Math.atan2(MURAL_FRONT.x - 253.0, MURAL_FRONT.z - (-54.0)),
+}); // Close to back side of mural, far from red bus (Boss 2026-12-31)
 export const PHYSICS_STEP = 1 / 60;
 export const PHYSICS_MAX_SUBSTEPS = 3;
 export const WALL_OPENING_FRACTION = 0.30;

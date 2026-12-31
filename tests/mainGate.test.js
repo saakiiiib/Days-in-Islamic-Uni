@@ -108,8 +108,8 @@ test('Main Gate constructs v4 GLB anchor, lightweight box colliders, and exact O
   assert.ok(Math.abs(MAIN_GATE_CONFIG.yaw - 1.8850) < 0.001);
   assert.equal(MAIN_GATE_CONFIG.exteriorSpawn.x, 317.75);
   assert.equal(MAIN_GATE_CONFIG.exteriorSpawn.z, -68.66);
-  assert.equal(MAIN_GATE_CONFIG.busParking.x, 271.0);
-  assert.equal(MAIN_GATE_CONFIG.busParking.z, -45.0);
+  assert.equal(MAIN_GATE_CONFIG.busParking.x, 215.0);
+  assert.equal(MAIN_GATE_CONFIG.busParking.z, -33.5);
 
   for (const lightName of [
     'gate-arch-light-left',

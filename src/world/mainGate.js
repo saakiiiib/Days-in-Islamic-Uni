@@ -59,7 +59,7 @@ export const MAIN_GATE_CONFIG = Object.freeze({
   yaw: 1.8850, // Outward normal perpendicular to eastern property line & parallel to Highway N704 (~108.0 deg)
   highwayNode: { x: 338.00, y: 0.0, z: -87.87 }, // OSM Highway Node 321516187
   exteriorSpawn: { x: 317.75, y: 0.0, z: -68.66, yaw: 1.8850 }, // Highway approach spawn facing Main Gate (~13.5m outside)
-  busParking: { x: 271.00, y: 0.0, z: -45.00, yaw: -0.78 }, // Road bay aligned along entrance service road 1317423233
+  busParking: { x: 215.00, y: 0.0, z: -33.50, yaw: -Math.PI / 2 }, // Roadside south of Football Playground, clear of excavator (Boss 2026-12-31)
 });
 
 // Eastern perimeter polyline of OSM way/237819447 used only if buildMainGate() is called without mapData
