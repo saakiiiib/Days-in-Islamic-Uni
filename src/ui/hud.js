@@ -108,7 +108,13 @@ export class HUD {
     $('player-health').value = health;
     $('player-health-label').textContent = `YOU · ${Math.round(health)} HP${ACTIVE_HP_MOTIONS.has(motion) ? ` · ${motion === 'jumpOff' ? 'JUMPING OFF' : motion.toUpperCase()}` : ''}`;
     let hint = simulation?.session.hint ?? '';
-    if (this.touch && hint) hint = driving ? 'Tap EXIT to jump off · Fast landings can hurt' : 'Tap ENTER to ride behind the driver';
+    if (this.touch && hint) {
+      if (driving) {
+        hint = player.isBus ? 'Tap EXIT to step off IU Red Bus' : player.isShuttle ? 'Tap EXIT to step off shuttle' : 'Tap EXIT to jump off · Fast landings can hurt';
+      } else {
+        hint = van?.isBus ? 'Tap ENTER to drive IU Red Bus' : van?.isShuttle ? 'Tap ENTER to ride Electric Shuttle' : 'Tap ENTER to ride behind the driver';
+      }
+    }
     $('interaction-prompt').hidden = inspection || !hint;
     $('interaction-text').textContent = hint;
     $('vehicle-guide').hidden = !vis.showVanGuide;

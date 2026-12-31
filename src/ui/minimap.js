@@ -124,7 +124,11 @@ export class Minimap {
       const p = mapToMinimap([marker.position.x, marker.position.z], position, this.span, n);
       if (p.x > 7 && p.x < n - 7 && p.y > 7 && p.y < n - 7) {
         g.save(); g.translate(p.x, p.y); g.rotate(-marker.yaw);
-        if (marker.isShuttle) {
+        if (marker.isBus) {
+          g.fillStyle = marker.disabled ? '#7f2424' : '#d63031';
+          g.strokeStyle = '#fff3d1'; g.lineWidth = 1.8;
+          g.fillRect(-5.5, -7.5, 11, 15); g.strokeRect(-5.5, -7.5, 11, 15);
+        } else if (marker.isShuttle) {
           g.fillStyle = marker.disabled ? '#d9534f' : '#2ec4b6';
           g.strokeStyle = '#12372e'; g.lineWidth = 2;
           g.fillRect(-4.5, -6, 9, 12); g.strokeRect(-4.5, -6, 9, 12);
