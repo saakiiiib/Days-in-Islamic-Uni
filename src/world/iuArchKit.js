@@ -6,7 +6,7 @@ import { hashId, buildingPalette } from './appearance.js';
 import { CENTRAL_MOSQUE_ID } from './landmarks/centralMosque.js';
 import { CENTRAL_LIBRARY_ID } from './landmarks/centralLibrary.js';
 import { AUDITORIUM_ID } from './landmarks/auditorium.js';
-import { isAcademicLandmark } from './landmarks/academicLandmarks.js';
+import { isAcademicLandmark, ACADEMIC_LANDMARK_IDS } from './landmarks/academicLandmarks.js';
 import { isResidentialHallLandmark } from './landmarks/residentialHalls.js';
 import { MIR_MOSHARRAF_ID } from './landmarks/mirMosharraf.js';
 import { createBuildingSignAtlas } from './proceduralTextures.js';
@@ -271,6 +271,7 @@ export function buildIUArchKit(mapData = {}, { uniforms = null, preset = {} } = 
     const isCentralMosque = building.osmType === 'way' && id === CENTRAL_MOSQUE_ID;
     const isAuditorium = building.osmType === 'relation' && id === AUDITORIUM_ID;
     const isCentralLibrary = building.osmType === 'way' && id === CENTRAL_LIBRARY_ID;
+    const isAdministration = building.osmType === 'relation' && id === ACADEMIC_LANDMARK_IDS.administration;
     const isTallArcade = building.osmType ? TALL_ARCADE_KEYS.has(`${building.osmType}/${id}`) : false;
     const height = Number.isFinite(building.height) ? building.height : 6.4;
     const floors = Math.max(1, Math.floor((height + 1e-4) / 3.2));
@@ -278,8 +279,8 @@ export function buildIUArchKit(mapData = {}, { uniforms = null, preset = {} } = 
     const entries = chooseEntries(building, roads, entrances);
     const primaryEntry = entries[0] ?? null;
 
-    // 1. Entry stairs (skip Central Mosque, Auditorium & Central Library GLBs which carry their own entrances)
-    if (!isCentralMosque && !isAuditorium && !isCentralLibrary && height >= 4.5 && primaryEntry && !SKIP_SIGN_RE.test(tag)) {
+    // 1. Entry stairs (skip Central Mosque, Auditorium, Central Library & Administration GLBs which carry their own entrances)
+    if (!isCentralMosque && !isAuditorium && !isCentralLibrary && !isAdministration && height >= 4.5 && primaryEntry && !SKIP_SIGN_RE.test(tag)) {
       const e = primaryEntry.edge;
       const room = Math.min(primaryEntry.distance, e.length - primaryEntry.distance);
       if (room >= 1.7) {
@@ -288,7 +289,7 @@ export function buildIUArchKit(mapData = {}, { uniforms = null, preset = {} } = 
     }
 
     // 2. Bangla + English Building Signboard strictly above entrance canopy (y >= 3.35 m)
-    if (!isCentralMosque && !isAuditorium && !isCentralLibrary && primaryEntry && height >= 4.2 && !SKIP_SIGN_RE.test(tag)) {
+    if (!isCentralMosque && !isAuditorium && !isCentralLibrary && !isAdministration && primaryEntry && height >= 4.2 && !SKIP_SIGN_RE.test(tag)) {
       const e = primaryEntry.edge;
       const room = Math.min(primaryEntry.distance, e.length - primaryEntry.distance);
       if (room >= 1.8) {
