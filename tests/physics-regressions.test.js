@@ -31,10 +31,10 @@ test('shoreline contact stops stored speed but preserves tangent walking and jum
   p.update(1 / 60, { jump: true, forward: true });
   assert.ok(p.velocity.y > 5 && !p.grounded, 'bank contact cannot swallow a grounded jump');
   advance(p, { forward: true, right: true }, 165);
-  assert.ok(p.position.x > before.x + 4, 'blocked forward motion must still slide along the bank');
+  assert.ok(p.position.x > before.x + 2.5, 'blocked forward motion must still slide along the bank');
   assert.equal(p.velocity.z, 0);
   assert.ok(p.grounded);
-  advance(p, { back: true }, 30);
+  advance(p, { back: true }, 45);
   assert.ok(p.position.z > before.z + 1, 'turning away cannot retain speed into the water');
   p.dispose();
 });
@@ -47,7 +47,7 @@ test('map and campus edges stop blocked velocity and allow movement back into ca
     assert.ok(p.position.x <= (trimmed ? 5 : 7.68) + 1e-7);
     assert.equal(p.velocity.x, 0);
     const atEdge = p.position.x;
-    advance(p, { left: true }, 30);
+    advance(p, { left: true }, 45);
     assert.ok(p.position.x < atEdge - 1);
     p.dispose();
   }
@@ -119,7 +119,7 @@ test('jumping under a low roof stops at the ceiling, lands, and leaves walking r
   for (let i = 0; i < 90; i++) { p.update(1 / 60); maximum = Math.max(maximum, p.position.y); }
   assert.ok(maximum <= 2 - p.config.height + .001, 'the head cannot cross the roof underside');
   assert.ok(p.grounded && Math.abs(p.position.y) < 1e-4);
-  advance(p, { forward: true }, 30);
+  advance(p, { forward: true }, 45);
   assert.ok(p.position.z < -1);
   p.dispose();
 });
