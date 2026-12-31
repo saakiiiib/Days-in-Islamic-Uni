@@ -251,8 +251,10 @@ export function animateStudent(rig, state, time, dt = .01667) {
       rig.visual.rotation.z = 0.15 * w;
       rig.visual.position.y = -0.12 * w;
     } else {
+      // Bank gently into turns (the visual is yawed 180 degrees, hence the minus).
+      const roll = THREE.MathUtils.clamp((state.turnRate ?? 0) * (state.speed ?? 0) * 0.007, -0.12, 0.12);
       rig.visual.rotation.x = 0;
-      rig.visual.rotation.z = 0;
+      rig.visual.rotation.z = THREE.MathUtils.lerp(rig.visual.rotation.z, -roll, 1 - Math.exp(-10 * delta));
       rig.visual.position.y = 0;
     }
     return;

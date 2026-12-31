@@ -38,12 +38,12 @@ test('movement axes are camera relative and diagonals are normalized', () => {
 test('walking and sprinting reach their metre-per-second speeds', () => {
   const p = player();
   simulate(p, 1, { forward: true });
-  assert.ok(Math.abs(p.speed - 2.8) < 1e-8);
-  assert.ok(p.position.z < -2.4 && p.position.z > -2.75);
+  assert.ok(Math.abs(p.speed - 1.9) < 1e-8);
+  assert.ok(p.position.z < -1.65 && p.position.z > -1.85);
   p.reset();
   simulate(p, 1, { forward: true, sprint: true });
-  assert.ok(Math.abs(p.speed - 7.0) < 1e-8);
-  assert.ok(p.position.z < -5.6 && p.position.z > -6.1);
+  assert.ok(Math.abs(p.speed - 5.0) < 1e-8);
+  assert.ok(p.position.z < -3.8 && p.position.z > -4.15);
 });
 
 test('diagonal walking covers the same ground distance', () => {
@@ -70,7 +70,7 @@ test('gravity lands and jump is grounded-only without midair retrigger', () => {
 
 test('wall collision stops penetration but lets diagonal movement slide', () => {
   const p = player(scene({ walls: [{ size: [20, 4, 0.2], position: [0, 2, -3] }] }));
-  simulate(p, 2, { forward: true, right: true, sprint: true });
+  simulate(p, 3, { forward: true, right: true, sprint: true });
   assert.ok(p.position.z >= -2.581, `z=${p.position.z}`);
   assert.ok(p.position.x > 8);
   assert.ok(Math.abs(p.position.y) < 0.01);
@@ -124,7 +124,7 @@ test('water shoreline blocks the whole capsule footprint and allows a mapped bri
   simulate(blocked, 3, { forward: true, sprint: true });
   assert.ok(blocked.position.z >= -1.68 - 0.02);
   const crossing = player(scene(), map);
-  simulate(crossing, 4.2, { forward: true });
+  simulate(crossing, 6, { forward: true });
   assert.ok(crossing.position.z < -10);
 });
 
@@ -150,11 +150,11 @@ test('the capsule walks up a bridge ramp and stays grounded on its deck', () => 
     water: [{ polygons: square(-5, -5, 5, 5) }],
     bridges: [{ polygons: square(-1.1, -6, 1.1, 6) }],
   });
-  simulate(p, 2.8, { forward: true });
+  simulate(p, 4.1, { forward: true });
   assert.ok(p.position.z < 2 && p.position.z > -2);
   assert.ok(Math.abs(p.position.y - 0.6) < 0.02, `deck height ${p.position.y}`);
   assert.equal(p.grounded, true);
-  simulate(p, 3.2, { forward: true });
+  simulate(p, 4.7, { forward: true });
   assert.ok(p.position.z < -7);
   assert.ok(Math.abs(p.position.y) < 0.02);
 });

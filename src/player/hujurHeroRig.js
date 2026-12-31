@@ -14,6 +14,12 @@ export const HUJUR_HERO_GLB_PATH = 'assets/models/hujur-hero.glb';
 export const HUJUR_WALK_REF_SPEED = 1.92;
 export const HUJUR_RUN_REF_SPEED = 3.12;
 export const HUJUR_RUN_SPEED_THRESHOLD = 3.2;
+// Natural ground speed of the motion-captured Walk / Run clips (matching these stops foot sliding).
+export const HUJUR_MOCAP_WALK_SPEED = 1.52;
+export const HUJUR_MOCAP_RUN_SPEED = 3.21;
+export const HUJUR_MOCAP_RUN_THRESHOLD = 2.7;
+const AIR_DELAY_SEC = 0.08; // ignore one-frame ground flicker on slopes and steps
+const GAIT_CLIPS = new Set(['Walk', 'Run']);
 
 export const HUJUR_REQUIRED_CLIPS = Object.freeze([
   'Idle',
@@ -121,7 +127,7 @@ export function buildSkinnedHujurHeroRig(gltf) {
   for (const clip of gltf.animations ?? []) {
     clipNames.push(clip.name);
     const action = mixer.clipAction(clip);
-    const isOneShot = clip.name === 'HammerSwing' || clip.name === 'HammerHeavySmash';
+    const isOneShot = ['HammerSwing', 'HammerHeavySmash', 'Jump', 'Land'].includes(clip.name);
     action.setLoop(isOneShot ? THREE.LoopOnce : THREE.LoopRepeat, isOneShot ? 1 : Infinity);
     action.clampWhenFinished = isOneShot;
     actions.set(clip.name, action);
@@ -188,6 +194,7 @@ export function buildSkinnedHujurHeroRig(gltf) {
   let swingDuration = 1.2;
   let hitstopActive = false;
   let disposed = false;
+  let airTime = 0;
   const SWING_BLEND_SEC = 0.045;
 
   if (activeAction) {
@@ -205,6 +212,10 @@ export function buildSkinnedHujurHeroRig(gltf) {
     activeClipName = name;
     next.stopFading?.();
     next.reset().setEffectiveWeight(1).fadeIn(fadeSec).play();
+    // Keep the same foot forward when changing between walk and run.
+    if (prev && GAIT_CLIPS.has(name) && GAIT_CLIPS.has(prev.getClip().name)) {
+      next.time = (prev.time / prev.getClip().duration) * next.getClip().duration;
+    }
     if (prev && prev !== next) {
       prev.stopFading?.();
       prev.fadeOut(fadeSec);
@@ -221,7 +232,7 @@ export function buildSkinnedHujurHeroRig(gltf) {
       if (speed >= 0.15) return 'HammerWalk';
       return 'HammerIdle';
     }
-    if (speed > HUJUR_RUN_SPEED_THRESHOLD) return 'Run';
+    if (speed > HUJUR_MOCAP_RUN_THRESHOLD) return 'Run';
     if (speed >= 0.15) return 'Walk';
     return 'Idle';
   }
@@ -313,11 +324,20 @@ export function buildSkinnedHujurHeroRig(gltf) {
       return;
     }
 
-    const desired = resolveLocomotionClip(speed);
+    airTime = state.grounded === false ? airTime + safeDt : 0;
+    let desired = resolveLocomotionClip(speed);
+    if (!seated && activeTool === 'none') {
+      if (state.grounded === false && (airTime > AIR_DELAY_SEC || state.verticalSpeed > 2) && actions.has('Jump')) desired = 'Jump';
+      else if (state.motionState === 'land' && speed < 0.5 && actions.has('Land')) desired = 'Land';
+    }
     let ts = 1.0;
-    if (desired === 'Walk' || desired === 'HammerWalk') {
+    if (desired === 'Walk') {
+      ts = THREE.MathUtils.clamp(speed / HUJUR_MOCAP_WALK_SPEED, 0.5, 1.8);
+    } else if (desired === 'Run') {
+      ts = THREE.MathUtils.clamp(speed / HUJUR_MOCAP_RUN_SPEED, 0.8, 1.7);
+    } else if (desired === 'HammerWalk') {
       ts = THREE.MathUtils.clamp(speed / HUJUR_WALK_REF_SPEED, 0.70, 1.70);
-    } else if (desired === 'Run' || desired === 'HammerRun') {
+    } else if (desired === 'HammerRun') {
       ts = THREE.MathUtils.clamp(speed / HUJUR_RUN_REF_SPEED, 0.80, 2.25);
     }
     transitionTo(desired, desired === 'BreakerHold' ? 0.10 : 0.16, ts);

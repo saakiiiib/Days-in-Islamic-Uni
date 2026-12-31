@@ -239,18 +239,18 @@ test('twoHandIK minFlexDeg prevents full elbow hyperextension on out-of-reach ta
   assert.ok(bendDeg >= 9.5, `expected elbow flexion >= 9.5 deg, got ${bendDeg.toFixed(2)}`);
 });
 
-test('Run and HammerRun timeScale scales up to 2.25 at sprintSpeed 7.0 m/s', () => {
+test('Run and HammerRun timeScale follows ground speed at sprintSpeed 5.0 m/s', () => {
   const scene = new THREE.Group();
   const mk = (name) => new THREE.AnimationClip(name, 0.667, [
     new THREE.NumberKeyframeTrack('Root.position[y]', [0, 0.667], [0, 0]),
   ]);
   const rig = buildSkinnedHujurHeroRig({ scene, animations: [mk('Idle'), mk('Run'), mk('HammerRun')] });
-  rig.update(0.05, { speed: 7.0 });
+  rig.update(0.05, { speed: 5.0 });
   assert.equal(rig.activeClipName, 'Run');
-  assert.ok(Math.abs(rig.actions.get('Run').getEffectiveTimeScale() - 7.0 / 3.12) < 0.01);
+  assert.ok(Math.abs(rig.actions.get('Run').getEffectiveTimeScale() - 5.0 / 3.21) < 0.01);
   rig.setToolState('hammer', false);
-  rig.update(0.05, { speed: 7.0 });
+  rig.update(0.05, { speed: 5.0 });
   assert.equal(rig.activeClipName, 'HammerRun');
-  assert.ok(Math.abs(rig.actions.get('HammerRun').getEffectiveTimeScale() - 7.0 / 3.12) < 0.01);
+  assert.ok(Math.abs(rig.actions.get('HammerRun').getEffectiveTimeScale() - 5.0 / 3.12) < 0.01);
   rig.dispose();
 });
