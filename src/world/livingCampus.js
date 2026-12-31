@@ -88,32 +88,6 @@ function buildSittingStudentParts() {
   return { bodyGeo, headGeo };
 }
 
-function createIUSignTexture() {
-  if (typeof document === 'undefined') return null;
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 192;
-  const ctx = c.getContext?.('2d');
-  if (!ctx) return null;
-  ctx.clearRect(0, 0, 512, 192);
-  ctx.fillStyle = '#0c3f33';
-  ctx.fillRect(0, 0, 512, 192);
-  ctx.strokeStyle = '#eab859';
-  ctx.lineWidth = 10;
-  ctx.strokeRect(8, 8, 496, 176);
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 124px Georgia, serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('IU', 256, 86);
-  ctx.fillStyle = '#ffe1a0';
-  ctx.font = 'bold 26px sans-serif';
-  ctx.fillText('ISLAMIC UNIVERSITY · কুষ্টিয়া', 256, 152);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
 /**
  * Checks whether a candidate `(x, z)` sits safely outside roads, buildings,
  * water, Main Gate archway, monuments, and the mural/excavator corridor.
@@ -159,7 +133,6 @@ function isClearSpot(x, z, mapData, { allowOnGrass = true, minBuildingDist = 2.0
  * Builds the DIU-inspired Living Campus kit:
  * - Instanced parked commuter bicycles (1 draw call)
  * - Instanced sitting/chatting students in Bangladeshi attire (2 draw calls)
- * - Glowing 3D "IU" campus lawn monument sign (2 draw calls — Recommended Default 6A)
  * - Alpha-cut marigold borders lining IU Lake & garden curbs (1 draw call)
  * - Alpha-cut grass tufts scattered around lawns (1 draw call, distance-culled > 80 m)
  * - Soft contact blob shadow batch for grounding static bikes/students (1 draw call)
@@ -278,47 +251,7 @@ export function buildLivingCampus(mapData = {}, { textures = null, uniforms = nu
     ownedMats.push(sitMat);
   }
 
-  // ---- 3. Glowing 3D "IU" Campus Landmark Sign (Recommended Default 6A) ----
-  const signGroup = new THREE.Group();
-  signGroup.name = 'campus-glowing-iu-sign';
-  const signCandidates = [
-    [286.0, -41.5], [283.0, -82.0], [292.0, -34.0], [244.0, -42.0], [238.0, -76.0],
-  ];
-  let signPos = { x: 286.0, z: -41.5 };
-  for (const [cx, cz] of signCandidates) {
-    if (isClearSpot(cx, cz, mapData, { minBuildingDist: 2.0, minRoadDist: 1.5 })) {
-      signPos = { x: cx, z: cz };
-      break;
-    }
-  }
-  const plinthGeo = new THREE.BoxGeometry(5.6, 0.72, 1.15).translate(0, 0.36, 0);
-  const plinthMat = new THREE.MeshStandardMaterial({ color: 0x8d4939, roughness: 0.86 });
-  const plinthMesh = new THREE.Mesh(plinthGeo, plinthMat);
-  plinthMesh.castShadow = plinthMesh.receiveShadow = true;
-  signGroup.add(plinthMesh);
-
-  const panelGeo = new THREE.BoxGeometry(5.0, 1.9, 0.42).translate(0, 1.67, 0);
-  const signTex = createIUSignTexture();
-  const signMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    map: signTex,
-    emissive: 0xfff0c8,
-    emissiveMap: signTex,
-    emissiveIntensity: 0.25,
-    roughness: 0.28,
-    metalness: 0.08,
-  });
-  const panelMesh = new THREE.Mesh(panelGeo, signMat);
-  panelMesh.castShadow = true;
-  signGroup.add(panelMesh);
-  signGroup.position.set(signPos.x, 0, signPos.z);
-  signGroup.rotation.y = Math.atan2(MAIN_GATE_CONFIG.position.x - signPos.x, MAIN_GATE_CONFIG.position.z - signPos.z);
-  group.add(signGroup);
-  ownedGeos.push(plinthGeo, panelGeo);
-  ownedMats.push(plinthMat, signMat);
-  if (signTex) ownedMats.push({ dispose: () => signTex.dispose() });
-
-  // ---- 4. Marigold Borders along IU Lake (`lake-01.jpg`) + Grass Tufts (2 draw calls) ----
+  // ---- 3. Marigold Borders along IU Lake (`lake-01.jpg`) + Grass Tufts (2 draw calls) ----
   const marigoldCap = Math.max(0, preset.marigoldCount ?? 150);
   const marigoldSpots = [];
   for (const w of mapData?.water ?? []) {
@@ -422,7 +355,7 @@ export function buildLivingCampus(mapData = {}, { textures = null, uniforms = nu
     ownedMats.push(gMat);
   }
 
-  // ---- 5. Static + Dynamic Soft Contact Blob Shadows (1 draw call) ----
+  // ---- 4. Static + Dynamic Soft Contact Blob Shadows (1 draw call) ----
   const maxDynamicBlobs = 64;
   const staticBlobPoints = [
     ...bikeAnchors.map(b => ({ x: b.x, z: b.z, sx: 0.95, sz: 1.55, yaw: b.yaw })),
@@ -459,14 +392,7 @@ export function buildLivingCampus(mapData = {}, { textures = null, uniforms = nu
     ownedMats.push(bMat);
   }
 
-  function applyTimeOfDay(config = {}, lightsOn = true) {
-    const boost = lightsOn ? (config.emissiveBoost ?? 0) : 0;
-    signMat.emissiveIntensity = config.timeOfDay === 'night'
-      ? boost * 1.95
-      : (config.timeOfDay === 'bluehour' || config.timeOfDay === 'dusk')
-        ? boost * 1.65
-        : 0.14 + boost * 0.55;
-  }
+  function applyTimeOfDay() {}
 
   function update(viewerPos, { playerPos = null, agents = [] } = {}) {
     if (viewerPos) {
@@ -517,7 +443,7 @@ export function buildLivingCampus(mapData = {}, { textures = null, uniforms = nu
       sittingStudents: sitPositions.length,
       marigolds: marigoldSpots.length,
       grassTufts: grassSpots.length,
-      drawCalls: [bikeMesh, sitBodyMesh, sitHeadMesh, plinthMesh, panelMesh, marigoldMesh, grassMesh, blobMesh].filter(Boolean).length,
+      drawCalls: [bikeMesh, sitBodyMesh, sitHeadMesh, marigoldMesh, grassMesh, blobMesh].filter(Boolean).length,
     },
     applyTimeOfDay,
     update,
