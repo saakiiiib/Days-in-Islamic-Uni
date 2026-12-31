@@ -413,6 +413,7 @@ const CORRIDOR_GLBS = new Set([
   'diana-chattar.glb',
   'auditorium-hero.glb',
   'central-library-hero.glb',
+  'administration-hero.glb',
 ]);
 
 const HERO_GLBS = new Set([

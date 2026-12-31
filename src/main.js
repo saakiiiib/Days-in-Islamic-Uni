@@ -819,6 +819,22 @@ async function initialize() {
         },
       });
     }
+    if (world.administrationHeroSwap) {
+      canvas.dataset.administrationSource = 'loading';
+      world.administrationHeroSwap.load({
+        baseURL: import.meta.env.BASE_URL,
+        overhaulUniforms: world?.overhaul?.textures?.active ? world.overhaul.uniforms : null,
+        interiorParallax: Boolean(currentQualityPreset.interiorParallax),
+        onLoad: () => {
+          canvas.dataset.administrationSource = 'glb-hero';
+          gateFrameDirty = true;
+          if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
+        },
+        onError: () => {
+          canvas.dataset.administrationSource = 'procedural-fallback';
+        },
+      });
+    }
     canvas.dataset.shuttleSource = 'loading';
     simulation.loadShuttleModels?.({
       baseURL: import.meta.env.BASE_URL,
