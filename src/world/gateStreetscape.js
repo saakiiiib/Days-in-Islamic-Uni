@@ -557,8 +557,11 @@ function buildSolidStreetscapeGeometry() {
       pushBox(w - 0.18, 0.42, 0.22, ...shopAt(0, h + 0.45, side * (d * 0.5 - 0.14)), 0x8f887d, tangentYaw);
       pushBox(0.22, 0.42, d - 0.18, ...shopAt(side * (w * 0.5 - 0.18), h + 0.45, 0), 0x8f887d, tangentYaw);
     }
-    // Front facing (-lz) corrugated awning + recessed steel shutter bays aligned to highway tangent
+    // Front facing (-lz) corrugated awning + support posts + recessed steel shutter bays aligned to highway tangent
     pushBox(w - 0.4, 0.12, 1.55, ...shopAt(0, 2.75, -d * 0.5 - 0.65), awningHex, tangentYaw, 0.18);
+    for (const sx of [-(w * 0.5 - 0.35), w * 0.5 - 0.35]) {
+      pushBox(0.08, 2.65, 0.08, ...shopAt(sx, 1.325, -d * 0.5 - 1.30), 0x2d3236, tangentYaw);
+    }
     const bays = w > 9.0 ? 3 : 2;
     for (let b = 0; b < bays; b++) {
       const sx = ((b + 0.5) / bays - 0.5) * (w - 1.4);
@@ -717,11 +720,11 @@ function buildSignageGeometry() {
   // Note: Canvas y=0 maps to UV v=1 in Three.js!
   // Cell (0,0): Northern wall welcome billboard (faces forecourt plaza, clear of Tree_R)
   pushQuad(6.3, 2.4, 22.28, 3.35, 11.36, -0.628, 0.0, 0.5, 0.5, 1.0);
-  // Cell (1,0): OSM shop node 5166876831 "ই বি স্ন্যাক্ স" facing gate across highway (-Z -> yaw PI)
-  pushQuad(5.2, 1.15, -12.24, 3.35, sampleHighwayCenterLz(-12.24) + GATE_HIGHWAY_WIDTH * 0.5 + 2.8, Math.PI, 0.5, 0.5, 1.0, 1.0);
-  // Cell (0,1): Opposite shop fascias facing gate
-  pushQuad(4.8, 1.05, 6.1, 3.35, sampleHighwayCenterLz(6.1) + GATE_HIGHWAY_WIDTH * 0.5 + 2.8, Math.PI, 0.0, 0.0, 0.5, 0.5);
-  pushQuad(4.8, 1.05, 22.0, 3.35, sampleHighwayCenterLz(22.0) + GATE_HIGHWAY_WIDTH * 0.5 + 2.8, Math.PI, 0.5, 0.5, 1.0, 1.0);
+  // Cell (1,0): OSM shop node 5166876831 "ই বি স্ন্যাক্ স" facing gate across highway (-Z -> yaw PI + tangent)
+  pushQuad(5.2, 1.15, -12.24, 3.35, sampleHighwayCenterLz(-12.24) + GATE_HIGHWAY_WIDTH * 0.5 + 2.8, Math.PI - sampleHighwayTangentAngle(-12.24), 0.5, 0.5, 1.0, 1.0);
+  // Cell (0,1): Opposite shop fascias facing gate, tangent-aligned to highway
+  pushQuad(4.8, 1.05, 6.1, 3.35, sampleHighwayCenterLz(6.1) + GATE_HIGHWAY_WIDTH * 0.5 + 2.8, Math.PI - sampleHighwayTangentAngle(6.1), 0.0, 0.0, 0.5, 0.5);
+  pushQuad(4.8, 1.05, 22.0, 3.35, sampleHighwayCenterLz(22.0) + GATE_HIGHWAY_WIDTH * 0.5 + 2.8, Math.PI - sampleHighwayTangentAngle(22.0), 0.5, 0.5, 1.0, 1.0);
   // Cell (1,1): Highway directional sign facing highway & forecourt
   pushQuad(3.6, 1.35, -23.3, 2.55, 31.72, Math.PI, 0.5, 0.0, 1.0, 0.5);
   pushQuad(3.6, 1.35, -23.3, 2.55, 31.88, 0.0, 0.5, 0.0, 1.0, 0.5);
