@@ -10,8 +10,8 @@ import { attachFoliageShader } from './shaders/foliageShader.js';
 const MURAL_EXCLUSIONS = Object.freeze([
   { x: 259.70, z: -59.81, r: 14 }, // Mural Center
   { x: 271.50, z: -66.80, r: 8 },  // Tool Table
-  { x: 272.20, z: -49.60, r: 10 }, // Excavator start
-  { x: 271.00, z: -45.00, r: 9 },  // Red Bus bay
+  { x: 253.00, z: -54.00, r: 10 }, // Excavator behind mural
+  { x: 215.00, z: -33.50, r: 9 },  // Red Bus roadside near football field
 ]);
 
 function makeRng(seed) {
