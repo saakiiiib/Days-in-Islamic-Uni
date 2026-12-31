@@ -125,15 +125,22 @@ export function createWorldAssetPipeline({
       const material = world.materials[key]; if (!material) continue;
       material.map = color; material.normalMap = normal; material.normalScale.setScalar(asset === 'Grass004' ? .3 : asset === 'Asphalt010' ? .45 : .5);
       material.aoMap = orm; material.aoMapIntensity = .35;
+      const GRASS_TINTS = {
+        ground: [0xb8c0a4, 0.96], grass: [0xb3c29d, 0.95], garden: [0x9ec296, 0.92],
+        park: [0xa9c9ab, 0.93], forest: [0x7e9e82, 0.98], orchard: [0xc2c898, 0.96],
+        pitch: [0xd2dcad, 0.88],
+      };
       if (asset === 'Grass004') {
         material.roughnessMap = null; material.metalnessMap = null;
-        material.roughness = 0.96; material.metalness = 0;
+        const [tint, rough] = GRASS_TINTS[key] ?? [0xbfc6ad, 0.96];
+        material.roughness = rough; material.metalness = 0;
+        material.color.setHex(tint);
       } else {
         material.roughnessMap = orm; material.metalnessMap = orm;
-        material.roughness = 1; material.metalness = asset === 'CorrugatedSteel005' ? .55 : 0;
+        material.roughness = asset === 'Asphalt010' ? 0.86 : 1;
+        material.metalness = asset === 'CorrugatedSteel005' ? .55 : 0;
       }
       if (asset === 'Asphalt010') material.color.setHex(0xc6c9c7);
-      else if (asset === 'Grass004') material.color.setHex(0xbfc6ad);
       material.needsUpdate = true;
     }
     loaded.push(asset);

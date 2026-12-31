@@ -28,6 +28,7 @@ import { buildMainGate, MAIN_GATE_CONFIG } from './mainGate.js';
 import { buildWaterDetails } from './waterDetail.js';
 import { createOverhaulUniforms, syncOverhaulUniformsFromLighting } from './overhaulUniforms.js';
 import { getQualityPreset } from './qualityPresets.js';
+import { applyGroundMacroShader } from './shaders/groundMacroShader.js';
 import { createOverhaulTextureBundle } from './proceduralTextures.js';
 import { attachVolumetricFogAndHooks } from './shaders/parallaxRelief.js';
 import { buildLivingCampus } from './livingCampus.js';
@@ -118,6 +119,10 @@ export function buildWorld(mapData, { onProgress = () => {}, preparedData = null
     debugRoad: new THREE.LineBasicMaterial({ color: 0x49e7f0, transparent: true, opacity: .8, depthTest: false }),
     debugBuilding: new THREE.LineBasicMaterial({ color: 0xffbd54, transparent: true, opacity: .9, depthTest: false }),
   };
+  for (const key of ['ground', 'grass', 'park', 'garden']) applyGroundMacroShader(materials[key], { colorAmp: 0.11, roughAmp: 0.08 });
+  for (const key of ['forest', 'orchard']) applyGroundMacroShader(materials[key], { colorAmp: 0.14, roughAmp: 0.06 });
+  applyGroundMacroShader(materials.pitch, { colorAmp: 0.07, roughAmp: 0.06, stripes: 0.045 });
+  applyGroundMacroShader(materials.asphalt, { colorAmp: 0.07, roughAmp: 0.09, scaleA: 0.07, scaleB: 0.018 });
   // Concrete roof/wall appearance is carried by their own UVs and vertex tints;
   // sharing the material retains batching instead of doubling academic chunks.
   materials.roof.dispose(); materials.roof = materials.building;
