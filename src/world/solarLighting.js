@@ -246,7 +246,7 @@ export const TIME_OF_DAY_PRESETS = freeze({
     localTimeLabel: '17:45 BST',
     skyColor: 0x4b587d,
     sun: { color: 0xff8f4c, intensity: 1.05 },
-    hemisphere: { skyColor: 0x6f87bd, groundColor: 0x3b3e47, intensity: 1.05 },
+    hemisphere: { skyColor: 0x6f87bd, groundColor: 0x4f5650, intensity: 1.25 },
     fog: { color: 0x6a708c, near: 240, far: 900 },
     sky: {
       turbidity: 7.2,
@@ -259,7 +259,7 @@ export const TIME_OF_DAY_PRESETS = freeze({
     envColors: {
       zenith: 0x3b4f87,
       horizon: 0xd1927a,
-      ground: 0x3b3e47,
+      ground: 0x4c544e,
     },
     envIntensity: 0.55,
     exposure: 0.98,
@@ -271,7 +271,7 @@ export const TIME_OF_DAY_PRESETS = freeze({
     localTimeLabel: '18:10 BST',
     skyColor: 0x1e3564,
     sun: { color: 0x6f92cc, intensity: 0.55 },
-    hemisphere: { skyColor: 0x3f619e, groundColor: 0x1f2838, intensity: 0.85 },
+    hemisphere: { skyColor: 0x3f619e, groundColor: 0x2a3442, intensity: 0.92 },
     fog: { color: 0x2b416e, near: 200, far: 800 },
     sky: {
       turbidity: 4.0,
@@ -284,7 +284,7 @@ export const TIME_OF_DAY_PRESETS = freeze({
     envColors: {
       zenith: 0x15274e,
       horizon: 0x5c6d99,
-      ground: 0x1f2838,
+      ground: 0x2a3442,
     },
     envIntensity: 0.42,
     exposure: 1.0,
