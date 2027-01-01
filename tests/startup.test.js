@@ -17,6 +17,9 @@ test('landing rebrands to Days in Islamic Uni, offers only Enter, and loads menu
   assert.match(html, /id="enterButton"/);
   assert.match(html, /src="\.\/src\/assets\/hujur-walk\.webp"/);
   assert.match(html, /srcset="\.\/src\/assets\/hujur-ready\.webp"/);
+  assert.match(html, /<footer class="landing-credit">NS Interactive<\/footer>/);
+  assert.doesNotMatch(html, /<footer class="landing-credit">(?:(?!<\/footer>)[\s\S])*OpenStreetMap(?:(?!<\/footer>)[\s\S])*<\/footer>/i);
+  assert.match(html, /<footer class="attribution" hidden>[\s\S]*© OpenStreetMap contributors[\s\S]*ODbL 1\.0[\s\S]*<\/footer>/);
   assert.match(html, /openstreetmap\.org\/copyright/);
   assert.doesNotMatch(html, /data-char=|data-spawn=|data-time=|niqab|mainGateView|controlsDialog/);
   assert.match(html, /id="lighting-time"[^>]*>.*<option value="golden" selected>/);
