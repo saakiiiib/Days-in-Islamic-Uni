@@ -22,10 +22,12 @@
     </header>
 
     <div class="page" id="landing">
-      <img class="gate-backdrop" src="./src/assets/campus-story-bg.webp" alt="" aria-hidden="true">
-      <!-- The stage keeps the picture's own 4:3 shape, so the hero always stands on the same spot of road. -->
+      <!-- The stage matches the active photo's aspect ratio (wide 2.333:1 on desktop, 4:3 on portrait mobile) so the hero stays on the same spot of road. -->
       <div class="gate-stage">
-        <img class="gate-poster" src="./src/assets/campus-story-bg.webp" alt="Islamic University Main Gate, framed by palms and red flowering krishnachura trees" fetchpriority="high" decoding="async">
+        <picture class="gate-picture">
+          <source media="(max-aspect-ratio: 4/5)" srcset="./src/assets/campus-story-bg.webp" width="1448" height="1086">
+          <img class="gate-poster" src="./src/assets/campus-story-bg-wide.webp" width="2240" height="960" alt="Islamic University Main Gate, framed by palms and red flowering krishnachura trees" fetchpriority="high" decoding="async">
+        </picture>
         <picture class="landing-hero">
           <source media="(prefers-reduced-motion: reduce)" srcset="./src/assets/hujur-ready.webp">
           <img src="./src/assets/hujur-walk.webp" width="549" height="626" alt="" draggable="false">

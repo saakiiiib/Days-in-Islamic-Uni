@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { createLanding } from '../src/ui/startup.js';
 
 test('landing rebrands to Days in Islamic Uni, offers only Enter, and loads menu before the heavy game', async () => {
@@ -15,8 +15,7 @@ test('landing rebrands to Days in Islamic Uni, offers only Enter, and loads menu
   assert.doesNotMatch(hud, /GTA Islamic University|Campus Story/);
   assert.match(hud, /Days in Islamic Uni · LIVING CAMPUS/);
   assert.match(html, /id="enterButton"/);
-  assert.match(html, /src="\.\/src\/assets\/hujur-walk\.webp"/);
-  assert.match(html, /srcset="\.\/src\/assets\/hujur-ready\.webp"/);
+  assert.match(html, /<picture class="landing-hero">[\s\S]*?<source media="\(prefers-reduced-motion: reduce\)" srcset="\.\/src\/assets\/hujur-ready\.webp">[\s\S]*?<img src="\.\/src\/assets\/hujur-walk\.webp"[^>]*>[\s\S]*?<\/picture>/);
   assert.match(html, /<footer class="landing-credit">NS Interactive<\/footer>/);
   assert.doesNotMatch(html, /<footer class="landing-credit">(?:(?!<\/footer>)[\s\S])*OpenStreetMap(?:(?!<\/footer>)[\s\S])*<\/footer>/i);
   assert.match(html, /<footer class="attribution" hidden>[\s\S]*© OpenStreetMap contributors[\s\S]*ODbL 1\.0[\s\S]*<\/footer>/);
@@ -28,6 +27,53 @@ test('landing rebrands to Days in Islamic Uni, offers only Enter, and loads menu
   assert.match(html, /src="\.\/src\/landing\.js"/);
   const main = await readFile(new URL('../src/main.js', import.meta.url), 'utf8');
   assert.doesNotMatch(main, /setCharacterType\('hujur'\)/);
+});
+
+test('wide landing removes blurred backdrop and masks, wires picture sources, and swaps hero under reduced motion', async () => {
+  const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../src/landing.css', import.meta.url), 'utf8');
+
+  // Blurred backdrop and masks removed from markup and styles.
+  assert.doesNotMatch(html, /gate-backdrop/);
+  assert.doesNotMatch(css, /gate-backdrop|blur\(|mask-image/);
+
+  // Picture sources serve wide webp on desktop and portrait webp at max-aspect-ratio 4/5.
+  assert.match(
+    html,
+    /<picture class="gate-picture">[\s\S]*?<source media="\(max-aspect-ratio: 4\/5\)" srcset="\.\/src\/assets\/campus-story-bg\.webp"[^>]*>[\s\S]*?<img class="gate-poster" src="\.\/src\/assets\/campus-story-bg-wide\.webp" width="2240" height="960"[^>]*>[\s\S]*?<\/picture>/,
+  );
+  const wideStat = await stat(new URL('../src/assets/campus-story-bg-wide.webp', import.meta.url));
+  const portraitStat = await stat(new URL('../src/assets/campus-story-bg.webp', import.meta.url));
+  assert.ok(wideStat.size > 0);
+  assert.ok(portraitStat.size > 0);
+
+  // Reduced motion swaps animated hero walk WebP for static ready WebP and disables motion.
+  assert.match(
+    html,
+    /<picture class="landing-hero">[\s\S]*?<source media="\(prefers-reduced-motion: reduce\)" srcset="\.\/src\/assets\/hujur-ready\.webp">[\s\S]*?<img src="\.\/src\/assets\/hujur-walk\.webp"[^>]*>[\s\S]*?<\/picture>/,
+  );
+  assert.match(css, /@media \(prefers-reduced-motion:reduce\)\s*\{[\s\S]*animation:none!important;[\s\S]*transition:none!important;/);
+
+  // Desktop cover stage, hero anchoring, top-left scrim, title clamp, bottom-center CTA, bottom-right credit.
+  assert.match(css, /#landing::before\s*\{[\s\S]*radial-gradient\(/);
+  assert.match(css, /#landing \.gate-stage\s*\{[^}]*width:max\(100vw,233\.31dvh\);[^}]*height:max\(100dvh,42\.86vw\);[^}]*transform:translate\(-50%,-50%\);/);
+  assert.match(css, /#landing \.gate-poster\s*\{[^}]*object-fit:cover;[^}]*object-position:50% 50%;/);
+  assert.match(css, /#landing \.landing-hero\s*\{[^}]*left:34\.5%;[^}]*bottom:2\.5%;[^}]*height:33%;/);
+  assert.match(css, /#landing \.landing-title\s*\{[^}]*top:max\(clamp\([^)]+\),env\(safe-area-inset-top\)\);/);
+  assert.match(css, /#landing \.hero__actions\s*\{[^}]*left:50%;[^}]*bottom:[^;]+;[^}]*transform:translateX\(-50%\);/);
+  assert.match(css, /#landing \.landing-credit\s*\{[^}]*right:max\([^;]+;[^}]*bottom:max\([^;]+;/);
+
+  // Mobile portrait (<= 4/5) centered 4:3 stage on matte #0e120f and pinned mobile hero.
+  const mobileBlock = css.match(/@media \(max-aspect-ratio:4\/5\)\s*\{([\s\S]*?)\n\}/);
+  assert.ok(mobileBlock, 'missing @media (max-aspect-ratio:4/5) block');
+  assert.match(mobileBlock[1], /#landing\s*\{\s*background:#0e120f;\s*\}/);
+  assert.match(mobileBlock[1], /#landing \.gate-stage\s*\{[^}]*width:100vw;[^}]*aspect-ratio:4 \/ 3;[^}]*top:50%;/);
+  assert.match(mobileBlock[1], /#landing \.landing-hero\s*\{[^}]*left:22%;[^}]*bottom:2\.3%;[^}]*height:33%;/);
+
+  // Short landscape must not override the hero off the road.
+  const shortLandscape = css.match(/@media \(max-height:500px\) and \(orientation:landscape\)\s*\{([\s\S]*?)\n\}/);
+  assert.ok(shortLandscape, 'missing short landscape block');
+  assert.doesNotMatch(shortLandscape[1], /\.landing-hero/);
 });
 
 // Minimal DOM fixture exercises state transitions without starting WebGL.

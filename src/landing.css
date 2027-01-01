@@ -22,45 +22,36 @@
 #landing[hidden], #landing [hidden] { display:none!important; }
 #landing button, #landing a { -webkit-tap-highlight-color:transparent; }
 
-/* Soft, dimmed copy of the picture fills whatever the 4:3 stage does not cover. */
-#landing .gate-backdrop {
+/* Subtle top-left radial scrim improves title contrast over the bright canopy. */
+#landing::before {
+  content:'';
   position:absolute;
-  inset:-40px;
-  width:calc(100% + 80px);
-  height:calc(100% + 80px);
-  object-fit:cover;
-  filter:blur(14px) brightness(.55) saturate(.95);
+  inset:0;
+  z-index:1;
+  pointer-events:none;
+  background:radial-gradient(ellipse 52% 48% at 0% 0%,rgba(6,24,18,.68) 0%,rgba(6,24,18,.34) 48%,rgba(6,24,18,0) 100%);
 }
-/* The whole gate is always visible: the stage fits inside the screen instead of cropping to fill it. */
+/* Full-bleed wide cover box keeps the exact 2.333:1 photo geometry so the hero stays pinned to the road. */
 #landing .gate-stage {
   position:absolute;
   left:50%;
-  bottom:0;
-  width:min(100vw,133.333vh);
-  aspect-ratio:4 / 3;
-  transform:translateX(-50%);
+  top:50%;
+  z-index:0;
+  width:max(100vw,233.31dvh);
+  height:max(100dvh,42.86vw);
+  transform:translate(-50%,-50%);
 }
-#landing .gate-poster { display:block; width:100%; height:100%; }
-@media (min-aspect-ratio:4/3) {
-  #landing .gate-poster {
-    -webkit-mask-image:linear-gradient(90deg,transparent 0,#000 12%,#000 88%,transparent 100%);
-    mask-image:linear-gradient(90deg,transparent 0,#000 12%,#000 88%,transparent 100%);
-  }
-}
-@media (max-aspect-ratio:4/3) {
-  #landing .gate-poster {
-    -webkit-mask-image:linear-gradient(180deg,transparent 0,#000 10%);
-    mask-image:linear-gradient(180deg,transparent 0,#000 10%);
-  }
-}
-/* Feet sit 30% across and on the road near the bottom; he scales with the picture, not the screen. */
-#landing .landing-hero { position:absolute; left:22%; bottom:2.3%; height:33%; aspect-ratio:549 / 626; pointer-events:none; }
+#landing .gate-picture { display:block; width:100%; height:100%; }
+#landing .gate-poster { display:block; width:100%; height:100%; object-fit:cover; object-position:50% 50%; }
+/* Hero scales with the wide stage image so his feet stay on the same spot of road. */
+#landing .landing-hero { position:absolute; left:34.5%; bottom:2.5%; height:33%; aspect-ratio:549 / 626; pointer-events:none; }
 #landing .landing-hero img { display:block; width:100%; height:100%; }
 
 #landing .landing-title {
   position:absolute;
+  z-index:2;
   left:max(48px,env(safe-area-inset-left));
-  top:max(32px,env(safe-area-inset-top));
+  top:max(clamp(18px,3.2dvh,36px),env(safe-area-inset-top));
   text-shadow:0 2px 18px rgba(0,0,0,.65);
 }
 #landing h1 { margin:0; font:600 clamp(32px,min(4.6vw,8.2vh),72px)/.95 var(--font-display); }
@@ -70,6 +61,7 @@
 /* Enter button, with loading progress reserved underneath so it never jumps. */
 #landing .hero__actions {
   position:absolute;
+  z-index:2;
   left:50%;
   bottom:max(2px,env(safe-area-inset-bottom));
   width:min(300px,calc(100% - 48px));
@@ -107,22 +99,20 @@
 #landing .error { margin:10px 0 0; padding:9px 11px; border-left:2px solid #e7ad77; border-radius:0 6px 6px 0; background:#6d302be6; color:#ffdbc6; font:12px/1.5 var(--font-ui); overflow-wrap:anywhere; }
 #landing .text-button { margin-top:8px; padding:6px 12px; border:0; border-radius:999px; background:rgba(4,24,18,.8); color:var(--ivory); font:600 12px var(--font-ui); cursor:pointer; }
 
-#landing .landing-credit { position:absolute; right:max(16px,env(safe-area-inset-right)); bottom:max(8px,env(safe-area-inset-bottom)); font-size:10px; text-shadow:0 1px 6px #000; }
+#landing .landing-credit { position:absolute; z-index:2; right:max(16px,env(safe-area-inset-right)); bottom:max(8px,env(safe-area-inset-bottom)); font-size:10px; text-shadow:0 1px 6px #000; }
 #landing .landing-credit a { color:inherit; text-decoration:none; }
 #landing button:focus-visible, #landing a:focus-visible { outline:3px solid #ffe1a0; outline-offset:3px; }
 
 @keyframes landing-loading-sweep { to { transform:translateX(250%); } }
 
-/* Tall screens: trim a little off the sides so the gate is bigger; the Kalima and main arches stay whole. */
-@media (max-aspect-ratio:1/1) {
+/* Portrait phones (<= 4/5): swap to the 4:3 portrait gate centered on a clean matte. */
+@media (max-aspect-ratio:4/5) {
+  #landing { background:#0e120f; }
+  #landing::before { display:none; }
   #landing .landing-title { left:0; right:0; top:max(28px,env(safe-area-inset-top)); text-align:center; }
   #landing h1 { font-size:clamp(40px,min(14vw,7vh),96px); }
-  #landing .gate-stage { width:140vw; bottom:auto; top:calc(50% - 52.5vw); }
-  #landing .gate-poster {
-    -webkit-mask-image:linear-gradient(180deg,transparent 0,#000 12%,#000 86%,transparent 100%);
-    mask-image:linear-gradient(180deg,transparent 0,#000 12%,#000 86%,transparent 100%);
-  }
-  #landing .landing-hero { left:21%; height:40%; bottom:1%; }
+  #landing .gate-stage { width:100vw; height:auto; aspect-ratio:4 / 3; top:50%; bottom:auto; }
+  #landing .landing-hero { left:22%; bottom:2.3%; height:33%; }
   #landing .hero__actions { width:min(360px,calc(100% - 48px)); bottom:max(14px,env(safe-area-inset-bottom)); }
   #landing .landing-credit { left:0; right:0; bottom:max(4px,env(safe-area-inset-bottom)); text-align:center; }
 }
@@ -133,7 +123,6 @@
   #landing #enterButton { min-height:48px; font-size:16px; }
   #landing .hero__actions { width:200px; }
   #landing #enterButtonLabel { white-space:nowrap; font-size:15px; letter-spacing:0; }
-  #landing .landing-hero { left:10%; }
 }
 @media (prefers-reduced-motion:reduce) { #landing *, #landing *::before, #landing *::after { animation:none!important; transition:none!important; } }
 
