@@ -392,7 +392,7 @@ function tick(t) {
     while (accumulator >= STEP) {
       const controls = input.snapshot();
       if (controls.reset) { resetPlayer(); break; }
-      if (controls.interact && muralMission?.tryInteract?.()) controls.interact = false;
+      if (controls.interact && !simulation.session.driving && muralMission?.tryInteract?.()) controls.interact = false;
       if (muralMission?.isDrivingExcavator) {
         // Guard: keep campus vans/shuttles/bus/ambulance/pedestrians live with neutral {} controls (never setSuspended).
         muralMission.setExcavatorControls(controls);
@@ -578,7 +578,7 @@ async function initialize() {
     if (currentQualityPreset.characterWrapEnabled && simulation?.crowd?.renderer?.material && world?.overhaul?.uniforms) {
       attachCharacterWrapShader(simulation.crowd.renderer.material, world.overhaul.uniforms, { cacheKey: 'iu-crowd-wrap', wrap: 0.24, rimStrength: 0.14 });
     }
-    scene.add(world.group, player.group, simulation.fleetGroup, simulation.shuttleGroup, simulation.busGroup, simulation.ambulanceGroup, simulation.occupants.group, simulation.crowd.group, ...(simulation.riggedCrowdGroup ? [simulation.riggedCrowdGroup] : []), simulation.sideCharactersGroup, weatherEffects.group);
+    scene.add(world.group, player.group, simulation.fleetGroup, simulation.shuttleGroup, ...(simulation.scooterGroup ? [simulation.scooterGroup] : []), simulation.busGroup, simulation.ambulanceGroup, simulation.occupants.group, simulation.crowd.group, ...(simulation.riggedCrowdGroup ? [simulation.riggedCrowdGroup] : []), simulation.sideCharactersGroup, weatherEffects.group);
     camera = new THREE.PerspectiveCamera(60, 1, .08, 3500);
     postProcessing = createCampusPostProcessing(renderer, scene, camera, currentQualityPreset);
     gateCamera = new GateMenuCamera();
@@ -629,6 +629,15 @@ async function initialize() {
             world.mainGate?.disposeProceduralMeshes?.();
             world.syncMainGateColliders?.();
             simulation?.queries?.setSceneryObstacles?.(world.scenery?.obstacles ?? []);
+            simulation?.scooter?.recomputePlacement?.({
+              mapData,
+              gateConfig: MAIN_GATE_CONFIG,
+              gateObstacles: world.mainGate?.obstacles ?? [],
+              avoidVehicles: [...(simulation.vans ?? []), ...(simulation.shuttles ?? []), simulation.bus].filter(Boolean),
+            });
+            if (simulation?.scooter?.derivation) {
+              console.info('[Scooter] Placement derived for bongo gate:', simulation.scooter.derivation);
+            }
             if (player) {
               player.sceneryWorld = world.scenery?.collisionGroup
                 ? new CollisionWorld(world.scenery.collisionGroup)
@@ -853,6 +862,17 @@ async function initialize() {
       },
       onError: () => {
         canvas.dataset.shuttleSource = 'placeholder-fallback';
+      },
+    });
+    canvas.dataset.scooterSource = 'loading';
+    simulation.loadScooterModel?.({
+      baseURL: import.meta.env.BASE_URL,
+      onLoad: () => {
+        canvas.dataset.scooterSource = 'glb';
+        if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
+      },
+      onError: () => {
+        canvas.dataset.scooterSource = 'placeholder-fallback';
       },
     });
     await assetPipeline.applyEssential(world, { camera, renderer });

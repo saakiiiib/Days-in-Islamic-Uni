@@ -96,11 +96,12 @@ export class HUD {
     const speedReadout = $('speed-readout');
     if (speedReadout) speedReadout.hidden = !vis.showSpeed;
     $('speed').textContent = driving ? (player.speed * 3.6).toFixed(0) : '0';
-    const modeLabel = !driving ? 'ON FOOT' : player.isBus ? 'IU RED BUS' : player.isShuttle ? 'ELECTRIC SHUTTLE' : 'ELECTRIC VAN';
+    const modeLabel = !driving ? 'ON FOOT' : player.isScooter ? 'SUZUKI ACCESS 125' : player.isBus ? 'IU RED BUS' : player.isShuttle ? 'ELECTRIC SHUTTLE' : 'ELECTRIC VAN';
     $('travel-mode').textContent = modeLabel;
     $('speed-unit').textContent = 'KM / H';
     const disabledLabel = `${player.isShuttle ? 'SHUTTLE' : player.isBus ? 'BUS' : 'VAN'} DISABLED · E TO STEP OFF`;
-    const drivingState = player.disabled ? disabledLabel : player.reversing ? (player.isShuttle ? 'REVERSING · FRONT-LEFT SEAT' : player.isBus ? 'REVERSING · DRIVER' : 'REVERSING · PASSENGER') : player.speed > .1 ? (player.isShuttle ? 'RIDING WITH THE DRIVER' : player.isBus ? 'DRIVING RED BUS' : 'RIDING BEHIND THE DRIVER') : (player.isShuttle ? 'PARKED · FRONT-LEFT SEAT' : player.isBus ? 'PARKED · DRIVER' : 'PARKED · PASSENGER');
+    const scooterState = player.scooterState === 'MOUNTING' ? 'MOUNTING' : player.scooterState === 'DISMOUNTING' ? 'DISMOUNTING' : player.reversing ? 'REVERSING' : player.speed > .1 ? 'RIDING SCOOTER' : 'PARKED · E TO DISMOUNT';
+    const drivingState = player.isScooter ? scooterState : player.disabled ? disabledLabel : player.reversing ? (player.isShuttle ? 'REVERSING · FRONT-LEFT SEAT' : player.isBus ? 'REVERSING · DRIVER' : 'REVERSING · PASSENGER') : player.speed > .1 ? (player.isShuttle ? 'RIDING WITH THE DRIVER' : player.isBus ? 'DRIVING RED BUS' : 'RIDING BEHIND THE DRIVER') : (player.isShuttle ? 'PARKED · FRONT-LEFT SEAT' : player.isBus ? 'PARKED · DRIVER' : 'PARKED · PASSENGER');
     $('movement-state').textContent = inspection ? 'CAMPUS VIEW' : driving ? drivingState : !player.grounded ? 'IN THE AIR' : player.state?.motionState === 'land' ? 'LANDING' : player.speed > 4.5 ? 'SPRINTING' : player.speed > .2 ? 'EXPLORING' : 'TAKING IT IN';
     $('foot-controls').hidden = vis.hideFootControls;
     $('van-controls').hidden = !driving;
@@ -110,18 +111,18 @@ export class HUD {
     let hint = simulation?.session.hint ?? '';
     if (this.touch && hint) {
       if (driving) {
-        hint = player.isBus ? 'Tap EXIT to step off IU Red Bus' : player.isShuttle ? 'Tap EXIT to step off shuttle' : 'Tap EXIT to jump off · Fast landings can hurt';
+        hint = player.isScooter ? 'Slow to ≤ 1.5 m/s · Tap EXIT to dismount' : player.isBus ? 'Tap EXIT to step off IU Red Bus' : player.isShuttle ? 'Tap EXIT to step off shuttle' : 'Tap EXIT to jump off · Fast landings can hurt';
       } else {
-        hint = van?.isBus ? 'Tap ENTER to drive IU Red Bus' : van?.isShuttle ? 'Tap ENTER to ride Electric Shuttle' : 'Tap ENTER to ride behind the driver';
+        hint = van?.isScooter ? 'Tap ENTER to ride Suzuki Access 125' : van?.isBus ? 'Tap ENTER to drive IU Red Bus' : van?.isShuttle ? 'Tap ENTER to ride Electric Shuttle' : 'Tap ENTER to ride behind the driver';
       }
     }
     $('interaction-prompt').hidden = inspection || !hint;
     $('interaction-text').textContent = hint;
     $('vehicle-guide').hidden = !vis.showVanGuide;
-    if (van && vis.showVanGuide) $('vehicle-guide').textContent = `⚡ ${van.isBus ? 'IU RED BUS' : van.isShuttle ? 'ELECTRIC SHUTTLE' : 'ELECTRIC VAN'} · ${Math.round(vanDist)} m`;
+    if (van && vis.showVanGuide) $('vehicle-guide').textContent = `${van.isScooter ? '🛵 SUZUKI ACCESS 125' : `⚡ ${van.isBus ? 'IU RED BUS' : van.isShuttle ? 'ELECTRIC SHUTTLE' : 'ELECTRIC VAN'}`} · ${Math.round(vanDist)} m`;
     const nearVan = van && vanDist < 7;
-    $('durability-card').hidden = inspection || !(driving || nearVan);
-    if (van) {
+    $('durability-card').hidden = inspection || Boolean(van?.isScooter) || !(driving || nearVan);
+    if (van && !van.isScooter) {
       $('durability').value = van.durability;
       const vehName = van.isBus ? 'RED BUS' : van.isShuttle ? `SHUTTLE ${(van.id ?? 0) + 1}` : `VAN ${(van.id ?? 0) + 1}`;
       $('durability-label').textContent = `${vehName} · ${van.disabled ? 'DISABLED' : `${Math.round(van.durability)}% DURABILITY`}`;
