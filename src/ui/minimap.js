@@ -128,6 +128,10 @@ export class Minimap {
           g.fillStyle = marker.disabled ? '#7f2424' : '#d63031';
           g.strokeStyle = '#fff3d1'; g.lineWidth = 1.8;
           g.fillRect(-5.5, -7.5, 11, 15); g.strokeRect(-5.5, -7.5, 11, 15);
+        } else if (marker.isScooter) {
+          g.fillStyle = '#38b2ac';
+          g.strokeStyle = '#0f2d2a'; g.lineWidth = 1.6;
+          g.fillRect(-2.5, -4.5, 5, 9); g.strokeRect(-2.5, -4.5, 5, 9);
         } else if (marker.isShuttle) {
           g.fillStyle = marker.disabled ? '#d9534f' : '#2ec4b6';
           g.strokeStyle = '#12372e'; g.lineWidth = 2;

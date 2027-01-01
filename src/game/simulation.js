@@ -14,6 +14,8 @@ import { DoubleDeckerBus } from '../vehicle/busModel.js';
 import { AmbulanceController } from '../vehicle/ambulance.js';
 import { MAIN_GATE_CONFIG } from '../world/mainGate.js';
 import { hornAudio } from '../audio/horn.js';
+import { deriveScooterPlacement } from '../vehicles/scooter/scooterConfig.js';
+import { ScooterController, loadScooterModel as fetchScooterModel } from '../vehicles/scooter/scooterController.js';
 
 /** All moving campus entities share this fixed-step, explicitly suspended simulation. */
 export class CampusSimulation {
@@ -36,11 +38,23 @@ export class CampusSimulation {
     this.sideCharacters = new CampusSideCharacters(this.queries);
     this.sideCharactersGroup = this.sideCharacters.group;
     this.parkedVehicles = [];
+    const gateObstacles = (scenery?.obstacles ?? []).filter(o => /^gate-/i.test(String(o?.id ?? o?.name ?? '')));
+    const scooterSpawn = deriveScooterPlacement({
+      mapData,
+      queries: this.queries,
+      gateConfig: MAIN_GATE_CONFIG,
+      gateObstacles,
+      avoidVehicles: [...this.vans, ...this.shuttles, this.bus].filter(Boolean),
+    });
+    this.scooter = new ScooterController({ queries: this.queries, spawn: scooterSpawn });
+    this.scooterGroup = this.scooter.group;
+    this._scooterLoadPromise = null;
     const activeTraffic = () => [
       ...this.parkedVehicles,
       ...this.vans,
       ...this.shuttles,
       ...(this.bus && this.bus.occupied ? [this.bus] : []),
+      ...(this.scooter ? [this.scooter] : []),
     ];
     this.driverController = new DriverContinuation(mapData, this.queries, this.vans, {
       allVehicles: activeTraffic,
@@ -52,9 +66,13 @@ export class CampusSimulation {
       hubPauseCooldown: 25.0,
     });
     this.session = new VehicleSession(this.player, this.vans, this.queries, {
-      onDepart: van => (van.isShuttle ? this.shuttleDriver : this.driverController).depart(van),
+      onDepart: van => {
+        if (van.isScooter) return;
+        (van.isShuttle ? this.shuttleDriver : this.driverController).depart(van);
+      },
       bus: this.bus,
       shuttles: this.shuttles,
+      scooter: this.scooter,
     });
     this.player.update(1 / 60); this.player.rig.pose = null; this.player.animate(0);
     this.graph = buildPedestrianGraph(mapData, this.queries, preparedData?.pedestrianGraph);
@@ -76,6 +94,23 @@ export class CampusSimulation {
   loadShuttleModels(options = {}) {
     return this._loadShuttleModels?.(options) ?? Promise.resolve({ status: 'skipped' });
   }
+  loadScooterModel({ url, baseURL, gltfLoader, onLoad, onError } = {}) {
+    if (!this.scooter) return Promise.resolve({ status: 'skipped' });
+    if (this._scooterLoadPromise) return this._scooterLoadPromise;
+    this._scooterLoadPromise = fetchScooterModel({ url, baseURL, gltfLoader })
+      .then(model => {
+        this.scooter.attachGlbModel(model);
+        this.scooterGroup = this.scooter.group;
+        onLoad?.({ scooter: this.scooter });
+        return { status: 'loaded', scooter: this.scooter };
+      })
+      .catch(error => {
+        console.warn('Suzuki Access 125 GLB unavailable; keeping placeholder rig:', error);
+        onError?.(error);
+        return { status: 'fallback', error };
+      });
+    return this._scooterLoadPromise;
+  }
   /** Register a decorative parked vehicle so people and traffic cannot pass through it. */
   addParkedVehicle(spot, config) {
     const parked = createParkedVehicle(spot, config, this.queries.groundHeight(spot.x, spot.z));
@@ -88,6 +123,7 @@ export class CampusSimulation {
   get allVehicles() {
     const list = [...this.vans, ...this.shuttles, ...this.parkedVehicles];
     if (this.bus) list.push(this.bus);
+    if (this.scooter) list.push(this.scooter);
     if (this.ambulance) list.push(this.ambulance);
     return list;
   }
@@ -109,11 +145,24 @@ export class CampusSimulation {
       const step = duration / ticks;
       this.impacts.update(step); this.crowd.update(step, this.allVehicles);
       if (this.session.driving) {
-        this.session.van.update(step, input, {
-          pedestrians: this.crowd.agents,
-          vans: this.allVehicles,
-          onImpact: impact => this.impacts.handle(impact),
-        });
+        if (this.session.van.isScooter) {
+          this.session.van.update(step, input, {
+            player: this.player,
+            pedestrians: this.crowd.agents,
+            vans: this.allVehicles,
+            onDismountComplete: () => {
+              this.session.finishScooterDismount();
+              input = {};
+              event = { ...event, changed: true, message: 'Stepped off Suzuki Access 125.' };
+            },
+          });
+        } else {
+          this.session.van.update(step, input, {
+            pedestrians: this.crowd.agents,
+            vans: this.allVehicles,
+            onImpact: impact => this.impacts.handle(impact),
+          });
+        }
       }
       if (this.bus && !(this.session.driving && this.session.van === this.bus)) {
         this.bus.update(step, {}, {
@@ -208,6 +257,7 @@ export class CampusSimulation {
     };
     for (const van of this.vans) cull(van, 70, 84, 50, 30);
     for (const shuttle of this.shuttles) cull(shuttle, 95, 110, 60, 34, 24, SHUTTLE_LOD_DETAIL_RE);
+    if (this.scooter) cull(this.scooter, 95, 110, 55, 45);
     if (this.bus) cull(this.bus, 155, 170, 90, 48, 38, BUS_LOD_DETAIL_RE);
     if (this.ambulance) cull(this.ambulance, 140, 155, 65, 36);
     this.sideCharacters?.update?.(0, viewerPos);
@@ -218,6 +268,10 @@ export class CampusSimulation {
     this.updateDistanceCulling();
     for (const van of this.vans) if (van.group.visible) van.syncVisuals(dt);
     for (const shuttle of this.shuttles) if (shuttle.group.visible) shuttle.syncVisuals(dt);
+    if (this.scooter && (this.scooter.group.visible || this.session.van === this.scooter)) {
+      const ridingScooter = this.session.driving && this.session.van === this.scooter;
+      this.scooter.syncVisuals(dt, ridingScooter ? this.player : null);
+    }
     if (this.bus?.group.visible) this.bus.syncVisuals(dt);
     if (this.ambulance?.group.visible) this.ambulance.syncVisuals(dt);
     this.occupants.update(dt, this.session); this.crowd.animate(dt);
@@ -249,6 +303,7 @@ export class CampusSimulation {
     for (const van of this.vans) van.dispose();
     for (const shuttle of this.shuttles ?? []) shuttle.dispose();
     if (this.bus) this.bus.dispose();
+    if (this.scooter) this.scooter.dispose();
     if (this.ambulance) this.ambulance.dispose();
     this.crowd.dispose();
     if (this.riggedCrowdGroup) this.riggedCrowdGroup.clear();

@@ -10,11 +10,12 @@ function disposeProxy(group) {
 }
 
 export class VehicleSession {
-  constructor(player, vanOrFleet, queries, { onDepart = () => {}, bus = null, shuttles = [] } = {}) {
+  constructor(player, vanOrFleet, queries, { onDepart = () => {}, bus = null, shuttles = [], scooter = null } = {}) {
     this.player = player;
     this.vans = Array.isArray(vanOrFleet) ? vanOrFleet : [vanOrFleet];
     this.bus = bus;
     this.shuttles = Array.isArray(shuttles) ? shuttles : [];
+    this.scooter = scooter ?? null;
     this.van = this.vans[0];
     this.queries = queries;
     this.driving = false;
@@ -25,6 +26,7 @@ export class VehicleSession {
   get allVehicles() {
     const list = [...this.vans, ...this.shuttles, ...(this.parkedVehicles ?? [])];
     if (this.bus) list.push(this.bus);
+    if (this.scooter) list.push(this.scooter);
     return list;
   }
 
@@ -72,6 +74,7 @@ export class VehicleSession {
 
   canEnter(vehicle = this.nearestVehicle()) {
     if (!vehicle || vehicle.disabled || this.driving) return false;
+    if (vehicle.isScooter) return vehicle.canMount(this.player);
     const seat = vehicle.isShuttle
       ? localToWorld(-0.34, -1.12, vehicle.position, vehicle.yaw)
       : localToWorld(0, vehicle.isBus ? -1.8 : 0.30, vehicle.position, vehicle.yaw);
@@ -100,6 +103,14 @@ export class VehicleSession {
     if (!this.driving) {
       const vehicle = this.nearestVehicle();
       if (!this.canEnter(vehicle)) return { changed: false, message: '' };
+      if (vehicle.isScooter) {
+        const res = vehicle.beginMount(this.player);
+        if (!res.ok) return { changed: false, message: res.message };
+        this.van = vehicle;
+        this.driving = true;
+        this.refreshParkedCollision();
+        return { changed: true, message: res.message };
+      }
       this.van = vehicle;
       vehicle.autonomous = false;
       this.driving = this.van.occupied = true;
@@ -112,6 +123,11 @@ export class VehicleSession {
       return { changed: true, message };
     }
     const van = this.van;
+    if (van.isScooter) {
+      const res = van.beginDismount(this.player, this.allVehicles);
+      if (!res.ok) return { changed: false, message: res.message };
+      return { changed: false, dismounting: true, message: res.message };
+    }
     const position = van.isBus
       ? { x: van.position.x, y: van.position.y + 0.5, z: van.position.z }
       : van.isShuttle
@@ -132,27 +148,43 @@ export class VehicleSession {
     return { changed: true, message };
   }
 
+  finishScooterDismount() {
+    if (!this.driving || !this.van?.isScooter) return;
+    this.driving = false;
+    this.player.group.visible = true;
+    this.refreshParkedCollision();
+  }
+
   reset(spawn) {
     this.driving = false;
     for (const van of this.vans) van.reset();
     for (const shuttle of this.shuttles) shuttle.reset();
     if (this.bus) this.bus.reset();
+    if (this.scooter) this.scooter.reset();
     this.van = this.vans[0];
     this.player.reset(spawn); this.player.group.visible = true; this.refreshParkedCollision();
   }
 
   get entity() {
-    return this.driving ? { position: this.van.position, yaw: this.van.yaw, speed: Math.abs(this.van.speed), grounded: true, driving: true, reversing: this.van.speed < -.05, durability: this.van.durability, disabled: this.van.disabled, vanId: this.van.id, isBus: !!this.van.isBus, isShuttle: !!this.van.isShuttle, name: this.van.name } : this.player;
+    return this.driving ? { position: this.van.position, yaw: this.van.yaw, speed: Math.abs(this.van.speed), grounded: true, driving: true, reversing: this.van.speed < -.05, durability: this.van.durability, disabled: this.van.disabled, vanId: this.van.id, isBus: !!this.van.isBus, isShuttle: !!this.van.isShuttle, isScooter: !!this.van.isScooter, scooterState: this.van.state, name: this.van.name } : this.player;
   }
 
   get hint() {
     if (this.driving) {
+      if (this.van.isScooter) {
+        if (this.van.state === 'MOUNTING') return 'Mounting Suzuki Access 125…';
+        if (this.van.state === 'DISMOUNTING') return 'Dismounting Suzuki Access 125…';
+        return Math.abs(this.van.speed) > (this.van.config?.dismountMaxSpeed ?? 1.5)
+          ? 'Slow to ≤ 1.5 m/s · E to dismount'
+          : 'Press E to dismount Suzuki Access 125';
+      }
       if (this.van.isBus) return this.van.disabled ? 'Bus disabled · E to step off' : 'Press E to step off IU Red Bus';
       if (this.van.isShuttle) return this.van.disabled ? 'Shuttle disabled · E to step off · R resets fleet' : Math.abs(this.van.speed) > 3 ? 'Press E to jump off · A fast landing can hurt' : 'Press E to step off Electric Campus Shuttle';
       return this.van.disabled ? 'Van disabled · E to jump off · R repairs and returns to gate' : Math.abs(this.van.speed) > 3 ? 'Press E to jump off · A fast landing can hurt' : 'Press E to step off at any speed';
     }
     const near = this.nearestVehicle();
     if (this.canEnter(near)) {
+      if (near.isScooter) return 'Press E to ride Suzuki Access 125';
       return near.isBus ? 'Press E to drive IU Red Bus (লাল বাস)' : near.isShuttle ? 'Press E to board Electric Campus Shuttle' : 'Press E to enter electric van';
     }
     return '';

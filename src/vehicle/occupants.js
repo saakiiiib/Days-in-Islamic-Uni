@@ -171,6 +171,11 @@ export class VanOccupants {
     }
 
     if (session?.driving && session.van) {
+      if (session.van.isScooter) {
+        // ScooterController + scooterPose.js own hero transform, seated clip, and 2-bone arm IK.
+        this.wasDriving = true;
+        return;
+      }
       const isSkinned = Boolean(this.player.rig?.isSkinnedHero && this.player.rig?.skinnedHero);
       if (session.van.isShuttle && session.van.seatWorldTransform) {
         session.van.seatWorldTransform('Seat_Front_L', this._seatPos, this._seatQuat);

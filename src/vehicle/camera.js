@@ -14,8 +14,9 @@ export class TravelCamera extends ThirdPersonCamera {
   reset(spawn) {
     const isBus = spawn?.isBus;
     const isShuttle = spawn?.isShuttle;
-    this.distance = this.driving ? (isBus ? 13.0 : isShuttle ? 9.8 : 8.6) : 6;
-    this.targetHeight = this.driving ? (isBus ? 3.2 : isShuttle ? 1.55 : 1.08) : 1.35;
+    const isScooter = spawn?.isScooter;
+    this.distance = this.driving ? (isBus ? 13.0 : isShuttle ? 9.8 : isScooter ? 4.6 : 8.6) : 6;
+    this.targetHeight = this.driving ? (isBus ? 3.2 : isShuttle ? 1.55 : isScooter ? 1.15 : 1.08) : 1.35;
     this.orbitHold = 0;
     super.reset(spawn);
   }
@@ -23,12 +24,13 @@ export class TravelCamera extends ThirdPersonCamera {
     if (dt > 0) {
       const isBus = entity?.isBus;
       const isShuttle = entity?.isShuttle;
-      const targetDist = this.driving ? (isBus ? 13.0 : isShuttle ? 9.8 : 8.6) : 6;
-      const targetH = this.driving ? (isBus ? 3.2 : isShuttle ? 1.55 : 1.08) : 1.35;
+      const isScooter = entity?.isScooter;
+      const targetDist = this.driving ? (isBus ? 13.0 : isShuttle ? 9.8 : isScooter ? 4.6 : 8.6) : 6;
+      const targetH = this.driving ? (isBus ? 3.2 : isShuttle ? 1.55 : isScooter ? 1.15 : 1.08) : 1.35;
       const blend = 1 - Math.exp(-4 * Math.min(dt, .1));
       this.distance = MathUtils.lerp(this.distance, targetDist, blend);
       this.targetHeight = MathUtils.lerp(this.targetHeight, targetH, blend);
-      this.followRate = this.driving ? (isBus ? 7 : isShuttle ? 8 : 9) : 14;
+      this.followRate = this.driving ? (isBus ? 7 : isShuttle ? 8 : isScooter ? 11 : 9) : 14;
       if (Math.abs(look.dx) + Math.abs(look.dy) > .1) this.orbitHold = 2.5;
       else this.orbitHold = Math.max(0, this.orbitHold - dt);
       if (this.driving && entity.speed > .8 && !this.orbitHold) {

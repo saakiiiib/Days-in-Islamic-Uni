@@ -449,6 +449,12 @@ test('PlayerController capsule walks cleanly through both Main Gate vehicular ar
     assert.equal(world.scenery.obstacles.length, baseSceneryCount + world.mainGate.obstacles.length);
     sim.queries.setSceneryObstacles(world.scenery.obstacles);
     sim.player.sceneryWorld = new CollisionWorld(world.scenery.collisionGroup);
+    sim.scooter?.recomputePlacement?.({
+      mapData: map,
+      gateConfig: MAIN_GATE_CONFIG,
+      gateObstacles: world.mainGate.obstacles,
+      avoidVehicles: [...sim.vans, ...sim.shuttles, sim.bus].filter(Boolean),
+    });
 
     for (const lx of [-5.6, -4.55, -3.5, 3.5, 4.55, 5.6]) {
       const [endX, endZ] = walkLocal(lx, 13.5, -6.5);

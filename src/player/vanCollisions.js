@@ -21,6 +21,18 @@ material.dispose();
 const busWorlds = new Map();
 const shuttleWorlds = new Map();
 function vehicleWorld(van) {
+  if (van.isScooter) {
+    const he = van.colliderHalfExtents ?? { x: van.config?.halfWidth ?? 0.36, y: (van.config?.height ?? 1.18) * 0.5, z: van.config?.halfLength ?? 0.89 };
+    const ctr = van.colliderCenter ?? { x: 0, y: he.y, z: 0.024 };
+    const key = `scooter:${he.x},${he.y},${he.z},${ctr.x},${ctr.y},${ctr.z}`;
+    if (!shuttleWorlds.has(key)) {
+      const hull = new Mesh(new BoxGeometry(he.x * 2, he.y * 2, he.z * 2), new MeshBasicMaterial());
+      hull.position.set(ctr.x, ctr.y, ctr.z);
+      shuttleWorlds.set(key, new CollisionWorld(hull));
+      hull.geometry.dispose(); hull.material.dispose();
+    }
+    return shuttleWorlds.get(key);
+  }
   if (van.isShuttle || van.isStatic) {
     const { halfWidth, height = 2.05, front, rear } = van.config;
     const key = `${halfWidth},${height},${front},${rear}`;
